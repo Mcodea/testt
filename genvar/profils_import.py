@@ -7,14 +7,11 @@ libellés de colonnes. L'aperçu avant import reste obligatoire (le profil ne ch
 """
 from __future__ import annotations
 
-import json
-import os
 import re
 import uuid
 from datetime import datetime, timezone
 
-from . import chemins
-from . import modeles_livrables as ml
+from . import perimetres
 
 # Champs que l'on peut associer à une colonne, par nature d'import : (clé, libellé, obligatoire).
 CHAMPS = {
@@ -37,37 +34,39 @@ class ProfilRefuse(ValueError):
     """Profil refusé ou introuvable : le message dit pourquoi."""
 
 
-def dossier() -> str:
-    return os.path.join(chemins.dossier_donnees(), "profils_import")
+# Lot 3 (référentiel par client) : profils rangés par PÉRIMÈTRE (genvar/perimetres.py). `referentiel` absent :
+# l'Atelier, emplacement historique inchangé. Un profil décrit pendant qu'un ouvrage d'un client est ouvert va dans
+# le périmètre de son référentiel et n'est jamais proposé pour un autre.
+CATEGORIE = "profils_import"
 
 
-def _index() -> str:
-    return os.path.join(dossier(), "index.json")
+def dossier(referentiel: str | None = None) -> str:
+    return perimetres.dossier("profils_import", referentiel)
 
 
-def lister(nature: str | None = None) -> list[dict]:
-    if not os.path.exists(_index()):
-        return []
-    with open(_index(), encoding="utf-8") as fh:
-        donnees = json.load(fh)
-    profils = donnees.get("profils") if isinstance(donnees, dict) else None
-    if not isinstance(profils, list):
-        raise ProfilRefuse("Index des profils d'import illisible : aucun écrasement effectué.")
+def _index(referentiel: str | None = None) -> str:
+    return perimetres.chemin(CATEGORIE, referentiel)
+
+
+def lister(nature: str | None = None, referentiel: str | None = None) -> list[dict]:
+    try:
+        profils = perimetres.lire(CATEGORIE, referentiel)
+    except perimetres.PerimetreRefuse as exc:
+        raise ProfilRefuse(str(exc)) from None
     return [p for p in profils if nature is None or p.get("nature") == nature]
 
 
-def _ecrire(profils: list[dict]) -> None:
-    ml._ecrire_atomique(_index(), (json.dumps({"version": 1, "profils": profils}, ensure_ascii=False, indent=1)
-                                   + "\n").encode("utf-8"))
+def _ecrire(profils: list[dict], referentiel: str | None = None) -> None:
+    perimetres.ecrire(CATEGORIE, referentiel, profils)
 
 
-def trouver(ident) -> dict | None:
+def trouver(ident, referentiel: str | None = None) -> dict | None:
     if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{12}", ident):
         return None
-    return next((p for p in lister() if p.get("ident") == ident), None)
+    return next((p for p in lister(referentiel=referentiel) if p.get("ident") == ident), None)
 
 
-def enregistrer(nom, nature, correspondances) -> dict:
+def enregistrer(nom, nature, correspondances, referentiel: str | None = None) -> dict:
     """`correspondances` : {champ: libellé de colonne du fichier du client}. Refus motivés, rien d'écrit sinon."""
     if nature not in CHAMPS:
         raise ProfilRefuse("Nature d'import inconnue.")
@@ -93,18 +92,22 @@ def enregistrer(nom, nature, correspondances) -> dict:
     libelles = [x.lower() for x in propres.values()]
     if len(set(libelles)) != len(libelles):
         raise ProfilRefuse("Une même colonne ne peut pas servir à deux champs.")
-    profils = lister()
+    try:
+        perimetres.exiger_inscriptible(referentiel)
+    except perimetres.PerimetreRefuse as exc:
+        raise ProfilRefuse(str(exc)) from None
+    profils = lister(referentiel=referentiel)
     if len(profils) >= MAX_PROFILS:
         raise ProfilRefuse(f"{MAX_PROFILS} profils au plus : supprimez-en avant d'en créer.")
     if any(p["nature"] == nature and p["nom"].lower() == nom.lower() for p in profils):
         raise ProfilRefuse("Un profil de ce nom existe déjà pour cette nature.")
     profil = {"ident": uuid.uuid4().hex[:12], "nom": nom, "nature": nature, "correspondances": propres,
               "cree_le": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    _ecrire([*profils, profil])
+    _ecrire([*profils, profil], referentiel)
     return profil
 
 
-def supprimer(ident) -> None:
-    if trouver(ident) is None:
+def supprimer(ident, referentiel: str | None = None) -> None:
+    if trouver(ident, referentiel) is None:
         raise ProfilRefuse("Profil introuvable.")
-    _ecrire([p for p in lister() if p["ident"] != ident])
+    _ecrire([p for p in lister(referentiel=referentiel) if p["ident"] != ident], referentiel)

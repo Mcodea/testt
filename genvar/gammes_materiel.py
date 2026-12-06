@@ -15,7 +15,10 @@ Règles
   automate est toujours reconnu sans ambiguïté.
 - Modifier ou supprimer une gamme ne touche aucun ouvrage : les cartes déjà retenues restent dans les ouvrages.
 
-Stockage : `gammes_materiel/index.json` dans le dossier de données de l'atelier, écriture atomique.
+Stockage : `gammes_materiel/index.json` dans le dossier de données de l'atelier, écriture atomique. Depuis le lot 3 du
+référentiel par client : les gammes livrées forment le SOCLE (visible partout, lecture seule) et les gammes déclarées
+sont rangées par PÉRIMÈTRE de référentiel (genvar/perimetres.py ; l'Atelier garde cet emplacement). Une gamme
+déclarée pour un client n'est reconnue que pour les ouvrages de ce référentiel.
 """
 from __future__ import annotations
 
@@ -25,7 +28,7 @@ import re
 import time
 import uuid
 
-from . import chemins
+from . import perimetres
 
 NATURES = ("ET", "ST", "EA", "SA")
 CODES_LIVRES = ("M340", "M580", "STB", "S4W", "NONDECRITE")
@@ -48,26 +51,20 @@ def _texte(v, maxi) -> str:
 
 
 # --------------------------------------------------------------------------------------------- stockage
-def _index() -> str:
-    return os.path.join(chemins.dossier_donnees(), "gammes_materiel", "index.json")
+CATEGORIE = "gammes_materiel"
 
 
-def lister() -> list[dict]:
-    try:
-        with open(_index(), encoding="utf-8") as fh:
-            donnees = json.load(fh)
-    except FileNotFoundError:
-        return []
-    gammes = donnees.get("gammes") if isinstance(donnees, dict) else None
-    if not isinstance(gammes, list):
-        raise ValueError("Index des gammes de matériel illisible : aucun écrasement effectué.")
-    return gammes
+def _index(referentiel: str | None = None) -> str:
+    return perimetres.chemin(CATEGORIE, referentiel)
 
 
-def _ecrire(gammes: list[dict]) -> None:
-    from .modeles_livrables import _ecrire_atomique
-    _ecrire_atomique(_index(), (json.dumps({"version": 1, "gammes": gammes}, ensure_ascii=False, indent=1)
-                                + "\n").encode("utf-8"))
+def lister(referentiel: str | None = None) -> list[dict]:
+    """Gammes déclarées du périmètre `referentiel` (l'Atelier par défaut), sans les gammes livrées."""
+    return perimetres.lire(CATEGORIE, referentiel)
+
+
+def _ecrire(gammes: list[dict], referentiel: str | None = None) -> None:
+    perimetres.ecrire(CATEGORIE, referentiel, gammes)
 
 
 def livrees() -> list[dict]:
@@ -77,37 +74,38 @@ def livrees() -> list[dict]:
         return [{**g, "livree": True} for g in json.load(fh)["gammes"]]
 
 
-def toutes() -> list[dict]:
-    """Gammes livrées puis gammes déclarées par l'atelier."""
-    return livrees() + lister()
+def toutes(referentiel: str | None = None) -> list[dict]:
+    """Gammes livrées (socle) puis gammes déclarées du périmètre (l'Atelier par défaut)."""
+    return livrees() + lister(referentiel)
 
 
-def trouver(ident: str) -> dict | None:
-    return next((g for g in lister() if g.get("ident") == ident), None)
+def trouver(ident: str, referentiel: str | None = None) -> dict | None:
+    return next((g for g in lister(referentiel) if g.get("ident") == ident), None)
 
 
-def par_code(code: str) -> dict | None:
+def par_code(code: str, referentiel: str | None = None) -> dict | None:
     try:
-        return next((g for g in toutes() if g.get("code") == code), None)
+        return next((g for g in toutes(referentiel) if g.get("code") == code), None)
     except ValueError:
         return None
 
 
 # --------------------------------------------------------------------------------------------- reconnaissance
-def reconnaitre(automate: str) -> dict | None:
-    """Gamme déclarée dont un texte de reconnaissance figure dans le champ Automate (espaces et casse ignorés)."""
+def reconnaitre(automate: str, referentiel: str | None = None) -> dict | None:
+    """Gamme déclarée dont un texte de reconnaissance figure dans le champ Automate (espaces et casse ignorés) :
+    gammes livrées et gammes du périmètre `referentiel` (l'Atelier par défaut), jamais celles d'un autre."""
     a = _compact(automate)
     if not a:
         return None
     try:
-        gammes = toutes()
+        gammes = toutes(referentiel)
     except ValueError:
         gammes = livrees()
     return next((g for g in gammes if any(m in a for m in g.get("motifs", []))), None)
 
 
 # --------------------------------------------------------------------------------------------- contrôle
-def controler(brut: dict, ident_modifie: str = "") -> dict:
+def controler(brut: dict, ident_modifie: str = "", referentiel: str | None = None) -> dict:
     """Déclaration contrôlée et normalisée ; lève GammeRefusee avec un message précis."""
     from . import materiel
     code = _compact(brut.get("code"))
@@ -128,7 +126,7 @@ def controler(brut: dict, ident_modifie: str = "") -> dict:
         livree = materiel.gamme_livree(m)
         if livree:
             raise GammeRefusee(f"Le texte « {m} » est déjà reconnu comme la gamme livrée {livree}.")
-    autres = [g for g in toutes() if g.get("ident") != ident_modifie]
+    autres = [g for g in toutes(referentiel) if g.get("ident") != ident_modifie]
     for g in autres:
         if g["code"] == code:
             raise GammeRefusee(f"Une gamme {'livrée ' if g.get('livree') else ''}porte déjà le code {code}.")
@@ -196,9 +194,10 @@ def controler(brut: dict, ident_modifie: str = "") -> dict:
             "remarque": _texte(brut.get("remarque"), 300)}
 
 
-def enregistrer(brut: dict, ident: str = "") -> dict:
-    gammes = lister()
-    g = controler(brut, ident)
+def enregistrer(brut: dict, ident: str = "", referentiel: str | None = None) -> dict:
+    perimetres.exiger_inscriptible(referentiel)
+    gammes = lister(referentiel)
+    g = controler(brut, ident, referentiel)
     if ident:
         ancienne = next((x for x in gammes if x["ident"] == ident), None)
         if ancienne is None:
@@ -209,29 +208,39 @@ def enregistrer(brut: dict, ident: str = "") -> dict:
     else:
         g.update({"ident": uuid.uuid4().hex[:12], "cree_le": time.strftime("%d/%m/%Y %H:%M")})
         gammes.append(g)
-    _ecrire(gammes)
+    _ecrire(gammes, referentiel)
     _vider_cache()
     return g
 
 
-def supprimer(ident: str) -> None:
-    gammes = lister()
+def supprimer(ident: str, referentiel: str | None = None) -> None:
+    gammes = lister(referentiel)
     if not any(g["ident"] == ident for g in gammes):
         raise GammeRefusee("Gamme introuvable.")
-    _ecrire([g for g in gammes if g["ident"] != ident])
+    _ecrire([g for g in gammes if g["ident"] != ident], referentiel)
+    _vider_cache()
+
+
+def controler_copie(element: dict, cible: str, ident_remplace: str = "") -> None:
+    """Contrôle d'une gamme copiée explicitement dans le périmètre `cible` (genvar/perimetres.copier_depuis) : mêmes
+    règles qu'une déclaration (code, textes de reconnaissance sans ambiguïté dans la cible)."""
+    try:
+        controler(element, ident_remplace, cible)
+    except GammeRefusee as exc:
+        raise perimetres.CopieRefusee(f"Copie refusée : {exc}") from None
     _vider_cache()
 
 
 def _vider_cache() -> None:
     from . import materiel
-    for cle in [k for k in materiel._CACHE if k.startswith("atelier:")]:
+    for cle in [k for k in materiel._CACHE if k.startswith("gamme:")]:
         materiel._CACHE.pop(cle, None)
 
 
 # --------------------------------------------------------------------------------------------- catalogue
-def catalogue(code: str) -> dict:
+def catalogue(code: str, referentiel: str | None = None) -> dict:
     """Catalogue de la gamme déclarée, dans la structure du catalogue livré (lu par le calcul du matériel)."""
-    g = par_code(code)
+    g = par_code(code, referentiel)
     if g is None:
         from .materiel import CatalogueMaterielErreur
         raise CatalogueMaterielErreur(f"Gamme {code} introuvable dans les gammes déclarées par l'atelier.")

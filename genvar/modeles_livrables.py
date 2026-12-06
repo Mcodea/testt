@@ -23,11 +23,11 @@ l'atelier déclare : OGIAS ne les devine pas et ne vérifie pas qu'ils existent.
 d'équipement de l'ouvrage est signalée, jamais remplacée par celle d'un autre logiciel.
 
 Stockage : dossier de données de l'atelier, `modeles_livrables/` (index JSON + un fichier par modèle), écriture
-atomique ; rien n'est supposé au premier accès (bibliothèque vide).
+atomique ; rien n'est supposé au premier accès (bibliothèque vide). Depuis le lot 3 du référentiel par client, un
+périmètre par référentiel (genvar/perimetres.py) ; l'Atelier garde cet emplacement.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import tempfile
@@ -37,7 +37,7 @@ import uuid
 from dataclasses import dataclass, field
 from xml.sax.saxutils import escape as _xml
 
-from . import chemins
+from . import perimetres
 
 TAILLE_MAX = 2 * 1024 * 1024
 ENCODAGES = ("utf-8", "cp1252")
@@ -105,8 +105,9 @@ def _bloc_et_filtre(nom: str) -> tuple[str, str] | None:
     return None
 
 
-def analyser(texte: str) -> tuple[Bloc, list[str], list[dict]]:
-    """(arbre, erreurs, variables employées [{nom, portee, connue, nombre}])."""
+def analyser(texte: str, referentiel: str | None = None) -> tuple[Bloc, list[str], list[dict]]:
+    """(arbre, erreurs, variables employées [{nom, portee, connue, nombre}]). Les attributs <#ATTR_…#> sont ceux du
+    périmètre `referentiel` (l'Atelier par défaut, lot 3)."""
     texte = RE_LIGNE_BLOC.sub(lambda m: m.group(1), texte)
     racine = Bloc("")
     pile: list[Bloc] = [racine]
@@ -139,9 +140,9 @@ def analyser(texte: str) -> tuple[Bloc, list[str], list[dict]]:
                 pile.pop()
             continue
         portees = [b.nom for b in pile[1:]]
-        portee, connue = _portee(nom, portees)
+        portee, connue = _portee(nom, portees, referentiel)
         e = emplois.setdefault(nom, {"nom": nom, "portee": portee, "connue": connue, "nombre": 0,
-                                     "description": DESCRIPTIONS.get(nom, "") or _description_attribut(nom)})
+                                     "description": DESCRIPTIONS.get(nom, "") or _description_attribut(nom, referentiel)})
         e["nombre"] += 1
         if not connue:
             e["connue"] = False
@@ -157,18 +158,18 @@ def analyser(texte: str) -> tuple[Bloc, list[str], list[dict]]:
 DESCRIPTIONS = {**VARIABLES_OUVRAGE, **VARIABLES_EQUIPEMENT, **VARIABLES_VARIABLE, **VARIABLES_ES, **COMPTEUR}
 
 
-def _description_attribut(nom: str) -> str:
+def _description_attribut(nom: str, referentiel: str | None = None) -> str:
     if not nom.startswith("ATTR_"):
         return ""
     from . import attributs
     try:
-        a = attributs.trouver(nom[5:])
+        a = attributs.trouver(nom[5:], referentiel)
     except ValueError:
         return ""
     return f"Attribut d'équipement : {a['nom']}" if a else ""
 
 
-def _portee(nom: str, ouverts: list[str]) -> tuple[str, bool]:
+def _portee(nom: str, ouverts: list[str], referentiel: str | None = None) -> tuple[str, bool]:
     if nom in VARIABLES_OUVRAGE:
         return "ouvrage", True
     if nom in COMPTEUR:
@@ -176,7 +177,7 @@ def _portee(nom: str, ouverts: list[str]) -> tuple[str, bool]:
     if nom.startswith("ATTR_"):
         from . import attributs
         try:
-            connu = attributs.trouver(nom[5:]) is not None
+            connu = attributs.trouver(nom[5:], referentiel) is not None
         except ValueError:
             connu = False
         if not connu:
@@ -229,7 +230,7 @@ def valeurs_es(p) -> dict:
 def remplir(texte: str, session, echappement: str = "aucun", seulement=None) -> str:
     """Texte du livrable. Lève ModeleRefuse si le modèle contient une erreur (variable inconnue, bloc mal fermé).
     `seulement` (identifiants d'équipement) restreint le remplissage : vérification d'un modèle sur un équipement."""
-    arbre, erreurs, _ = analyser(texte)
+    arbre, erreurs, _ = analyser(texte, perimetres.de_session(session))
     if erreurs:
         raise ModeleRefuse("Modèle à corriger : " + " ".join(erreurs[:5]))
     o = session.ouvrage
@@ -271,12 +272,18 @@ def remplir(texte: str, session, echappement: str = "aucun", seulement=None) -> 
 
 
 # --------------------------------------------------------------------------------------------- bibliothèque
-def dossier() -> str:
-    return os.path.join(chemins.dossier_donnees(), "modeles_livrables")
+# Lot 3 (référentiel par client) : bibliothèque rangée par PÉRIMÈTRE (genvar/perimetres.py). `referentiel` absent :
+# l'Atelier, emplacement historique inchangé ; les fonctions qui reçoivent une session lisent le périmètre de son
+# ouvrage. Un modèle d'un référentiel n'est jamais visible d'un autre.
+CATEGORIE = "modeles_livrables"
 
 
-def _index_chemin() -> str:
-    return os.path.join(dossier(), "index.json")
+def dossier(referentiel: str | None = None) -> str:
+    return perimetres.dossier("modeles_livrables", referentiel)
+
+
+def _index_chemin(referentiel: str | None = None) -> str:
+    return perimetres.chemin(CATEGORIE, referentiel)
 
 
 def _ecrire_atomique(chemin: str, octets: bytes) -> None:
@@ -293,26 +300,18 @@ def _ecrire_atomique(chemin: str, octets: bytes) -> None:
             os.unlink(provisoire)
 
 
-def lister() -> list[dict]:
-    if not os.path.exists(_index_chemin()):
-        return []
-    with open(_index_chemin(), encoding="utf-8") as fh:
-        donnees = json.load(fh)
-    modeles = donnees.get("modeles") if isinstance(donnees, dict) else None
-    if not isinstance(modeles, list):
-        raise ValueError("Index des modèles de livrables illisible : aucun écrasement effectué.")
-    return modeles
+def lister(referentiel: str | None = None) -> list[dict]:
+    return perimetres.lire(CATEGORIE, referentiel)
 
 
-def _ecrire_index(modeles: list[dict]) -> None:
-    _ecrire_atomique(_index_chemin(), (json.dumps({"version": 1, "modeles": modeles}, ensure_ascii=False, indent=2)
-                                       + "\n").encode("utf-8"))
+def _ecrire_index(modeles: list[dict], referentiel: str | None = None) -> None:
+    perimetres.ecrire(CATEGORIE, referentiel, modeles)
 
 
-def _fichier(ident: str) -> str:
+def _fichier(ident: str, referentiel: str | None = None) -> str:
     if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{12}", ident):
         raise ModeleRefuse("Modèle introuvable.")
-    return os.path.join(dossier(), ident + ".modele")
+    return perimetres.chemin_annexe(CATEGORIE, referentiel, ident)
 
 
 def decoder(octets: bytes) -> tuple[str, str]:
@@ -326,15 +325,15 @@ def decoder(octets: bytes) -> tuple[str, str]:
         return octets.decode("cp1252", errors="strict"), "cp1252"
 
 
-def trouver(ident: str) -> dict | None:
-    return next((m for m in lister() if m.get("ident") == ident), None)
+def trouver(ident: str, referentiel: str | None = None) -> dict | None:
+    return next((m for m in lister(referentiel) if m.get("ident") == ident), None)
 
 
-def texte(ident: str) -> str:
-    m = trouver(ident)
+def texte(ident: str, referentiel: str | None = None) -> str:
+    m = trouver(ident, referentiel)
     if m is None:
         raise ModeleRefuse("Modèle introuvable.")
-    with open(_fichier(ident), "rb") as fh:
+    with open(_fichier(ident, referentiel), "rb") as fh:
         return decoder(fh.read())[0]
 
 
@@ -353,13 +352,15 @@ def _cible_controlee(destination, logiciel) -> tuple[str, str]:
 
 
 def importer(nom: str, nom_fichier: str, octets: bytes, echappement: str = "aucun", description: str = "",
-             encodage_force: str | None = None, destination: str = "", logiciel: str = "") -> dict:
+             encodage_force: str | None = None, destination: str = "", logiciel: str = "",
+             referentiel: str | None = None) -> dict:
     """`encodage_force` : encodage du fichier d'origine quand le modèle a été construit par l'assistant (un modèle
     devenu purement ASCII après substitution ne permet plus de le reconnaître)."""
     nom = " ".join(str(nom or "").split())
     if not 3 <= len(nom) <= 60:
         raise ModeleRefuse("Nom du modèle : 3 à 60 caractères.")
-    modeles = lister()
+    perimetres.exiger_inscriptible(referentiel)
+    modeles = lister(referentiel)
     if any(m["nom"].casefold() == nom.casefold() for m in modeles):
         raise ModeleRefuse(f"Un modèle porte déjà le nom « {nom} ».")
     if not octets or len(octets) > TAILLE_MAX:
@@ -381,31 +382,29 @@ def importer(nom: str, nom_fichier: str, octets: bytes, echappement: str = "aucu
          "extension": extension, "encodage": encodage, "echappement": echappement,
          "fichier_origine": os.path.basename(nom_fichier or "")[:120], "importe_le": time.strftime("%d/%m/%Y %H:%M"),
          "destination": destination, "logiciel": logiciel}
-    _ecrire_atomique(_fichier(m["ident"]), octets)
-    _ecrire_index([*modeles, m])
+    perimetres.ecrire_annexe(CATEGORIE, referentiel, m["ident"], octets)
+    _ecrire_index([*modeles, m], referentiel)
     return m
 
 
-def supprimer(ident: str) -> None:
-    modeles = lister()
+def supprimer(ident: str, referentiel: str | None = None) -> None:
+    modeles = lister(referentiel)
     if not any(m["ident"] == ident for m in modeles):
         raise ModeleRefuse("Modèle introuvable.")
-    _ecrire_index([m for m in modeles if m["ident"] != ident])
-    try:
-        os.unlink(_fichier(ident))
-    except FileNotFoundError:
-        pass
+    _ecrire_index([m for m in modeles if m["ident"] != ident], referentiel)
+    _fichier(ident, referentiel)
+    perimetres.supprimer_annexe(CATEGORIE, referentiel, ident)
 
 
-def definir_cible(ident: str, destination: str, logiciel: str) -> dict:
+def definir_cible(ident: str, destination: str, logiciel: str, referentiel: str | None = None) -> dict:
     """Change la destination et le logiciel déclarés d'un modèle (le fichier du modèle n'est pas touché)."""
     destination, logiciel = _cible_controlee(destination, logiciel)
-    modeles = lister()
+    modeles = lister(referentiel)
     m = next((x for x in modeles if x.get("ident") == ident), None)
     if m is None:
         raise ModeleRefuse("Modèle introuvable.")
     m["destination"], m["logiciel"] = destination, logiciel
-    _ecrire_index(modeles)
+    _ecrire_index(modeles, referentiel)
     return m
 
 
@@ -423,10 +422,11 @@ def types_couverts(arbre: Bloc) -> list[str]:
     return ["*"] if tous or not types else sorted(types)
 
 
-def resume(m: dict) -> dict:
-    """Le modèle et l'état de ses variables (analyse), pour l'écran de la bibliothèque."""
+def resume(m: dict, referentiel: str | None = None) -> dict:
+    """Le modèle et l'état de ses variables (analyse), pour l'écran de la bibliothèque (modèle du périmètre
+    `referentiel`, l'Atelier par défaut)."""
     try:
-        arbre, erreurs, emplois = analyser(texte(m["ident"]))
+        arbre, erreurs, emplois = analyser(texte(m["ident"], referentiel), referentiel)
         types = types_couverts(arbre)
     except (OSError, ModeleRefuse, UnicodeDecodeError) as exc:
         erreurs, emplois, types = [f"Fichier du modèle illisible : {exc}"], [], []
@@ -473,7 +473,8 @@ def pour_ouvrage(session, resumes: list[dict] | None = None) -> dict:
     bibliothèque contient au moins un modèle pour le logiciel de l'ouvrage dans cette destination (sinon l'atelier
     n'emploie pas de modèle pour ce logiciel et rien n'est attendu)."""
     o = session.ouvrage
-    resumes = [resume(m) for m in lister()] if resumes is None else resumes
+    ref = perimetres.de_session(session)
+    resumes = [resume(m, ref) for m in lister(ref)] if resumes is None else resumes
     choix = []
     for r in resumes:
         ok, motif = retenu(r, o)
@@ -501,10 +502,10 @@ def pour_ouvrage(session, resumes: list[dict] | None = None) -> dict:
     return {"choix": choix, "manques": manques}
 
 
-def couverture(resumes: list[dict] | None = None) -> list[dict]:
+def couverture(resumes: list[dict] | None = None, referentiel: str | None = None) -> list[dict]:
     """Complétude de la bibliothèque : pour chaque destination et logiciel déclarés, les types couverts par des
     modèles sans erreur (« * » : tous) et le nombre de modèles en erreur."""
-    resumes = [resume(m) for m in lister()] if resumes is None else resumes
+    resumes = [resume(m, referentiel) for m in lister(referentiel)] if resumes is None else resumes
     groupes: dict[tuple[str, str], dict] = {}
     for r in resumes:
         if not r.get("destination"):
@@ -523,11 +524,13 @@ def couverture(resumes: list[dict] | None = None) -> list[dict]:
 
 
 def generer(ident: str, session) -> tuple[str, bytes]:
-    """(nom de fichier, octets) du livrable rempli pour l'ouvrage de la session, dans l'encodage du modèle."""
-    m = trouver(ident)
+    """(nom de fichier, octets) du livrable rempli pour l'ouvrage de la session, dans l'encodage du modèle. Le modèle
+    est cherché dans le périmètre du référentiel de l'ouvrage (lot 3)."""
+    ref = perimetres.de_session(session)
+    m = trouver(ident, ref)
     if m is None:
         raise ModeleRefuse("Modèle introuvable.")
-    rempli = remplir(texte(ident), session, m.get("echappement", "aucun"))
+    rempli = remplir(texte(ident, ref), session, m.get("echappement", "aucun"))
     try:
         octets = rempli.encode(m.get("encodage", "utf-8"))
     except UnicodeEncodeError as exc:
@@ -546,7 +549,8 @@ EXEMPLE = ("Repère;Variable;Famille;Type;Adresse automate;Registre Modbus;Libel
            "<#FIN_VARIABLES#>\r\n")
 
 
-def ajouter_exemple() -> dict:
+def ajouter_exemple(referentiel: str | None = None) -> dict:
     """Modèle neutre de démonstration (CSV propre à OGIAS, format d'aucun outil) pour essayer le principe."""
     return importer(EXEMPLE_NOM, "exemple_liste_variables.csv", EXEMPLE.encode("utf-8"),
-                    description="Exemple neutre d'OGIAS : une ligne par variable. Ce n'est le format d'aucun outil.")
+                    description="Exemple neutre d'OGIAS : une ligne par variable. Ce n'est le format d'aucun outil.",
+                    referentiel=referentiel)

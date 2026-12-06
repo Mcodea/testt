@@ -1419,7 +1419,7 @@ class Session:
         elif champ == "local":
             valeur, cibles, sans_objet = valeur[:40], eqs, 0
         elif champ.startswith("attr:"):
-            a = attributs.trouver(champ[5:])
+            a = attributs.trouver(champ[5:], self._ident_ouvrage())
             if a is None or a.get("archive"):
                 raise RegleMetier("Attribut inconnu ou archivé.")
             try:
@@ -1458,7 +1458,7 @@ class Session:
         eq = self.ouvrage.equipement(ident_eq)
         if eq is None:
             raise RegleMetier("Équipement introuvable.")
-        a = attributs.trouver(code)
+        a = attributs.trouver(code, self._ident_ouvrage())
         if a is None or a.get("archive"):
             raise RegleMetier("Attribut inconnu ou archivé.")
         if a.get("types") and eq.type not in a["types"]:
@@ -2780,7 +2780,7 @@ class Session:
             raise RegleMetier(f"Un module est déjà déclaré en {rack}.{position}.")
         self._verifier_emplacement_libre(rack, position)
         # Audit du 16/11 : une référence du catalogue impose sa nature et son nombre de voies.
-        carte = self._carte_catalogue(reference, self.ouvrage.automate)
+        carte = self._carte_catalogue(reference, self.ouvrage.automate, self._ident_ouvrage())
         if carte is not None:
             if carte["nature"] != nature or int(carte["voies"]) != voies:
                 raise RegleMetier(f"{carte['reference']} est une carte {carte['nature']} de {carte['voies']} voies "
@@ -2793,14 +2793,14 @@ class Session:
         return m.cle
 
     @staticmethod
-    def _carte_catalogue(reference, automate=""):
+    def _carte_catalogue(reference, automate="", referentiel=None):
         """Carte du catalogue matériel de la gamme de l'automate correspondant à la référence (espaces ignorés)."""
         ref = re.sub(r"\s+", "", reference or "").upper()
         if not ref:
             return None
         try:
             from .materiel import catalogue_pour
-            cartes = catalogue_pour(automate)["_cartes"]
+            cartes = catalogue_pour(automate, referentiel=referentiel)["_cartes"]
         except Exception:               # catalogue illisible : la saisie libre reste possible, signalée ailleurs
             return None
         return next((c for r, c in cartes.items() if re.sub(r"\s+", "", r).upper() == ref), None)
@@ -2832,8 +2832,8 @@ class Session:
         r = self._rack_retenu(rack)
         if r is None:
             raise RegleMetier("Retenez d'abord le matériel (« Recalculer le matériel ») avant d'équiper un emplacement.")
-        plat = materiel.plateforme_materiel(self.ouvrage.automate)[0]
-        coms = {c["reference"] for c in materiel.catalogue_pour(self.ouvrage.automate).get("communication", {}).get(plat, [])}
+        plat = materiel.plateforme_materiel(self.ouvrage.automate, self._ident_ouvrage())[0]
+        coms = {c["reference"] for c in materiel.catalogue_pour(self.ouvrage.automate, referentiel=self._ident_ouvrage()).get("communication", {}).get(plat, [])}
         if reference not in coms:
             raise RegleMetier(f"Module de communication inconnu du catalogue {plat} : {reference}.")
         if any(m.rack == rack and m.position == position for m in self.ouvrage.modules):
@@ -3079,8 +3079,8 @@ class Session:
         Une valeur None laisse le choix actuel ; une chaîne vide le retire. Le matériel repasse « à valider »."""
         from . import materiel
         try:
-            plat = materiel.plateforme_materiel(self.ouvrage.automate)[0]
-            cat = materiel.catalogue_pour(self.ouvrage.automate)
+            plat = materiel.plateforme_materiel(self.ouvrage.automate, self._ident_ouvrage())[0]
+            cat = materiel.catalogue_pour(self.ouvrage.automate, referentiel=self._ident_ouvrage())
         except materiel.CatalogueMaterielErreur as exc:
             raise RegleMetier(str(exc)) from exc
         if plat not in cat["plateformes"]:
@@ -3118,7 +3118,7 @@ class Session:
         if not self.ouvrage.racks or any(r.get("nim") for r in self.ouvrage.racks):
             return []
         try:
-            cat = materiel.catalogue_pour(self.ouvrage.automate)
+            cat = materiel.catalogue_pour(self.ouvrage.automate, referentiel=self._ident_ouvrage())
         except materiel.CatalogueMaterielErreur:
             cat = None
         return materiel.nomenclature(self.ouvrage.racks, self.ouvrage.modules, cat=cat)
@@ -3301,7 +3301,7 @@ class Session:
             return proposer(pts, self.ouvrage.automate, profil if profil is not None else self.ouvrage.profil_cartes,
                             self.ouvrage.reserve_min, min_cartes=self._cartes_minimales_secours(cables),
                             emplacements_libres=self.ouvrage.emplacements_libres_rack,
-                            config=self.ouvrage.materiel_config)
+                            config=self.ouvrage.materiel_config, referentiel=self._ident_ouvrage())
         except CatalogueMaterielErreur as exc:
             raise RegleMetier(str(exc)) from exc
 

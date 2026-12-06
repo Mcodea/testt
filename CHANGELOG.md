@@ -8,6 +8,15 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Référentiel par client, lot 3 (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 13) : bibliothèques et
+  listes à deux niveaux (`genvar/perimetres.py`). Le socle livré (matériels et constructeurs, gammes livrées, listes par
+  défaut, briques initiales des standards) est visible partout en lecture seule. Formats appris, modèles de livrables,
+  profils d'import, gammes déclarées, attributs d'équipement, listes techniques de la fiche ouvrage (types d'ouvrage,
+  sources, protocoles, supervisions, IHM) et briques des standards appartiennent au périmètre d'un référentiel : ceux
+  d'un client ne sont jamais visibles ni employés pour un autre, et ce qui est créé pendant qu'un ouvrage d'un client
+  est ouvert va dans le périmètre de son référentiel. Les lieux restent communs. Réutilisation seulement par copie
+  explicite (`copier_depuis` : aperçu, provenance source, date et empreinte, aucun écrasement sans confirmation).
+  L'existant devient le périmètre « Atelier (par défaut) » sans déplacement ni changement d'octet. Écran au lot 5.
 - **Référentiel par client, lot 2 (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 11,
   `docs/ADOPTION_REFERENTIEL.md`) : un standard choisit son référentiel dans le registre (les standards existants
   restent sur l'Atelier, sans modification) ; l'ouvrage mémorise sa référence (identifiant du référentiel, révision

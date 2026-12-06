@@ -28,7 +28,8 @@ def attributs_colonnes(ouvrage) -> list[dict]:
     """Attributs actifs de l'atelier qui concernent au moins un équipement de l'ouvrage (lot 4)."""
     from . import attributs
     try:
-        tous = attributs.lister(actifs_seulement=True)
+        from .perimetres import de_ouvrage
+        tous = attributs.lister(actifs_seulement=True, referentiel=de_ouvrage(ouvrage))
     except ValueError:
         return []
     types = {e.type for e in ouvrage.equipements}

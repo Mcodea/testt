@@ -3,14 +3,23 @@
 Le fichier utilisateur est distinct des ouvrages et des modèles de signaux.
 La livraison ne contient aucun lieu ni ouvrage réel prérempli.
 Les valeurs existantes des anciens ouvrages ne sont jamais modifiées par la gestion des listes.
+
+Lot 3 du référentiel par client (genvar/perimetres.py) : deux niveaux. Le SOCLE est la liste livrée (DEFAUT). Les
+listes TECHNIQUES (types d'ouvrage, sources d'acquisition, protocoles, supervisions, IHM) se personnalisent par
+référentiel : l'Atelier garde son fichier historique (referentiel_identification.json, inchangé) ; un autre
+référentiel ne voit que ses propres listes, ou le socle tant qu'il n'en a pas personnalisé une. Les LIEUX physiques
+restent COMMUNS à tous les référentiels (décision de l'utilisateur : rattachés à leur périmètre métier, pas au client) :
+ils se lisent et s'écrivent toujours dans le fichier de l'Atelier. Rien ne passe d'un référentiel à un autre sans
+copie explicite (`copier_depuis`), avec provenance.
 """
 import json
 import os
+import sys
 import tempfile
 from copy import deepcopy
 from typing import Any
 
-from genvar import chemins
+from genvar import chemins, perimetres
 from genvar.session import RegleMetier
 from genvar import charte
 
@@ -89,6 +98,9 @@ DEFAUT = {
     "version_sources": VERSION_SOURCES,
 }
 GROUPES = ("lieux", "types_ouvrage", "automates", "protocoles", "supervisions", "ihm")
+COMMUNS = ("lieux",)                                       # jamais cloisonnés par référentiel (lot 3)
+PAR_REFERENTIEL = tuple(g for g in GROUPES if g not in COMMUNS)
+FICHIER_PERIMETRE = "listes_ouvrage.json"                  # listes d'un référentiel autre que l'Atelier
 
 
 def categorie_source(valeurs, source):
@@ -100,7 +112,10 @@ def chemin():
     return os.path.join(chemins.dossier_donnees(), "referentiel_identification.json")
 
 
-def lire():
+def lire(referentiel=None):
+    """Listes visibles dans le périmètre `referentiel` (l'Atelier par défaut, comportement historique)."""
+    if not perimetres.est_atelier(referentiel):
+        return _lire_perimetre(referentiel)
     fichier = chemin()
     if not os.path.exists(fichier):
         return deepcopy(DEFAUT)
@@ -130,6 +145,8 @@ def lire():
             resultat["version"] = 2
         resultat["categories_sources"] = dict(valeurs.get("categories_sources") or {})
         resultat["version_sources"] = valeurs.get("version_sources", 0)
+        if isinstance(valeurs.get("provenance"), dict):        # lot 3 : listes copiées d'un autre périmètre
+            resultat["provenance"] = valeurs["provenance"]
         a_ecrire = False
         if valeurs.get("version", 1) < VERSION:
             resultat["remplaces"] = _migrer_codes_charte(resultat["lieux"])
@@ -227,12 +244,18 @@ def _valider(groupe, code, libelle=""):
     return code, libelle
 
 
-def modifier(action, groupe, code="", libelle="", ancien="", regie=""):
+def modifier(action, groupe, code="", libelle="", ancien="", regie="", referentiel=None):
+    """Ajoute, modifie ou supprime une valeur. Les lieux sont communs (fichier de l'Atelier) ; les autres listes
+    sont celles du périmètre `referentiel` (l'Atelier par défaut)."""
     if groupe not in GROUPES:
         raise RegleMetier("Liste inconnue.")
     if action not in ("ajouter", "modifier", "supprimer"):
         raise RegleMetier("Action inconnue.")
-    valeurs = lire()
+    if groupe not in COMMUNS and not perimetres.est_atelier(referentiel):
+        valeurs = _lire_perimetre(referentiel, pour_ecrire=True)
+    else:
+        referentiel = None
+        valeurs = lire()
     liste = valeurs[groupe]
     if groupe == "lieux":
         regie = str(regie or "Autre").strip().upper()
@@ -278,9 +301,134 @@ def modifier(action, groupe, code="", libelle="", ancien="", regie=""):
             cats.pop(ancien, None)
         if action != "supprimer":
             cats[code] = categorie
+    if referentiel is not None:
+        _ecrire_perimetre(referentiel, valeurs, {groupe, "categories_sources"} if groupe == "automates" else {groupe})
+        return _lire_perimetre(referentiel)
     ecrire(valeurs)
     return valeurs
 
 
-def type_par_code(code):
-    return next((x for x in lire()["types_ouvrage"] if x["code"] == code), None)
+def type_par_code(code, referentiel=None):
+    return next((x for x in lire(referentiel)["types_ouvrage"] if x["code"] == code), None)
+
+
+# ---------------------------------------------------------------------------------------------- périmètres (lot 3)
+def socle():
+    """Listes livrées (lecture seule), sans les lieux : point de départ de tout référentiel."""
+    return {g: deepcopy(DEFAUT[g]) for g in PAR_REFERENTIEL} | {"categories_sources": deepcopy(DEFAUT["categories_sources"])}
+
+
+def _document(referentiel):
+    """Contenu propre du périmètre (listes personnalisées et provenance), {} s'il n'en a aucune."""
+    st = perimetres.stockage()
+    k = perimetres.cle(referentiel, FICHIER_PERIMETRE)
+    if not st.existe(k):
+        return {}
+    try:
+        d = st.lire_json(k)
+    except ValueError as exc:
+        raise RegleMetier(f"Listes du référentiel illisibles : {exc}. Aucun écrasement effectué.") from exc
+    if not isinstance(d, dict) or not isinstance(d.get("listes", {}), dict):
+        raise RegleMetier("Listes du référentiel illisibles. Aucun écrasement effectué.")
+    return d
+
+
+def _lire_perimetre(referentiel, pour_ecrire=False):
+    """Listes d'un référentiel autre que l'Atelier : les siennes, sinon le socle ; lieux communs (Atelier)."""
+    try:
+        ident = (perimetres.exiger_inscriptible if pour_ecrire else perimetres.exiger_lisible)(referentiel)
+    except perimetres.PerimetreRefuse as exc:
+        raise RegleMetier(str(exc)) from None
+    propres = _document(ident).get("listes", {})
+    resultat = {"version": VERSION, "lieux": lire()["lieux"], **socle()}
+    for groupe in PAR_REFERENTIEL:
+        if isinstance(propres.get(groupe), list):
+            resultat[groupe] = deepcopy(propres[groupe])
+    if isinstance(propres.get("categories_sources"), dict):
+        resultat["categories_sources"] = dict(propres["categories_sources"])
+    resultat["version_sources"] = VERSION_SOURCES
+    resultat["perimetre"] = ident
+    resultat["personnalisees"] = sorted(g for g in PAR_REFERENTIEL if g in propres)
+    prov = _document(ident).get("provenance")
+    if isinstance(prov, dict):
+        resultat["provenance"] = prov
+    return resultat
+
+
+def _ecrire_perimetre(referentiel, valeurs, groupes, provenance=None):
+    """Enregistre les listes `groupes` du périmètre (écriture atomique sous verrou) ; les autres restent telles."""
+    try:
+        with perimetres.operation(referentiel) as ident:
+            d = _document(ident)
+            listes = dict(d.get("listes") or {})
+            for g in groupes:
+                listes[g] = deepcopy(valeurs[g])
+            d = {"version": 1, "listes": listes, "provenance": dict(d.get("provenance") or {})}
+            if provenance:
+                d["provenance"].update(provenance)
+            perimetres.stockage().ecrire_octets(perimetres.cle(ident, FICHIER_PERIMETRE),
+                                                (json.dumps(d, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    except perimetres.PerimetreRefuse as exc:
+        raise RegleMetier(str(exc)) from None
+
+
+def apercu_copie(source, element, cible, base=None):
+    """Aperçu de la copie explicite d'une liste (groupe) d'un périmètre vers un autre, sans rien modifier."""
+    groupe = str(element)
+    if groupe not in PAR_REFERENTIEL:
+        raise perimetres.PerimetreRefuse("Seules les listes techniques se copient ; les lieux sont communs à tous "
+                                         "les référentiels." if groupe in COMMUNS else "Liste inconnue.")
+    src = perimetres.exiger_lisible(source, base)
+    dst = perimetres.exiger_inscriptible(cible, base)
+    if src == dst:
+        raise perimetres.PerimetreRefuse("La source et la cible de la copie sont le même périmètre.")
+    valeurs_src = socle()[groupe] if src == perimetres.SOCLE else lire(None if src == perimetres.ATELIER else src)[groupe]
+    actuel = lire(None if dst == perimetres.ATELIER else dst)
+    personnalisee = (dst == perimetres.ATELIER and os.path.exists(chemin())) or \
+        (dst != perimetres.ATELIER and groupe in actuel.get("personnalisees", []))
+    e_src = perimetres.empreinte_element({"groupe": groupe, "valeurs": valeurs_src})
+    e_dst = perimetres.empreinte_element({"groupe": groupe, "valeurs": actuel[groupe]})
+    return {"categorie": "listes_ouvrage", "source": src, "source_nom": perimetres.nom_perimetre(src, base),
+            "cible": dst, "cible_nom": perimetres.nom_perimetre(dst, base), "element": {"groupe": groupe,
+                                                                                         "valeurs": valeurs_src},
+            "empreinte_source": e_src, "existe": bool(personnalisee), "conflit_socle": False,
+            "elements_cible": ([{"ident": groupe, "nom": groupe, "empreinte": e_dst, "identique": e_dst == e_src,
+                                 "valeurs": actuel[groupe]}] if personnalisee else [])}
+
+
+def copier_depuis(source, element, cible, *, remplacer=False, empreinte_cible="", auteur="", motif="", base=None):
+    """Copie EXPLICITE d'une liste technique (types d'ouvrage, sources, protocoles, supervisions, IHM) d'un périmètre
+    vers un autre. Une liste déjà personnalisée dans la cible n'est remplacée que sur confirmation (`remplacer` et
+    empreinte de l'aperçu). Les lieux, communs, ne se copient pas."""
+    with perimetres.operation(cible, base) as dst:
+        ap = apercu_copie(source, element, dst, base)
+        if ap["existe"] and not remplacer:
+            raise perimetres.CopieRefusee(f"« {ap['cible_nom']} » a déjà sa propre liste « {element} » : rien n'est "
+                                          "remplacé sans confirmation (voir l'aperçu).", ap)
+        if ap["existe"] and empreinte_cible != ap["elements_cible"][0]["empreinte"]:
+            raise perimetres.CopieRefusee("Confirmation périmée : la liste de la cible a changé depuis l'aperçu, ou "
+                                          "l'empreinte confirmée ne correspond pas.", ap)
+        groupe = str(element)
+        prov = perimetres.provenance(ap["source"], groupe, ap["empreinte_source"], auteur, motif, base)
+        valeurs = {groupe: deepcopy(ap["element"]["valeurs"])}
+        groupes = {groupe}
+        if groupe == "automates":
+            src = ap["source"]
+            cats: dict[str, Any] = dict(socle()["categories_sources"] if src == perimetres.SOCLE else
+                                        lire(None if src == perimetres.ATELIER else src).get("categories_sources", {}))
+            actuelles = lire(None if dst == perimetres.ATELIER else dst).get("categories_sources", {})
+            valeurs["categories_sources"] = {**actuelles, **{v: cats[v] for v in valeurs[groupe] if v in cats}}
+            groupes.add("categories_sources")
+        if dst == perimetres.ATELIER:
+            tout = lire()
+            tout.update(valeurs)
+            tout.pop("remplaces", None)
+            tout["provenance"] = {**(tout.get("provenance") or {}), groupe: prov}
+            ecrire(tout)
+        else:
+            _ecrire_perimetre(dst, valeurs, groupes, {groupe: prov})
+    perimetres.tracer_copie(dst, "listes_ouvrage", prov, groupe, base)
+    return {"groupe": groupe, "valeurs": valeurs[groupe], "provenance": prov}
+
+
+perimetres.inscrire_speciale("listes_ouvrage", sys.modules[__name__])

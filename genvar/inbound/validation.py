@@ -192,11 +192,12 @@ def _sync(row: SourceRow, values: dict[str, str], session: Session,
         changements.append((attribut, nom, getattr(eq, attribut) or "", nouveau))
     # Attributs de l'atelier (lot 4) : contrôlés selon leur définition ; cellule vide = valeur conservée
     from genvar import attributs
+    from genvar.perimetres import de_ouvrage
     for cle in [k for k in vals if k.startswith("attr:")]:
         code, brut = cle[5:], str(vals.get(cle, "")).strip()
         if not brut or brut == "—":                    # « — » : sans objet pour ce type (écrit par l'export)
             continue
-        a = attributs.trouver(code)
+        a = attributs.trouver(code, de_ouvrage(o))          # lot 3 : attributs du référentiel de l'ouvrage
         if a is None or a.get("archive") or (a.get("types") and eq.type not in a["types"]):
             issues.append(_diag("ATTRIBUT_NON_APPLICABLE", f"Attribut {code} inconnu, archivé ou sans objet pour le type "
                                 f"{eq.type}.", Severity.ERROR, row))

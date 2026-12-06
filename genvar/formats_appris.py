@@ -21,7 +21,8 @@ qualification reste attachée à la structure qualifiée par son empreinte).
 Lot 1 : liste des E/S physiques ; lot 2 : télétransmission (chaque supervision) et IHM, à partir des variables
 d'échange de l'ouvrage. Fichiers texte à colonnes (CSV, TXT) et classeurs Excel (.xlsx, ex. tables de variables
 exportées par TIA Portal) : le classeur d'exemple sert alors de gabarit, conservé avec son empreinte. Stockage : `formats_appris/index.json` dans le
-dossier de données de l'atelier, écriture atomique ; bibliothèque vide au premier accès.
+dossier de données de l'atelier, écriture atomique ; bibliothèque vide au premier accès. Depuis le lot 3 du référentiel
+par client, un périmètre par référentiel (genvar/perimetres.py) ; l'Atelier garde cet emplacement.
 """
 from __future__ import annotations
 
@@ -35,8 +36,8 @@ import time
 import unicodedata
 import uuid
 
-from . import chemins
 from . import modeles_livrables as ml
+from . import perimetres
 
 NATURES = {"es_physiques": "Liste des E/S physiques", "teletransmission": "Télétransmission (supervision)",
            "ihm": "Variables d'IHM"}
@@ -793,47 +794,45 @@ def controler_ouvrage(definition: dict, session) -> list[str]:
 
 
 # --------------------------------------------------------------------------------------------- bibliothèque
-def dossier() -> str:
-    return os.path.join(chemins.dossier_donnees(), "formats_appris")
+# Lot 3 (référentiel par client) : la bibliothèque est rangée par PÉRIMÈTRE (genvar/perimetres.py). `referentiel`
+# absent : l'Atelier, emplacement historique inchangé. Un format appris pendant qu'un ouvrage d'un client est ouvert
+# va dans le périmètre du référentiel de cet ouvrage ; il n'est jamais visible d'un autre référentiel.
+CATEGORIE = "formats_appris"
 
 
-def _index() -> str:
-    return os.path.join(dossier(), "index.json")
+def dossier(referentiel: str | None = None) -> str:
+    return perimetres.dossier("formats_appris", referentiel)
 
 
-def lister() -> list[dict]:
-    if not os.path.exists(_index()):
-        return []
-    with open(_index(), encoding="utf-8") as fh:
-        donnees = json.load(fh)
-    formats = donnees.get("formats") if isinstance(donnees, dict) else None
-    if not isinstance(formats, list):
-        raise ValueError("Index des formats appris illisible : aucun écrasement effectué.")
-    return formats
+def _index(referentiel: str | None = None) -> str:
+    return perimetres.chemin(CATEGORIE, referentiel)
 
 
-def _ecrire(formats: list[dict]) -> None:
-    ml._ecrire_atomique(_index(), (json.dumps({"version": 1, "formats": formats}, ensure_ascii=False, indent=1)
-                                   + "\n").encode("utf-8"))
+def lister(referentiel: str | None = None) -> list[dict]:
+    return perimetres.lire(CATEGORIE, referentiel)
 
 
-def trouver(ident: str) -> dict | None:
-    return next((f for f in lister() if f.get("ident") == ident), None)
+def _ecrire(formats: list[dict], referentiel: str | None = None) -> None:
+    perimetres.ecrire(CATEGORIE, referentiel, formats)
 
 
-def _gabarit_chemin(ident: str) -> str:
+def trouver(ident: str, referentiel: str | None = None) -> dict | None:
+    return next((f for f in lister(referentiel) if f.get("ident") == ident), None)
+
+
+def _gabarit_chemin(ident: str, referentiel: str | None = None) -> str:
     if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{12}", ident):
         raise FormatRefuse("Format introuvable.")
-    return os.path.join(dossier(), ident + ".xlsx")
+    return perimetres.chemin_annexe(CATEGORIE, referentiel, ident)
 
 
-def gabarit(f: dict) -> bytes | None:
+def gabarit(f: dict, referentiel: str | None = None) -> bytes | None:
     """Classeur d'exemple d'un format Excel, contrôlé par son empreinte (None pour un format texte)."""
     d = f["definition"]
     if d.get("type_fichier") != "xlsx":
         return None
     try:
-        with open(_gabarit_chemin(f["ident"]), "rb") as fh:
+        with open(_gabarit_chemin(f["ident"], referentiel), "rb") as fh:
             octets = fh.read()
     except OSError:
         raise FormatRefuse("Gabarit Excel du format introuvable : apprenez de nouveau le format.") from None
@@ -843,7 +842,7 @@ def gabarit(f: dict) -> bytes | None:
 
 
 def enregistrer(nom: str, nature: str, logiciel: str, definition: dict, fichier: str = "",
-                gabarit_octets: bytes | None = None) -> dict:
+                gabarit_octets: bytes | None = None, referentiel: str | None = None) -> dict:
     nom = " ".join(str(nom or "").split())
     logiciel = " ".join(str(logiciel or "").split())
     if not 3 <= len(nom) <= 60:
@@ -852,7 +851,8 @@ def enregistrer(nom: str, nature: str, logiciel: str, definition: dict, fichier:
         raise FormatRefuse("Nature de fichier inconnue.")
     if not 2 <= len(logiciel) <= 40:
         raise FormatRefuse("Logiciel cible : 2 à 40 caractères (ex. TIA Portal, Control Expert, TOPKAPI, PcVue).")
-    formats = lister()
+    perimetres.exiger_inscriptible(referentiel)
+    formats = lister(referentiel)
     if any(f["nom"].casefold() == nom.casefold() for f in formats):
         raise FormatRefuse(f"Un format porte déjà le nom « {nom} ».")
     ident = uuid.uuid4().hex[:12]
@@ -860,26 +860,23 @@ def enregistrer(nom: str, nature: str, logiciel: str, definition: dict, fichier:
         if not gabarit_octets:
             raise FormatRefuse("Classeur d'exemple absent.")
         definition = {**definition, "gabarit_sha256": hashlib.sha256(gabarit_octets).hexdigest()}
-        ml._ecrire_atomique(_gabarit_chemin(ident), gabarit_octets)
+        perimetres.ecrire_annexe(CATEGORIE, referentiel, ident, gabarit_octets)
     f = {"ident": ident, "nom": nom, "nature": nature, "logiciel": logiciel,
          "fichier_origine": os.path.basename(fichier or "")[:120], "cree_le": time.strftime("%d/%m/%Y %H:%M"),
          "definition": definition, "empreinte": empreinte(definition), "qualification": None}
-    _ecrire([*formats, f])
+    _ecrire([*formats, f], referentiel)
     return f
 
 
-def supprimer(ident: str) -> None:
-    formats = lister()
+def supprimer(ident: str, referentiel: str | None = None) -> None:
+    formats = lister(referentiel)
     if not any(f["ident"] == ident for f in formats):
         raise FormatRefuse("Format introuvable.")
-    _ecrire([f for f in formats if f["ident"] != ident])
-    try:
-        os.unlink(_gabarit_chemin(ident))
-    except FileNotFoundError:
-        pass
+    _ecrire([f for f in formats if f["ident"] != ident], referentiel)
+    perimetres.supprimer_annexe(CATEGORIE, referentiel, ident)
 
 
-def qualifier(ident: str, version: str, compte_rendu: str, auteur: str = "") -> dict:
+def qualifier(ident: str, version: str, compte_rendu: str, auteur: str = "", referentiel: str | None = None) -> dict:
     """Premier essai réel confirmé par l'utilisateur : le format devient « qualifié » pour sa structure actuelle."""
     version = " ".join(str(version or "").split())[:60]
     compte_rendu = " ".join(str(compte_rendu or "").split())[:600]
@@ -887,23 +884,23 @@ def qualifier(ident: str, version: str, compte_rendu: str, auteur: str = "") -> 
         raise FormatRefuse("Décrivez l'essai réel (15 caractères au moins) : fichier importé, logiciel, résultat.")
     if not version:
         raise FormatRefuse("Indiquez la version du logiciel cible essayée.")
-    formats = lister()
+    formats = lister(referentiel)
     f = next((x for x in formats if x["ident"] == ident), None)
     if f is None:
         raise FormatRefuse("Format introuvable.")
     f["qualification"] = {"le": time.strftime("%d/%m/%Y %H:%M"), "version": version, "compte_rendu": compte_rendu,
                           "auteur": " ".join(str(auteur or "").split())[:60], "empreinte": f["empreinte"]}
-    _ecrire(formats)
+    _ecrire(formats, referentiel)
     return f
 
 
-def retirer_qualification(ident: str) -> dict:
-    formats = lister()
+def retirer_qualification(ident: str, referentiel: str | None = None) -> dict:
+    formats = lister(referentiel)
     f = next((x for x in formats if x["ident"] == ident), None)
     if f is None:
         raise FormatRefuse("Format introuvable.")
     f["qualification"] = None
-    _ecrire(formats)
+    _ecrire(formats, referentiel)
     return f
 
 
@@ -917,12 +914,13 @@ def retenu(f: dict, ouvrage) -> tuple[bool, str]:
 
 
 def exporter(f: dict, session) -> tuple[str, bytes, str]:
-    """(nom de fichier, octets, statut) ; refuse tout fichier qui ne se relit pas exactement."""
+    """(nom de fichier, octets, statut) ; refuse tout fichier qui ne se relit pas exactement. Le gabarit est lu dans
+    le périmètre de l'ouvrage de la session (lot 3)."""
     d = f["definition"]
     refus = controler_ouvrage(d, session)
     if refus:
         raise FormatRefuse("Export refusé : " + " ; ".join(refus))
-    octets, ecarts = produire(d, session, gabarit(f))
+    octets, ecarts = produire(d, session, gabarit(f, perimetres.de_session(session)))
     if ecarts:
         raise FormatRefuse("Export refusé : le fichier produit ne se relit pas avec le format appris ("
                            + " ; ".join(ecarts[:3]) + "). Une valeur contient peut-être le séparateur.")

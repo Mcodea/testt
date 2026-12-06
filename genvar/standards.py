@@ -134,8 +134,31 @@ def lire() -> list[dict]:
     return _charger()["standards"]
 
 
-def bibliotheque() -> dict[str, list[dict]]:
-    return _charger()["bibliotheque"]
+def bibliotheque(referentiel: str | None = None) -> dict[str, list[dict]]:
+    """Briques VISIBLES dans le périmètre du référentiel (lot 3, genvar/perimetres.py) : briques initiales (socle,
+    partout, jamais modifiées) et briques créées pour ce référentiel ; l'Atelier par défaut, qui voit toutes les
+    briques d'avant le lot 3. Une brique créée pour un client n'est jamais visible d'un autre."""
+    from . import perimetres
+    ref = perimetres.exiger_lisible(referentiel)
+    return {f: [b for b in liste if perimetre_brique(b) in (perimetres.SOCLE, ref)]
+            for f, liste in _charger()["bibliotheque"].items()}
+
+
+IDENTS_SOCLE = frozenset(b["ident"] for b in _briques_initiales().values())
+
+
+def perimetre_brique(brique: dict) -> str:
+    """« socle » pour une brique initiale, sinon le référentiel pour lequel elle a été créée (« atelier » avant le
+    lot 3 : champ `perimetre` absent)."""
+    if brique.get("ident") in IDENTS_SOCLE:
+        return "socle"
+    return str(brique.get("perimetre") or ATELIER)
+
+
+def du_referentiel(ident: str) -> list[dict]:
+    """Standards (conventions de nommage et règles d'ingénierie) d'un référentiel : ceux dont la brique « référentiel »
+    le désigne. Un standard appartient à un seul référentiel (lot 2)."""
+    return [s for s in lire() if referentiel_du_standard(s) == (ident or ATELIER)]
 
 
 def ecrire(standards: list[dict]) -> None:
@@ -170,14 +193,21 @@ def _nom(nom, existants, quoi: str) -> str:
     return nom
 
 
-def creer_brique(famille: str, nom: str, contenu: dict) -> tuple[dict, list[str]]:
-    """Ajoute une brique à la bibliothèque, contrôlée comme une saisie sur un ouvrage. Renvoie (brique, alertes)."""
+def creer_brique(famille: str, nom: str, contenu: dict, referentiel: str | None = None) -> tuple[dict, list[str]]:
+    """Ajoute une brique à la bibliothèque, contrôlée comme une saisie sur un ouvrage. Renvoie (brique, alertes).
+    Lot 3 : la brique appartient au périmètre `referentiel` (l'Atelier par défaut) ; le nom est unique parmi les
+    briques visibles de ce périmètre, l'identifiant dans toute la bibliothèque."""
+    from . import perimetres
     if famille not in CHOISISSABLES:
         raise RegleMetier("Famille de brique inconnue.")
+    try:
+        ref = perimetres.exiger_inscriptible(referentiel)
+    except perimetres.PerimetreRefuse as exc:
+        raise RegleMetier(str(exc)) from None
     donnees = _charger()
     liste = donnees["bibliotheque"].setdefault(famille, [])
     quoi = NOMS_BRIQUE[famille]
-    nom = _nom(nom, liste, quoi)
+    nom = _nom(nom, [b for b in liste if perimetre_brique(b) in ("socle", ref)], quoi)
     alertes: list[str] = []
     if famille == "charte":
         brique = {"nom": nom, **charte.controler(contenu)}
@@ -192,6 +222,8 @@ def creer_brique(famille: str, nom: str, contenu: dict) -> tuple[dict, list[str]
         brique = {"nom": nom, "supervision": " ".join(str(contenu.get("supervision") or "").split())[:60],
                   "ihm": " ".join(str(contenu.get("ihm") or "").split())[:60]}
     brique = {"ident": _ident(nom, liste), **brique, "cree_le": _maintenant()}
+    if ref != ATELIER:
+        brique["perimetre"] = ref                  # Atelier : champ absent, comme avant le lot 3
     liste.append(brique)
     _ecrire(donnees)
     return brique, alertes
@@ -228,7 +260,11 @@ def _assembler(donnees: dict, choix: dict, actuel: dict | None = None) -> dict:
         b = next((x for x in donnees["bibliotheque"].get(fam, []) if x.get("ident") == voulu), None)
         if b is None:
             raise RegleMetier(f"{FAMILLES[fam]} : choisissez une brique de la bibliothèque.")
-        briques[fam] = {k: copy.deepcopy(v) for k, v in b.items() if k != "cree_le"}
+        garde = actuel is not None and (actuel.get("briques", {}).get(fam) or {}).get("ident") == voulu
+        if not garde and perimetre_brique(b) not in ("socle", referentiel_du_standard({"briques": briques})):
+            raise RegleMetier(f"{FAMILLES[fam]} « {b.get('nom', voulu)} » : brique d'un autre référentiel. "
+                              "Copiez-la d'abord dans ce référentiel (« copier depuis… »).")
+        briques[fam] = {k: copy.deepcopy(v) for k, v in b.items() if k not in ("cree_le", "perimetre", "provenance")}
     return briques
 
 
@@ -357,3 +393,68 @@ def utilisation() -> dict[str, int]:
             continue
         compte[ident] = compte.get(ident, 0) + 1
     return compte
+
+
+# --- Copie explicite d'une brique entre périmètres (lot 3) ------------------------------------------------------
+
+def _brique_source(element: str, source: str) -> tuple[str, dict]:
+    famille, _, ident = str(element).partition(":")
+    if famille not in CHOISISSABLES or not ident:
+        raise RegleMetier("Brique à copier : « famille:identifiant » (charte, adressage ou outils).")
+    b = next((x for x in bibliotheque(source).get(famille, []) if x.get("ident") == ident), None)
+    if b is None:
+        raise RegleMetier(f"Brique « {ident} » absente du périmètre source.")
+    return famille, b
+
+
+def apercu_copie(source: str, element: str, cible: str, base: str | None = None) -> dict:
+    """Aperçu de la copie d'une brique d'un périmètre vers un autre (rien n'est modifié). Une brique ne se modifie
+    jamais : une brique de même nom dans la cible bloque la copie (pas de remplacement)."""
+    from . import perimetres
+    src = perimetres.exiger_lisible(source, base)
+    dst = perimetres.exiger_inscriptible(cible, base)
+    if src == dst:
+        raise perimetres.PerimetreRefuse("La source et la cible de la copie sont le même périmètre.")
+    famille, b = _brique_source(element, src)
+    contenu = {k: v for k, v in b.items() if k not in ("ident", "cree_le", "perimetre", "provenance")}
+    e_src = perimetres.empreinte_element(contenu)
+    presentes = [x for x in bibliotheque(dst).get(famille, [])
+                 if str(x.get("nom", "")).casefold() == str(b.get("nom", "")).casefold()]
+    return {"categorie": "briques_standards", "source": src, "source_nom": perimetres.nom_perimetre(src, base),
+            "cible": dst, "cible_nom": perimetres.nom_perimetre(dst, base), "element": copy.deepcopy(b),
+            "empreinte_source": e_src, "existe": bool(presentes),
+            "conflit_socle": perimetre_brique(b) == "socle",
+            "elements_cible": [{"ident": x["ident"], "nom": x.get("nom", ""),
+                                "empreinte": perimetres.empreinte_element(
+                                    {k: v for k, v in x.items() if k not in ("ident", "cree_le", "perimetre",
+                                                                              "provenance")}),
+                                "identique": False} for x in presentes]}
+
+
+def copier_depuis(source: str, element: str, cible: str, *, remplacer: bool = False, empreinte_cible: str = "",
+                  auteur: str = "", motif: str = "", base: str | None = None) -> dict:
+    """Copie EXPLICITE d'une brique (charte, plan d'adressage, chaîne d'outils) vers un autre périmètre : nouvelle
+    brique, nouvel identifiant, même contenu, provenance enregistrée. Aucun standard n'est modifié."""
+    from . import perimetres
+    with perimetres.operation(cible, base) as dst:
+        ap = apercu_copie(source, element, dst, base)
+        if ap["conflit_socle"]:
+            raise perimetres.CopieRefusee("Brique livrée (socle) : elle est visible partout, la copie est inutile.", ap)
+        if ap["existe"]:
+            raise perimetres.CopieRefusee(f"« {ap['cible_nom']} » a déjà une brique de ce nom ; une brique ne se "
+                                          "remplace jamais (créez-en une autre).", ap)
+        famille = str(element).split(":", 1)[0]
+        donnees = _charger()
+        liste = donnees["bibliotheque"].setdefault(famille, [])
+        b = ap["element"]
+        prov = perimetres.provenance(ap["source"], b["ident"], ap["empreinte_source"], auteur, motif, base)
+        copie = {"ident": _ident(b["nom"], liste),
+                 **{k: copy.deepcopy(v) for k, v in b.items() if k not in ("ident", "cree_le", "perimetre",
+                                                                           "provenance")},
+                 "cree_le": _maintenant(), "provenance": prov}
+        if dst != ATELIER:
+            copie["perimetre"] = dst
+        liste.append(copie)
+        _ecrire(donnees)
+    perimetres.tracer_copie(dst, "briques_standards", prov, copie["nom"], base)
+    return copie

@@ -208,7 +208,7 @@ def construire(texte: str, session, ident_eq: str, refus=(), echappement: str | 
     propositions: dict[str, dict] = {}
     for (var, val), n in compte.items():
         p = propositions.setdefault(var, {"variable": var, "description": ml.DESCRIPTIONS.get(var, "")
-                                          or ml._description_attribut(var), "occurrences": 0, "exemples": []})
+                                          or ml._description_attribut(var, ml.perimetres.de_session(session)), "occurrences": 0, "exemples": []})
         p["occurrences"] += n
         if len(p["exemples"]) < 3 and val not in p["exemples"]:
             p["exemples"].append(val)
@@ -223,7 +223,7 @@ def construire(texte: str, session, ident_eq: str, refus=(), echappement: str | 
 
 def verifier(gabarit: str, texte: str, session, eq, echappement: str) -> dict:
     """Le modèle rempli pour le seul équipement de référence reproduit-il l'export d'origine ?"""
-    _, erreurs, _ = ml.analyser(gabarit)
+    _, erreurs, _ = ml.analyser(gabarit, ml.perimetres.de_session(session))
     if erreurs:
         return {"etat": "erreur", "message": "Modèle incorrect : " + " ".join(erreurs[:3]), "manquantes": [], "en_plus": []}
     rempli = ml.remplir(gabarit, session, echappement, seulement={eq.ident})

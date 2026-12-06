@@ -76,13 +76,14 @@ def gamme_livree(automate):
     return next((code for code, motifs in _GAMMES if any(m in a for m in motifs)), None)
 
 
-def gamme(automate):
-    """Code de gamme décrite : livrée (S4W, STB, M580, M340), sinon déclarée par l'atelier ; None si inconnue."""
+def gamme(automate, referentiel=None):
+    """Code de gamme décrite : livrée (S4W, STB, M580, M340), sinon déclarée dans le périmètre `referentiel` (l'Atelier
+    par défaut ; lot 3 du référentiel par client : jamais une gamme d'un autre référentiel) ; None si inconnue."""
     livree = gamme_livree(automate)
     if livree:
         return livree
     from .gammes_materiel import reconnaitre
-    g = reconnaitre(automate)
+    g = reconnaitre(automate, referentiel)
     return g["code"] if g else None
 
 
@@ -90,21 +91,24 @@ def est_atelier(plat):
     return bool(plat) and plat not in ("S4W", "STB", "M580", "M340", "Non décrite")
 
 
-def catalogue_pour(automate, chemin=None):
-    """Catalogue de la gamme de l'automate : celui d'une gamme déclarée par l'atelier, sinon le catalogue livré."""
-    g = gamme(automate)
+def catalogue_pour(automate, chemin=None, referentiel=None):
+    """Catalogue de la gamme de l'automate : celui d'une gamme déclarée (périmètre `referentiel`), sinon le catalogue
+    livré."""
+    from .perimetres import normaliser
+    ref = normaliser(referentiel)
+    g = gamme(automate, ref)
     if est_atelier(g):
-        cle = "atelier:" + g
+        cle = f"gamme:{ref}:{g}"
         if cle not in _CACHE:
             from .gammes_materiel import catalogue as cat_atelier
-            _CACHE[cle] = cat_atelier(g)
+            _CACHE[cle] = cat_atelier(g, ref)
         return _CACHE[cle]
     return catalogue(chemin)
 
 
-def plateforme(automate):
+def plateforme(automate, referentiel=None):
     """Plateforme de calcul selon le champ Automate de la fiche ouvrage : (code, remarque)."""
-    g = gamme(automate)
+    g = gamme(automate, referentiel)
     if g:
         return g, ""
     if not (automate or "").strip():
@@ -112,7 +116,7 @@ def plateforme(automate):
     return "M340", f"Automate « {automate} » non pris en charge par le calcul : M340 retenu, à vérifier."
 
 
-def plateforme_materiel(automate):
+def plateforme_materiel(automate, referentiel=None):
     """Plateforme pour le **calcul du matériel** : comme `plateforme`, mais un automate renseigné d'une gamme non
     décrite dans le catalogue (Premium, Quantum…) est refusé : aucune configuration d'une autre gamme n'est jamais
     proposée à sa place (retour d'essai n° 8 du 12/11/2026)."""
@@ -121,7 +125,7 @@ def plateforme_materiel(automate):
         raise CatalogueMaterielErreur(
             "Source d'acquisition non renseignée dans la fiche de l'ouvrage : choisissez-la (M340, M580, S4W, "
             "STB…) avant de calculer le matériel. Aucune gamme n'est supposée.")
-    if gamme(automate) is None:
+    if gamme(automate, referentiel) is None:
         raise CatalogueMaterielErreur(
             f"Source « {automate} » : cette gamme n'est pas décrite dans le catalogue matériel d'OGIAS. Aucune "
             "configuration n'est proposée, pour ne pas présenter le matériel d'une autre gamme. Gammes livrées : "
@@ -129,7 +133,7 @@ def plateforme_materiel(automate):
             "Siemens S7-1500. "
             "Pour tout autre automate, déclarez sa gamme (cartes, racks) dans Standards d'ingénierie › Gammes de "
             "matériel : OGIAS la calcule ensuite comme une gamme livrée.")
-    return plateforme(automate)
+    return plateforme(automate, referentiel)
 
 
 def chemin_catalogue_stb():
@@ -321,7 +325,7 @@ def config_materiel(cat, plat, automate="", config=None):
 
 
 def proposer(points, automate="", profil="", reserve=0.2, chemin=None, min_cartes=None, emplacements_libres=0,
-             config=None):
+             config=None, referentiel=None):
     """Proposition déterministe de racks et cartes. N'écrit rien.
 
     `min_cartes` {nature: n} : nombre minimal de cartes par nature (n = taille du plus grand groupe de secours
@@ -331,13 +335,13 @@ def proposer(points, automate="", profil="", reserve=0.2, chemin=None, min_carte
     pas choisi reste « à choisir » dans la nomenclature, jamais deviné."""
     if not 0 <= reserve < 1:
         raise ValueError("Réserve minimale : entre 0 et 100 % exclus.")
-    plat, remarque = plateforme_materiel(automate)
+    plat, remarque = plateforme_materiel(automate, referentiel)
     if plat == "S4W":
         return proposer_s4w(points, reserve)
     if plat == "STB":
         return proposer_stb(points, reserve, min_cartes=min_cartes, emplacements_libres=emplacements_libres,
                             automate=automate)
-    cat = catalogue_pour(automate, chemin)
+    cat = catalogue_pour(automate, chemin, referentiel)
     profil = profil if profil in cat["profils"] else cat["profil_defaut"]
     p = Proposition(plat, profil, remarques=[remarque] if remarque else [])
     if cat.get("_atelier"):

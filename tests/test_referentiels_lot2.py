@@ -382,8 +382,11 @@ class TestMigration(Base):
         from genvar.modele import ORDRE_ZONES, PLAN_DEFAUT
         s = self.preparer()
         choix = {"charte": "charte-ogias", "outils": "outils-topkapi"}
+        # lot 3 : une brique appartient au périmètre du référentiel pour lequel elle est créée (ici le client B) ;
+        # une brique de l'Atelier ne s'emploie plus dans un standard d'un autre référentiel sans copie explicite.
         plan, _ = standards.creer_brique("adressage", "Plan du client B", {
-            "plages": {f: [PLAN_DEFAUT[f][0] + 20000, PLAN_DEFAUT[f][1] + 20000] for f in ORDRE_ZONES}})
+            "plages": {f: [PLAN_DEFAUT[f][0] + 20000, PLAN_DEFAUT[f][1] + 20000] for f in ORDRE_ZONES}},
+            referentiel=self.b)
         st_b = standards.creer_standard("Standard client B", "", {**choix, "adressage": plan["ident"],
                                                                   "referentiel": self.b})
         st_a = standards.creer_standard("Standard client A", "", {**choix, "adressage": "adressage-defaut",

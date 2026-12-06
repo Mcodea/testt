@@ -38,6 +38,7 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime
 
 from . import materiel
+from .perimetres import de_ouvrage
 from .cartes_es import implanter, controler as controler_cartes, place, cle_module, secours_partageant_une_carte
 from .modele import plan_adresses, registre_modbus, _mot
 
@@ -158,7 +159,7 @@ def _trace(eq, niveau, cle):
 def calculer(session):
     """Plan complet, sans rien modifier. Déterministe."""
     o = session.ouvrage
-    plat, remarque = materiel.plateforme(o.automate)
+    plat, remarque = materiel.plateforme(o.automate, de_ouvrage(o))       # gamme du périmètre de l'ouvrage (lot 3)
     controleur = o.automate or "non renseigné"
     plan = Plan()
     if remarque:
@@ -241,7 +242,7 @@ def _physique(session, plan, plat, controleur, points, eqs):
 def _simuler_besoins(session, plan, manquantes):
     """Cartes qu'il faudrait AJOUTER (simulation, rien n'est ajouté)."""
     try:
-        cat = materiel.catalogue_pour(session.ouvrage.automate)
+        cat = materiel.catalogue_pour(session.ouvrage.automate, referentiel=de_ouvrage(session.ouvrage))
         profil = session.ouvrage.profil_cartes if session.ouvrage.profil_cartes in cat["profils"] else cat["profil_defaut"]
         for nature, n in sorted(manquantes.items()):
             ref = cat["profils"][profil][nature]

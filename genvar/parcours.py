@@ -62,10 +62,11 @@ def _etape_es(s):
 
 def _etape_materiel(s):
     from . import materiel
+    from .perimetres import de_ouvrage
     o, pts = s.ouvrage, []
     plat = ""
     try:
-        plat = materiel.plateforme_materiel(o.automate)[0]
+        plat = materiel.plateforme_materiel(o.automate, de_ouvrage(o))[0]
     except materiel.CatalogueMaterielErreur as exc:
         pts.append(_point("gamme_non_decrite", str(exc), "materiel"))
     if not o.modules and plat in ("STB", "S4W"):

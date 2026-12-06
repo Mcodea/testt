@@ -1088,10 +1088,11 @@ def controler(ouvrage, catalogue, variables=None):
             err(rep, "Repère utilisé par deux équipements.", eq.ident, code="R-EQ-07")
         # Attributs de l'atelier (19/11, lot 4) : obligatoire sans valeur, valeur retirée de sa liste
         from . import attributs as _attributs
+        from .perimetres import de_ouvrage                # lot 3 : attributs du référentiel de l'ouvrage
         try:
-            for at in _attributs.manquants(eq):
+            for at in _attributs.manquants(eq, de_ouvrage(ouvrage)):
                 alerte(rep, f"Attribut obligatoire « {at['nom']} » sans valeur.", eq.ident, code="R-ATT-01")
-            for txt in _attributs.hors_liste(eq):
+            for txt in _attributs.hors_liste(eq, de_ouvrage(ouvrage)):
                 alerte(rep, f"Valeur hors liste : {txt}.", eq.ident, code="R-ATT-02")
         except ValueError:
             pass                                   # bibliothèque illisible : signalée dans son écran, pas ici

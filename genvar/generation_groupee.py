@@ -130,7 +130,8 @@ def constituer(session, produire, familles=None, erreurs_attendues=(ValueError, 
         ajouter(famille, libelle, nom, octets,
                 "Export non qualifié : à importer et vérifier dans le logiciel cible." if quoi in NON_QUALIFIES else "")
     from . import formats_appris as fa           # formats appris (22/11) : formats des outils des constructeurs
-    for f in fa.lister():
+    from .perimetres import de_session           # lot 3 : bibliothèques du référentiel de l'ouvrage
+    for f in fa.lister(de_session(session)):
         famille = fa.FAMILLE_LIVRABLES.get(f["nature"], "automate")
         if famille not in familles:
             continue
@@ -151,7 +152,7 @@ def constituer(session, produire, familles=None, erreurs_attendues=(ValueError, 
         if famille in familles:
             refuser(famille, libelle, motif, etat="non disponible")
     if "modeles" in familles:
-        resumes = [ml.resume(m) for m in ml.lister()]
+        resumes = [ml.resume(m, de_session(session)) for m in ml.lister(de_session(session))]
         if not resumes:
             refuser("modeles", "Modèles de l'atelier", "Aucun modèle dans la bibliothèque (Standards > Modèles de livrables).")
         selection = ml.pour_ouvrage(session, resumes)

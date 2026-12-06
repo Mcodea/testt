@@ -1,11 +1,12 @@
-# Architecture des référentiels (lots 1 et 2 du référentiel par client)
+# Architecture des référentiels (lots 1 à 3 du référentiel par client)
 
 Référence : `docs/NOTE_CONCEPTION_REFERENTIEL_CLIENT.md` (option B validée le 06/12/2026, § 8 et § 9).
 Ce document décrit ce qui est livré par le **lot 1** (§ 1 à 10 : stockage par référentiel, migration de l'existant,
 modèle de données préparé à l'héritage, cycle de vie complet avec archivage et immutabilité, journal de traçabilité,
 abstraction de stockage) et par le **lot 2** (§ 11 : lien standard, référentiel et ouvrage, référence explicite,
-adoption par référentiel, migration contrôlée). Les lots suivants (listes et bibliothèques par client, packages
-d'échange, interface) s'appuient sur cette base.
+adoption par référentiel, migration contrôlée) et par le **lot 3** (§ 13 : bibliothèques et listes à deux niveaux,
+socle et périmètre de chaque référentiel, copie explicite avec provenance). Les lots suivants (packages d'échange,
+interface) s'appuient sur cette base.
 
 ## 1. Vocabulaire
 
@@ -26,6 +27,7 @@ d'échange, interface) s'appuient sur cette base.
 | `genvar/referentiel_depot.py` | `Depot(base, referentiel)` : cycle brouillon, validation, publication, restauration ; contrôles d'intégrité ; journal. |
 | `genvar/chemins.py` | Disposition des fichiers d'un référentiel (`cle_referentiel`, `cle_catalogue`, `cle_modeles`, `valider_identifiant`). |
 | `genvar/catalogue.py`, `genvar/modeles.py` | `Catalogue.charger(referentiel=…)`, `modeles.charger(referentiel=…)` : chargement pour un référentiel donné ; sans paramètre, comportement historique (Atelier). |
+| `genvar/perimetres.py` | Lot 3 : périmètres des bibliothèques (socle, Atelier, référentiel), lecture et écriture par catégorie sur le stockage abstrait, copie explicite avec provenance (§ 13). |
 
 Les moteurs de génération (adressage, exports, cartes, formats appris) ne changent pas : ils reçoivent un catalogue.
 Depuis le lot 2, `genvar/rattachement.py` relie l'ouvrage à son référentiel ; `genvar/session.py`, `genvar/standards.py`
@@ -292,9 +294,132 @@ annulé reste la trace.
   référentiels : il refuse plus souvent, jamais moins.
 - Un ouvrage ouvert ne relit pas son référentiel quand un autre OGIAS y publie : la publication faite par ce serveur
   recharge le référentiel ; sinon, rouvrir l'application.
-- Pas d'écran (lot 5) ; les listes, gammes, formats appris et modèles de livrables restent par installation (lot 3).
+- Pas d'écran (lot 5) ; les listes, gammes, formats appris et modèles de livrables étaient encore par installation
+  (traités au lot 3, § 13).
 
-## 12. Hors lots 1 et 2
+## 12. Hors lots 1 à 3
 
-Listes, gammes, formats appris et modèles de livrables par client (lot 3) ; packages d'échange (lot 4) ; interface
-(lot 5) ; recette et préparation FAT (lot 6). Aucune suppression de référentiel n'est proposée : l'archivage la remplace.
+Packages d'échange (lot 4) ; interface (lot 5) ; recette et préparation FAT (lot 6). Aucune suppression de référentiel
+n'est proposée : l'archivage la remplace.
+
+## 13. Lot 3 : bibliothèques et listes à deux niveaux
+
+Décisions appliquées : note de conception § 8.3 et § 8.4. Module : `genvar/perimetres.py`. Tests :
+`tests/test_referentiels_lot3.py`.
+
+### 13.1 Inventaire : où vivait chaque élément, quelle portée il a désormais
+
+| Élément | Stockage avant le lot 3 (installation) | Portée depuis le lot 3 | Module |
+| --- | --- | --- | --- |
+| Lieux physiques (« Gérer les listes », groupe `lieux`) | `referentiel_identification.json` | **Communs** à tous les référentiels (décision de l'utilisateur) : toujours lus et écrits dans le fichier de l'Atelier, quel que soit le référentiel demandé ; jamais copiés. | `sorep_web/referentiel_ouvrage.py` |
+| Données propres aux ouvrages | `Projets/*.ouvrage.json` | Inchangé : chaque ouvrage garde sa copie figée et sa référence de référentiel (lot 2). Rien n'est cloisonné ni déplacé. | `genvar/modele.py`, `genvar/rattachement.py` |
+| Types d'ouvrage, sources d'acquisition (automates), protocoles, supervisions, IHM | `referentiel_identification.json` | Socle : listes livrées (`DEFAUT`). Atelier : fichier historique. Autre référentiel : ses listes personnalisées (`listes_ouvrage.json`), le socle pour une liste qu'il n'a pas personnalisée. | `sorep_web/referentiel_ouvrage.py` |
+| Équipements types (types, signaux, règles), modèles, lexique, dictionnaire des E/S, correspondances | `catalogue.json`, `referentiel_modeles.json`, `Referentiel/` | Déjà par référentiel depuis le lot 1 (versionné, publié). Inchangé. | `genvar/referentiels.py` |
+| Attributs d'équipement | `attributs_equipements.json` | Périmètre du référentiel. Les contrôles d'un équipement (R-ATT-01, R-ATT-02), la grille, l'aller-retour Excel, l'import et les modèles (`<#ATTR_…#>`) lisent ceux du référentiel de l'ouvrage. | `genvar/attributs.py` |
+| Bibliothèques de matériels et constructeurs livrées | `genvar/data/materiel_*.json`, `genvar/data/gammes_livrees.json` | **Socle universel**, lecture seule, visible partout. | `genvar/materiel.py`, `genvar/gammes_materiel.py` |
+| Gammes de matériel déclarées (gammes autorisées / préférées du client, cartes par défaut) | `gammes_materiel/index.json` | Périmètre du référentiel : une gamme déclarée pour un client n'est reconnue que pour les ouvrages de ce référentiel (calcul du matériel, adressage, parcours, livrables). | `genvar/gammes_materiel.py` |
+| Formats d'import et d'export appris | `formats_appris/index.json`, `formats_appris/<id>.xlsx` | Périmètre du référentiel ; un format appris pendant qu'un ouvrage d'un client est ouvert va dans le périmètre de son référentiel et n'est **jamais** visible d'un autre. | `genvar/formats_appris.py` |
+| Formats livrés (Control Expert XSY / TXT, TOPKAPI…) | code des moteurs | Socle (code), partout, inchangé. | `genvar/export_*.py`, `genvar/formats_*.py` |
+| Modèles de livrables | `modeles_livrables/index.json`, `modeles_livrables/<id>.modele` | Périmètre du référentiel. | `genvar/modeles_livrables.py` |
+| Profils d'import | `profils_import/index.json` | Périmètre du référentiel. | `genvar/profils_import.py` |
+| Standards (conventions de nommage et règles d'ingénierie) | `standards_ingenierie.json` (`standards`) | Un standard appartient au référentiel désigné par sa brique « référentiel » (lot 2) ; `standards.du_referentiel(id)`. Fichier unique, inchangé. | `genvar/standards.py` |
+| Briques des standards (chartes, plans d'adressage, chaînes d'outils) | `standards_ingenierie.json` (`bibliotheque`) | Socle : briques initiales (`charte-ogias`, `adressage-defaut`, `outils-topkapi`). Les autres appartiennent au périmètre pour lequel elles sont créées (champ `perimetre`, absent = Atelier). Un standard n'emploie qu'une brique du socle ou de son référentiel. | `genvar/standards.py` |
+
+### 13.2 Stockage
+
+Le périmètre « atelier » est l'emplacement historique de chaque bibliothèque : **aucun fichier n'est déplacé, réécrit
+ni renommé** par le lot 3 (vérifié par test, fichier par fichier, avant et après la création du registre et de deux
+référentiels clients). Un autre référentiel range ses bibliothèques sous la même disposition relative :
+
+```
+<dossier de données>/
+  formats_appris/  modeles_livrables/  profils_import/  gammes_materiel/     Atelier (inchangés)
+  attributs_equipements.json  referentiel_identification.json  standards_ingenierie.json
+  Referentiel/clients/<identifiant>/bibliotheques/
+    formats_appris/index.json, <id>.xlsx
+    modeles_livrables/index.json, <id>.modele
+    profils_import/index.json
+    gammes_materiel/index.json
+    attributs_equipements.json
+    listes_ouvrage.json                listes techniques personnalisées et leur provenance (pas les lieux)
+    .bibliotheques.lock                verrou d'opération (pendant une écriture seulement)
+```
+
+Les lectures et écritures passent par le stockage abstrait du lot 1 (`StockageLocal`) : écriture atomique, verrou
+d'opération par périmètre (réentrant dans un même fil ; un verrou laissé par un processus disparu de ce poste est
+repris ; sinon attente brève puis refus « bibliothèque occupée »). La sérialisation de chaque index est celle d'avant
+le lot 3, à l'octet (`{"version": 1, <liste>: […]}`, même indentation, saut de ligne final ; vérifié par test).
+
+### 13.3 Règles de visibilité
+
+| Opération | Socle | Atelier | Référentiel actif | Référentiel archivé | Identifiant inconnu ou invalide |
+| --- | --- | --- | --- | --- | --- |
+| Lire | oui (partout) | oui, sans registre | oui | oui | refus (`PerimetreRefuse`) |
+| Écrire, supprimer | refus (lecture seule) | oui | oui | refus | refus |
+| Source d'une copie | oui | oui | oui | oui | refus |
+| Cible d'une copie | refus | oui | oui | refus | refus |
+
+- `perimetres.lister(categorie, id)` rend les éléments **visibles** : ceux du socle (marqués `perimetre: "socle"`,
+  `lecture_seule: true`) puis ceux du référentiel. Jamais ceux d'un autre référentiel.
+- Les fonctions des modules prennent un paramètre facultatif `referentiel` (défaut : l'Atelier, comportement d'avant).
+  Celles qui reçoivent une session ou un ouvrage lisent le périmètre du référentiel de cet ouvrage
+  (`perimetres.de_session`, `perimetres.de_ouvrage` ; ouvrage sans référence : Atelier).
+- Serveur : toutes les actions de bibliothèque (formats appris, modèles, profils, attributs, gammes, « Gérer les
+  listes », briques des standards) travaillent sur le périmètre de l'ouvrage ouvert, l'Atelier sans ouvrage. Pour un
+  ouvrage en création, les listes de la fiche sont celles du référentiel du standard choisi (`standard`).
+- Les lieux restent communs ; les données d'un ouvrage restent dans l'ouvrage.
+
+### 13.4 Copie explicite (« copier depuis… »)
+
+```python
+from genvar import perimetres
+ap = perimetres.apercu_copie("formats_appris", source, ident_element, cible)   # rien n'est modifié
+perimetres.copier_depuis("formats_appris", source, ident_element, cible, auteur="…", motif="…")
+# élément déjà présent dans la cible (même identifiant ou même nom) : CopieRefusee(apercu) ; pour remplacer :
+perimetres.copier_depuis(..., remplacer=True, empreinte_cible=ap["elements_cible"][0]["empreinte"])
+```
+
+- Catégories : `formats_appris`, `modeles_livrables`, `profils_import`, `gammes_materiel`, `attributs` (élément :
+  identifiant ou code), `listes_ouvrage` (élément : `types_ouvrage`, `automates`, `protocoles`, `supervisions`, `ihm`),
+  `briques_standards` (élément : `famille:identifiant`).
+- **Jamais déclenchée par le programme** : seule une action de l'utilisateur l'appelle (aucun appel dans les moteurs, la
+  session ou le serveur ; l'écran viendra au lot 5).
+- **Provenance** enregistrée sur l'élément copié (`provenance` : `origine`, `source`, `source_nom`, `element_source`,
+  `empreinte_source` (SHA-256 du contenu et de ses fichiers), `copie_le`, `auteur`, `motif`) et entrée « copie de
+  bibliothèque » dans le journal de traçabilité du référentiel cible. La source n'est jamais modifiée ; les fichiers
+  (gabarit Excel, modèle) sont copiés à l'octet.
+- **Aucun écrasement silencieux** : un élément de même identifiant ou de même nom dans la cible bloque la copie et
+  l'aperçu est fourni ; le remplacement exige `remplacer=True` et l'empreinte de l'élément remplacé lue dans l'aperçu
+  (confirmation périmée sinon). L'élément remplaçant garde l'identifiant de l'élément remplacé (les ouvrages qui le
+  citent le retrouvent). Une brique de standard, immuable, ne se remplace jamais. Un élément du socle ne se copie pas
+  (déjà visible partout).
+- Contrôles métier rejoués : une gamme copiée ne doit pas rendre la reconnaissance d'un automate ambiguë dans la cible.
+- Un format qualifié garde sa qualification : elle est attachée à l'empreinte de sa structure, qui ne change pas.
+
+### 13.5 Confidentialité
+
+Rien ne sort du périmètre d'un référentiel sans action explicite : un format appris à partir des documents d'un client,
+ses modèles de livrables, ses profils d'import, ses gammes, ses attributs, ses listes et ses briques ne sont ni lus, ni
+proposés, ni employés pour un autre référentiel (ni pour l'Atelier). Les moteurs ne contiennent aucune règle propre à
+un client : ils reçoivent seulement l'identifiant du référentiel de l'ouvrage pour lire la bonne bibliothèque. Limite :
+comme pour le lot 1 (§ 9), il n'y a pas de droits d'utilisateur ; toute personne qui accède au dossier de données lit
+tous les périmètres. Le cloisonnement protège contre la réutilisation involontaire, pas contre un accès délibéré.
+
+### 13.6 Migration de l'existant
+
+Aucune étape : les bibliothèques de l'installation sont, telles quelles, celles du périmètre « Atelier (par défaut) ».
+Les installations et ouvrages existants ne changent pas ; tant qu'aucun autre référentiel n'est créé, le comportement
+est identique à l'octet près. Seule adaptation d'un test existant : dans `tests/test_referentiels_lot2.py`, la brique
+d'adressage employée par le standard du client B est désormais créée dans le périmètre de B (une brique de l'Atelier ne
+s'emploie plus dans le standard d'un autre référentiel sans copie explicite, décision § 8.4).
+
+### 13.7 Limites du lot 3
+
+- Les gammes livrées (socle) sont toutes autorisées pour tous les référentiels : aucune liste d'exclusion par client
+  (aucun besoin exprimé à ce jour).
+- Un standard créé au lot 2 pour un client avec une brique de l'Atelier la garde (rien n'est modifié) ; une nouvelle
+  version qui choisirait une AUTRE brique de l'Atelier est refusée.
+- L'écran Standards et « Gérer les listes » travaillent sur le périmètre de l'ouvrage ouvert ; le choix explicite d'un
+  périmètre et l'action « copier depuis… » viennent avec l'interface (lot 5). Les packages d'échange (lot 4)
+  transporteront les bibliothèques d'un périmètre.
+- `ouvrages_utilisant()` et `standards.utilisation()` comptent toujours tous les référentiels.

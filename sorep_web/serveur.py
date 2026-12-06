@@ -469,9 +469,26 @@ class Application:
             raise RegleMetier("Ouvrez d'abord un ouvrage.")
         return {"etapes": self.s.parcours()}
 
-    def listes_ouvrage(self, _):
-        """Référentiel métier des listes de la fiche ouvrage, sans données projet."""
-        return ref_ident.lire()
+    def _perimetre(self):
+        """Périmètre des bibliothèques (lot 3) : référentiel de l'ouvrage ouvert, l'Atelier sans ouvrage."""
+        from genvar.perimetres import de_ouvrage
+        return de_ouvrage(self.s.ouvrage)
+
+    def _perimetre_fiche(self, d=None):
+        """Périmètre des listes de la fiche ouvrage : celui de l'ouvrage ; pour un ouvrage en création encore sans
+        référentiel, celui du standard choisi (`standard`), sinon l'Atelier."""
+        if (self.creation_en_attente or self.s.ouvrage.statut == "Brouillon") and not self.s.ouvrage.referentiel \
+                and (d or {}).get("standard"):
+            from genvar import standards
+            choisi = standards.trouver(str(d["standard"]))
+            if choisi is not None:
+                return standards.referentiel_du_standard(choisi)
+        return self._perimetre()
+
+    def listes_ouvrage(self, q):
+        """Référentiel métier des listes de la fiche ouvrage, sans données projet. Lot 3 : listes du référentiel de
+        l'ouvrage ouvert, ou du standard choisi pour un ouvrage en création (les lieux restent communs)."""
+        return ref_ident.lire(self._perimetre_fiche(q))
 
     def lieu_proposition(self, q):
         """Code lieu proposé par la charte pour un nom de commune, avec contrôle des doublons."""
@@ -486,13 +503,14 @@ class Application:
 
     def listes_ouvrage_action(self, d):
         return ref_ident.modifier(d.get("action"), d.get("groupe"),
-                                  d.get("code", ""), d.get("libelle", ""), d.get("ancien", ""), d.get("regie", ""))
+                                  d.get("code", ""), d.get("libelle", ""), d.get("ancien", ""), d.get("regie", ""),
+                                  referentiel=self._perimetre())
 
     def identifier_type(self, d):
         """Mettre à jour le code et le libellé d'ouvrage ensemble, sans ambiguïté."""
         code = str(d.get("code", "")).strip().upper()
         if code:
-            entry = ref_ident.type_par_code(code)
+            entry = ref_ident.type_par_code(code, self._perimetre_fiche(d))
             if entry is None:
                 raise RegleMetier("Type d'ouvrage absent du référentiel.")
         else:
@@ -508,7 +526,7 @@ class Application:
     def identifier_selection(self, d):
         """Nouvelles listes : valeurs vérifiées côté serveur, sans ressaisie libre."""
         champ = d.get("champ")
-        listes = ref_ident.lire()
+        listes = ref_ident.lire(self._perimetre_fiche(d))
         if champ == "lieu":
             valeur = str(d.get("valeur", "")).strip().upper()
             autorises = {x["code"] for x in listes["lieux"]}
@@ -550,7 +568,7 @@ class Application:
         fiche["a_decider"] = sum(1 for x in fiche["fonctionnelles"] if x["etat"] == "proposée")
         from genvar import attributs as at        # attributs de l'atelier applicables (lot 4) et leurs valeurs
         try:
-            applicables = at.applicables(e.type)
+            applicables = at.applicables(e.type, referentiel=self._perimetre())
         except ValueError:
             applicables = []
         codes = {a["code"] for a in applicables}
@@ -720,7 +738,7 @@ class Application:
                             "impulsion": o.equipement(p.ident_eq).es_meta.get(p.cle, {}).get('impulsion')} for p in pts],
                 "bilan": self.s.bilan_es(), "modules": self.s.bilan_modules(), "racks": o.racks,
                 "materiel_valide": o.materiel_valide,
-                "reserve_min": o.reserve_min, "cartes": self._cartes_catalogue(CARTES, o.automate),
+                "reserve_min": o.reserve_min, "cartes": self._cartes_catalogue(CARTES, o.automate, self._perimetre()),
                 "sans_es": [o.repere(e) for e in self.s.equipements_tries() if not any(p.ident_eq == e.ident for p in pts)]}
 
     def configurer_equipement(self, d):
@@ -783,11 +801,11 @@ class Application:
         return {"n": n}
 
     @staticmethod
-    def _cartes_catalogue(anciennes, automate=""):
+    def _cartes_catalogue(anciennes, automate="", referentiel=None):
         from genvar import materiel as mat
         try:
             return [{"reference": c["reference"], "nature": c["nature"], "voies": c["voies"]}
-                    for c in mat.catalogue_pour(automate)["cartes"]]
+                    for c in mat.catalogue_pour(automate, referentiel=referentiel)["cartes"]]
         except mat.CatalogueMaterielErreur:
             return [{"reference": r, "nature": n, "voies": v} for r, n, v in anciennes]
 
@@ -796,11 +814,11 @@ class Application:
         from genvar import materiel as mat
         o = self.s.ouvrage
         try:
-            cat = mat.catalogue_pour(o.automate)          # gamme déclarée par l'atelier, sinon catalogue livré
+            cat = mat.catalogue_pour(o.automate, referentiel=self._perimetre())   # gamme déclarée, sinon livrée
         except mat.CatalogueMaterielErreur as exc:
             raise RegleMetier(str(exc)) from exc
         try:
-            plat, remarque = mat.plateforme_materiel(o.automate)
+            plat, remarque = mat.plateforme_materiel(o.automate, self._perimetre())
         except mat.CatalogueMaterielErreur as exc:      # gamme non décrite : rien d'une autre gamme n'est affiché
             plat, remarque = "Non décrite", str(exc)
         if plat == "STB":                                # modules et profils de la gamme STB seulement
@@ -839,7 +857,7 @@ class Application:
             self.s.appliquer_materiel(d.get("profil"))
         elif a == "profil":
             from genvar import materiel as mat
-            if d.get("profil") not in mat.catalogue_pour(self.s.ouvrage.automate)["profils"]:
+            if d.get("profil") not in mat.catalogue_pour(self.s.ouvrage.automate, referentiel=self._perimetre())["profils"]:
                 raise RegleMetier("Profil de cartes inconnu.")
             self.s.ouvrage.profil_cartes = d["profil"]
             self.s.ouvrage.materiel_valide = False
@@ -983,7 +1001,7 @@ class Application:
                 return nom, f.read()
         if quoi.startswith("format_appris:"):           # formats appris (22/11) : mêmes refus que l'export Control Expert
             from genvar import formats_appris as fa
-            fmt = fa.trouver(quoi.split(":", 1)[1])
+            fmt = fa.trouver(quoi.split(":", 1)[1], self._perimetre())
             if fmt is None:
                 raise RegleMetier("Format appris introuvable.")
             if self.s.ouvrage.mode != "Neuf":
@@ -1454,7 +1472,7 @@ class Application:
             raise RegleMetier("Ouvrez d'abord un ouvrage.")
         from genvar import standards
         from genvar.outils import resume
-        listes = ref_ident.lire()
+        listes = ref_ident.lire(self._perimetre())
         ref = self.s.ouvrage.standard or {}
         actuel = standards.trouver(ref.get("ident", "")) if ref else None
         return {**resume(self.s.ouvrage), "supervisions": listes["supervisions"], "ihms": listes["ihm"],
@@ -1468,7 +1486,7 @@ class Application:
         from genvar import charte, standards
         from genvar.modele import ORDRE_ZONES, PLAN_DEFAUT
         compte, emplois = standards.utilisation(), standards.emplois_briques()
-        listes = ref_ident.lire()
+        listes = ref_ident.lire(self._perimetre())
 
         def enrichir(f, b):
             b = {**b, "standards": emplois.get(f"{f}:{b['ident']}", 0)}
@@ -1486,7 +1504,8 @@ class Application:
                                 "separateurs": charte.SEPARATEURS, "longueur_max": charte.LONGUEUR_MAX_REPERE},
                 "familles": standards.FAMILLES, "choisissables": list(standards.CHOISISSABLES),
                 "anterieurs": compte.get("", 0),
-                "bibliotheque": {f: [enrichir(f, b) for b in liste] for f, liste in standards.bibliotheque().items()},
+                "bibliotheque": {f: [enrichir(f, b) for b in liste]
+                                 for f, liste in standards.bibliotheque(self._perimetre()).items()},
                 "supervisions": listes["supervisions"], "ihms": listes["ihm"],
                 "plages_defaut": {f: list(PLAN_DEFAUT[f]) for f in ORDRE_ZONES}}
 
@@ -1499,12 +1518,12 @@ class Application:
         if action == "brique":
             famille, contenu = str(d.get("famille") or ""), d.get("contenu") or {}
             if famille == "outils":
-                listes = ref_ident.lire()
+                listes = ref_ident.lire(self._perimetre())
                 for champ, liste, nom in (("supervision", "supervisions", "Supervision"), ("ihm", "ihm", "IHM")):
                     valeur = str(contenu.get(champ) or "").strip()
                     if valeur and valeur not in listes[liste]:
                         raise RegleMetier(f"{nom} absente du référentiel : ajoutez-la d'abord par « Gérer les listes ».")
-            _, alertes = standards.creer_brique(famille, str(d.get("nom") or ""), contenu)
+            _, alertes = standards.creer_brique(famille, str(d.get("nom") or ""), contenu, self._perimetre())
         elif action == "creer":
             d["ident"] = standards.creer_standard(str(d.get("nom") or ""), str(d.get("description") or ""), d.get("choix") or {})["ident"]
         elif action == "reviser":
@@ -1523,7 +1542,7 @@ class Application:
         from genvar import attributs
         o = self.s.ouvrage
         try:
-            defs = attributs.lister(actifs_seulement=True)
+            defs = attributs.lister(actifs_seulement=True, referentiel=self._perimetre())
         except ValueError:
             defs = []
         anomalies = self.s.anomalies()
@@ -1556,18 +1575,18 @@ class Application:
         """Attributs d'équipement de l'atelier (lot 4, 19/11) et types d'équipement connus."""
         from genvar import attributs
         types = sorted({t for t in self.s.modeles["types"]} | {t["code"] for t in self.s.catalogue.types})
-        return {"attributs": attributs.lister(), "types_attribut": attributs.TYPES, "types_equipement": types}
+        return {"attributs": attributs.lister(referentiel=self._perimetre()), "types_attribut": attributs.TYPES, "types_equipement": types}
 
     def attributs_action(self, d):
         from genvar import attributs
         action, code = d.get("action"), str(d.get("code") or "")
         try:
             if action == "creer":
-                attributs.creer(d.get("definition") or {})
+                attributs.creer(d.get("definition") or {}, self._perimetre())
             elif action == "modifier":
-                attributs.modifier(code, d.get("definition") or {})
+                attributs.modifier(code, d.get("definition") or {}, self._perimetre())
             elif action in ("archiver", "reactiver"):
-                attributs.archiver(code, action == "archiver")
+                attributs.archiver(code, action == "archiver", self._perimetre())
             else:
                 raise RegleMetier("Action inconnue.")
         except attributs.AttributRefuse as exc:
@@ -1652,7 +1671,7 @@ class Application:
         """Gammes de matériel déclarées par l'atelier (22/11) et gammes livrées, pour l'écran Standards."""
         from genvar import gammes_materiel as gm
         try:
-            gammes = [gm.resume(g) for g in gm.lister()]
+            gammes = [gm.resume(g) for g in gm.lister(self._perimetre())]
         except ValueError as exc:
             raise RegleMetier(str(exc)) from None
         o = self.s.ouvrage if self.ouvert else None
@@ -1661,7 +1680,8 @@ class Application:
                 "statut": gm.STATUT,
                 "livrees": ["Schneider Modicon M340", "Schneider Modicon M580", "Schneider Advantys STB",
                             "SOFREL S4W", *(g["nom"] for g in gm.livrees())],
-                "ouvrage": ({"automate": o.automate, "gamme": mat.gamme(o.automate) or ""} if o is not None else None)}
+                "ouvrage": ({"automate": o.automate, "gamme": mat.gamme(o.automate, self._perimetre()) or ""}
+                            if o is not None else None)}
 
     def gammes_materiel_action(self, d):
         """Déclarer, modifier ou supprimer une gamme. Aucun ouvrage n'est modifié."""
@@ -1669,10 +1689,10 @@ class Application:
         action = d.get("action")
         try:
             if action == "enregistrer":
-                g = gm.enregistrer(d.get("gamme") or {}, str(d.get("ident") or ""))
+                g = gm.enregistrer(d.get("gamme") or {}, str(d.get("ident") or ""), self._perimetre())
                 return {**self.gammes_materiel_web({}), "ident": g["ident"]}
             if action == "supprimer":
-                gm.supprimer(str(d.get("ident") or ""))
+                gm.supprimer(str(d.get("ident") or ""), self._perimetre())
                 return self.gammes_materiel_web({})
         except gm.GammeRefusee as exc:
             raise RegleMetier(str(exc)) from None
@@ -1719,7 +1739,7 @@ class Application:
         from genvar import formats_appris as fa, modeles_livrables as ml
         o = self.s.ouvrage if self.ouvert else None
         formats = []
-        for f in fa.lister():
+        for f in fa.lister(self._perimetre()):
             r = fa.resume(f, o)
             if o is not None and r["retenu"] and o.mode == "Neuf":
                 try:
@@ -1757,15 +1777,15 @@ class Application:
                     return {"analyse": analyse, "apercu": fa.apercu_lignes(definition, produit),
                             "refus": fa.controler_ouvrage(definition, self.s), "ecarts": ecarts}
                 f = fa.enregistrer(str(d.get("nom") or ""), str(d.get("nature") or ""), str(d.get("logiciel") or ""),
-                                   definition, analyse["fichier"], octets)
+                                   definition, analyse["fichier"], octets, self._perimetre())
                 return {**self.formats_appris_web({}), "ident": f["ident"]}
             if action == "qualifier":
                 fa.qualifier(str(d.get("ident") or ""), str(d.get("version") or ""), str(d.get("compte_rendu") or ""),
-                             str(d.get("auteur") or ""))
+                             str(d.get("auteur") or ""), self._perimetre())
             elif action == "retirer_qualification":
-                fa.retirer_qualification(str(d.get("ident") or ""))
+                fa.retirer_qualification(str(d.get("ident") or ""), self._perimetre())
             elif action == "supprimer":
-                fa.supprimer(str(d.get("ident") or ""))
+                fa.supprimer(str(d.get("ident") or ""), self._perimetre())
             else:
                 raise RegleMetier("Action inconnue.")
         except fa.FormatRefuse as exc:
@@ -1781,12 +1801,13 @@ class Application:
                    ("Compteur (dans un bloc)", ml.COMPTEUR)]
         from genvar import attributs
         try:
-            liste_attr = [{"nom": "ATTR_" + a["code"], "description": a["nom"]} for a in attributs.lister(actifs_seulement=True)]
+            liste_attr = [{"nom": "ATTR_" + a["code"], "description": a["nom"]}
+                          for a in attributs.lister(actifs_seulement=True, referentiel=self._perimetre())]
         except ValueError:
             liste_attr = []
         if liste_attr:
             groupes.insert(2, ("Attributs d'équipement de l'atelier (dans un bloc)", {x["nom"]: x["description"] for x in liste_attr}))
-        resumes = [ml.resume(m) for m in ml.lister()]
+        resumes = [ml.resume(m, self._perimetre()) for m in ml.lister(self._perimetre())]
         selection = ml.pour_ouvrage(self.s, resumes) if self.ouvert else {"choix": [], "manques": []}
         retenus = {c["ident"]: c for c in selection["choix"]}
         for r in resumes:                       # lot 8 : retenu ou non pour l'ouvrage ouvert, avec le motif
@@ -1807,7 +1828,7 @@ class Application:
 
     def modeles_livrables_texte(self, q):
         from genvar import modeles_livrables as ml
-        return {"texte": ml.texte(str(q.get("ident") or ""))[:200_000]}
+        return {"texte": ml.texte(str(q.get("ident") or ""), self._perimetre())[:200_000]}
 
     def _assistant_modele(self, d, enregistrer):
         """Lot 7 (19/11) : modèle proposé à partir de l'export d'UN équipement de l'ouvrage ouvert ; enregistré dans la
@@ -1844,8 +1865,8 @@ class Application:
                           f"(équipement de référence {r['equipement']}).")
         m = ml.importer(str(d.get("nom") or ""), str(d.get("fichier") or ""), corps, r["echappement"], description,
                         encodage_force=encodage, destination=str(d.get("destination") or ""),
-                        logiciel=str(d.get("logiciel") or ""))
-        return {"modele": ml.resume(m), **self.modeles_livrables_web({})}
+                        logiciel=str(d.get("logiciel") or ""), referentiel=self._perimetre())
+        return {"modele": ml.resume(m, self._perimetre()), **self.modeles_livrables_web({})}
 
     def modeles_livrables_action(self, d):
         """Importer un modèle (fichier de l'outil avec variables), ajouter l'exemple neutre, déclarer son logiciel cible,
@@ -1860,16 +1881,17 @@ class Application:
                     raise RegleMetier("Contenu du fichier invalide.") from None
                 m = ml.importer(str(d.get("nom") or ""), str(d.get("fichier") or ""), octets,
                                 str(d.get("echappement") or "aucun"), str(d.get("description") or ""),
-                                destination=str(d.get("destination") or ""), logiciel=str(d.get("logiciel") or ""))
+                                destination=str(d.get("destination") or ""), logiciel=str(d.get("logiciel") or ""),
+                                referentiel=self._perimetre())
             elif action == "cible":                 # lot 8 : destination et logiciel déclarés du modèle
                 m = ml.definir_cible(str(d.get("ident") or ""), str(d.get("destination") or ""),
-                                     str(d.get("logiciel") or ""))
+                                     str(d.get("logiciel") or ""), self._perimetre())
             elif action in ("assistant", "assistant_enregistrer"):
                 return self._assistant_modele(d, action == "assistant_enregistrer")
             elif action == "exemple":
-                m = ml.ajouter_exemple()
+                m = ml.ajouter_exemple(self._perimetre())
             elif action == "supprimer":
-                ml.supprimer(str(d.get("ident") or ""))
+                ml.supprimer(str(d.get("ident") or ""), self._perimetre())
                 m = {"ident": ""}
             else:
                 raise RegleMetier("Action inconnue.")
@@ -1917,7 +1939,7 @@ class Application:
         """Choisir la supervision et l'IHM de l'ouvrage, parmi les listes du référentiel (« » : aucune)."""
         if not self.ouvert:
             raise RegleMetier("Ouvrez d'abord un ouvrage.")
-        listes = ref_ident.lire()
+        listes = ref_ident.lire(self._perimetre())
         o = self.s.ouvrage
         for champ, liste in (("supervision", "supervisions"), ("ihm", "ihm")):
             if champ not in d:
@@ -2016,7 +2038,7 @@ class Application:
         neuf = o.mode == "Neuf"
         try:
             from genvar import materiel as mat
-            gamme = mat.gamme(o.automate) or ""
+            gamme = mat.gamme(o.automate, self._perimetre()) or ""
         except Exception:                                   # noqa: BLE001 — affichage seulement
             gamme = ""
 
@@ -2167,7 +2189,7 @@ class Application:
         if not isinstance(champs, dict):
             raise RegleMetier("Identification de l'ouvrage manquante.")
         ancien = self.s.ouvrage
-        liste = ref_ident.lire()
+        liste = ref_ident.lire(self._perimetre_fiche(d))
         lieu = str(champs.get("lieu", "")).strip().upper()
         code = str(champs.get("code_ouvrage", "")).strip().upper()
         numero = str(champs.get("numero_ouvrage", "")).strip()
@@ -2716,7 +2738,7 @@ class Application:
     def profils_import_web(self, q):
         """V1-5-04 : profils d'import enregistrés (avec les champs associables par nature)."""
         from genvar import profils_import
-        return {"profils": profils_import.lister(), "champs": {n: [{"cle": c, "libelle": l, "obligatoire": o} for c, l, o in cs]
+        return {"profils": profils_import.lister(referentiel=self._perimetre()), "champs": {n: [{"cle": c, "libelle": l, "obligatoire": o} for c, l, o in cs]
                                                                 for n, cs in profils_import.CHAMPS.items()}}
 
     def profils_import_action(self, d):
@@ -2727,10 +2749,10 @@ class Application:
         action = d.get("action")
         try:
             if action == "enregistrer":
-                p = profils_import.enregistrer(d.get("nom"), d.get("nature"), d.get("correspondances"))
+                p = profils_import.enregistrer(d.get("nom"), d.get("nature"), d.get("correspondances"), self._perimetre())
                 return {**self.profils_import_web({}), "ident": p["ident"]}
             if action == "supprimer":
-                profils_import.supprimer(d.get("ident"))
+                profils_import.supprimer(d.get("ident"), self._perimetre())
                 return self.profils_import_web({})
             if action == "entetes":
                 nom = os.path.basename(str(d.get("nom", "")))
@@ -2800,7 +2822,7 @@ class Application:
             profil = None
             if d.get("profil"):
                 from genvar import profils_import
-                profil = profils_import.trouver(d.get("profil"))
+                profil = profils_import.trouver(d.get("profil"), self._perimetre())
                 if profil is None or profil["nature"] != kind.value:
                     raise RegleMetier("Profil d'import introuvable pour cette nature.")
             preview = preview_import(source, kind, self.s, profil=profil)

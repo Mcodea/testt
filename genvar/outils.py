@@ -19,7 +19,8 @@ LIBELLE_MAX_TOPKAPI = 40
 def gamme_automate(ouvrage) -> str | None:
     """Gamme reconnue de la source d'acquisition (M340, M580, S4W, STB) ou None ; « Sch - M340 » → « M340 »."""
     from .materiel import gamme
-    return gamme(getattr(ouvrage, "automate", ""))
+    from .perimetres import de_ouvrage
+    return gamme(getattr(ouvrage, "automate", ""), de_ouvrage(ouvrage))
 
 
 def adresse_paire_32_bits(ouvrage) -> bool:
