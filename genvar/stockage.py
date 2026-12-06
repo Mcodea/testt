@@ -5,7 +5,9 @@ manipulent pas directement le système de fichiers : ils passent par un objet `S
 (« Referentiel/head.json ») toujours écrites avec « / », quel que soit le système.
 
 Une seule implémentation existe : `StockageLocal`, des fichiers dans un dossier local. Aucun réseau, aucune base
-partagée : l'interface prépare seulement un autre support sans toucher aux appelants.
+partagée : l'interface prépare seulement un autre support sans toucher aux appelants. Les packages d'échange (lot 4,
+genvar/packages.py) écrivent aussi par cette interface. `StockageCollaboratif` décrit, sans l'implémenter, ce qu'un
+futur support partagé entre postes devra offrir en plus (verrou avec bail, versions par clé, écriture conditionnelle).
 
 Garanties de `StockageLocal` :
 - écriture atomique : fichier provisoire dans le même dossier, fsync, puis remplacement d'un seul coup (os.replace) ;
@@ -36,7 +38,7 @@ class Stockage(Protocol):
 
     def lire_octets(self, cle: str) -> bytes: ...
 
-    def ecrire_octets(self, cle: str, octets: bytes) -> None: ...
+    def ecrire_octets(self, cle: str, octets: bytes, *, remplacer: bool = True) -> None: ...
 
     def lister(self, cle: str) -> list[str]: ...
 
@@ -91,8 +93,8 @@ class StockageLocal:
         with open(self.chemin(cle), "rb") as f:
             return f.read()
 
-    def ecrire_octets(self, cle: str, octets: bytes) -> None:
-        _ecrire_atomique(self.chemin(cle), lambda f: f.write(octets), True)
+    def ecrire_octets(self, cle: str, octets: bytes, *, remplacer: bool = True) -> None:
+        _ecrire_atomique(self.chemin(cle), lambda f: f.write(octets), remplacer)
 
     def lister(self, cle: str) -> list[str]:
         """Noms des entrées d'un dossier (liste vide s'il n'existe pas), triés."""
@@ -126,3 +128,25 @@ class StockageLocal:
                 os.unlink(f)
             except OSError:
                 pass
+
+
+class StockageCollaboratif(Stockage, Protocol):
+    """Interface À IMPLÉMENTER pour une future collaboration multiposte (décision § 8.6 : rien n'est construit, aucun
+    réseau). Documentée dans docs/ARCHITECTURE_REFERENTIELS.md § 14.8 ; aucune classe ne l'implémente aujourd'hui.
+
+    Un support partagé (dossier serveur, service) devra garantir, en plus de `Stockage` :
+    - un VERROU À BAIL : pris pour une durée bornée, renouvelé tant que l'opération dure, repris d'office à
+      expiration (un poste éteint ne bloque jamais les autres) ; le détenteur (poste, utilisateur, depuis) est lisible ;
+    - une VERSION par clé (compteur ou empreinte) et une écriture CONDITIONNELLE : `ecrire_si_version` échoue si la
+      clé a changé depuis la lecture, au lieu d'écraser (aucun écrasement silencieux, comme les packages) ;
+    - la RÉSOLUTION DES CONFLITS reste celle des packages (genvar/packages.py) : révision publiée immuable, même
+      numéro et autre empreinte = conflit bloquant, copie sous un nouvel identifiant avec provenance, jamais de fusion
+      automatique."""
+
+    def lire_avec_version(self, cle: str) -> tuple[bytes, str]: ...
+
+    def ecrire_si_version(self, cle: str, octets: bytes, version: str) -> str: ...
+
+    def verrou_a_bail(self, cle: str, limite: float) -> Any: ...   # limite : durée du bail, en secondes
+
+    def detenteur_verrou(self, cle: str) -> dict | None: ...

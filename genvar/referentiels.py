@@ -60,6 +60,14 @@ def _provenance(origine: str, source: str | None = None, source_nom: str = "", s
             "source_empreinte": source_empreinte, "derive_de": None}
 
 
+def provenance_package(source: str, source_nom: str, source_revision: int | None, source_version: str,
+                       source_empreinte: str, package: dict) -> dict:
+    """Provenance d'un référentiel importé d'un package (lot 4) : origine « package », référentiel d'origine (identifiant,
+    nom, tête, empreinte) et package (identifiant, auteur, date, empreinte globale, version d'OGIAS, import)."""
+    return {**_provenance("package", source, source_nom, source_revision, source_version, source_empreinte),
+            "package": copy.deepcopy(package)}
+
+
 def donnees_socle() -> dict:
     """{"catalogue", "modeles"} du référentiel livré (lecture seule), sous la forme d'une révision publiée."""
     cat = Catalogue.charger(chemins.fichier_catalogue_origine())
@@ -296,6 +304,51 @@ class Registre:
             Depot(self.base, source, stockage=self.stockage).tracer(
                 "copie", f"Copié vers « {nom} » ({ident})", provenance["source_empreinte"],
                 provenance["source_revision"], qui)
+        return copy.deepcopy(entree)
+
+    def nom_disponible(self, nom: str, suffixe: str = "import") -> str:
+        """Nom libre dérivé de `nom` (lecture seule) : `nom` s'il est libre, sinon « nom (suffixe) », « nom (suffixe
+        2) »… Sert à l'import de package : un nom déjà pris n'est jamais repris en silence."""
+        d = self._lire() or {"referentiels": []}
+        pris = {str(r.get("nom", "")).casefold() for r in d["referentiels"]} | {NOM_ATELIER.casefold()}
+        nom = " ".join(str(nom or "").split())[:LONGUEUR_MAX_NOM] or "Référentiel importé"
+        candidat, n = nom, 1
+        while candidat.casefold() in pris:
+            fin = f" ({suffixe})" if n == 1 else f" ({suffixe} {n})"
+            candidat, n = nom[:LONGUEUR_MAX_NOM - len(fin)] + fin, n + 1
+        return candidat
+
+    def inscrire_import(self, nom: str, client: str, revisions: list[tuple[int, bytes]], provenance: dict,
+                        ident: str | None = None, auteur: str = "", motif: str = "") -> dict:
+        """Nouveau référentiel venu d'un package (lot 4). `ident` (celui du poste d'origine) est conservé s'il n'a
+        jamais été attribué sur ce poste ; `ident=None` attribue un nouvel identifiant (import comme copie). Les
+        révisions publiées sont écrites telles quelles (octets et empreintes), la dernière devient la tête. La
+        provenance (origine « package ») est enregistrée ; le journal du nouveau référentiel note l'import."""
+        qui = auteur or auteur_par_defaut()
+        d = self._charger()
+        with self._verrou():
+            d = self._lire() or d
+            nom = self._nom_libre(d, nom)
+            if ident is None:
+                ident = self._nouvel_identifiant(d)
+            else:
+                chemins.valider_identifiant(ident)
+                pris = set(d.get("identifiants_attribues", [])) | {r.get("ident") for r in d["referentiels"]}
+                if ident == ATELIER or ident in pris or self.stockage.existe(chemins.cle_referentiel(ident)):
+                    raise RegistreRefuse(f"L'identifiant « {ident} » est déjà attribué sur ce poste : importez le "
+                                         "référentiel comme copie.")
+            depot = Depot(self.base, ident, stockage=self.stockage)
+            try:
+                depot.importer_revisions(revisions, qui, motif or "Import de package")
+            except (OSError, DepotRefuse) as exc:
+                raise RegistreRefuse(f"Import du référentiel impossible : {exc}") from exc
+            entree = {"ident": ident, "nom": nom, "client": " ".join(str(client or "").split()), "statut": "actif",
+                      "cree_le": maintenant(), "cree_par": qui, "emplacement": chemins.cle_referentiel(ident),
+                      "stockage": "client", "provenance": copy.deepcopy(provenance),
+                      "archive_le": "", "archive_par": "", "motif_archivage": ""}
+            d["referentiels"].append(entree)
+            d.setdefault("identifiants_attribues", []).append(ident)
+            self._modifier(d)
         return copy.deepcopy(entree)
 
     # ------------------------------------------------------------------ nom, client, archivage

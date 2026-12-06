@@ -255,6 +255,93 @@ class Depot:
                 msg.append(f"Tête du référentiel : {exc}")
         return msg
 
+    # ------------------------------------------------------------------ échanges par package (lot 4)
+    def numeros_revisions(self):
+        """Numéros des révisions publiées présentes, du plus ancien au plus récent (lecture seule)."""
+        return sorted(int(f[1:-5]) for f in self.stockage.lister(self._cle("revisions"))
+                      if len(f) > 6 and f.startswith("R") and f.endswith(".json") and f[1:-5].isdigit())
+
+    def octets_revision(self, numero):
+        """Octets exacts du fichier d'une révision publiée (transportés tels quels par un package)."""
+        return self.stockage.lire_octets(self._cle_revision(numero))
+
+    @staticmethod
+    def lire_revision_octets(octets, numero):
+        """Révision publiée lue depuis ses octets : numéro et empreinte contrôlés ; DepotRefuse sinon."""
+        try:
+            d = json.loads(octets.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise DepotRefuse(f"Révision R{int(numero):04d} illisible.") from exc
+        if not isinstance(d, dict):
+            raise DepotRefuse(f"Révision R{int(numero):04d} : objet JSON attendu.")
+        if "donnees" not in d:                      # révision archivée par la V0.27 (catalogue + modèles à plat)
+            d["donnees"] = {"catalogue": d.get("catalogue", {}), "modeles": d.get("modeles", {})}
+            d["empreinte"] = d.get("empreinte") or empreinte(d["donnees"])
+        if d.get("numero") != int(numero) or empreinte(d["donnees"]) != d.get("empreinte"):
+            raise DepotRefuse(f"Révision R{int(numero):04d} altérée (numéro ou empreinte).")
+        if not isinstance(d["donnees"].get("catalogue"), dict) or not isinstance(d["donnees"].get("modeles"), dict):
+            raise DepotRefuse(f"Révision R{int(numero):04d} incomplète (catalogue ou modèles absents).")
+        return d
+
+    def importer_revisions(self, revisions, auteur="", motif="", action="import de package"):
+        """Ajoute des révisions publiées venues d'un package (lot 4), OCTETS CONSERVÉS : `revisions` est une liste
+        [(numéro, octets)] qui doit prolonger exactement l'historique local (R0001… pour un référentiel nouveau, la
+        tête + 1… pour une mise à jour). Une révision existante n'est jamais réécrite (écriture exclusive). Les fichiers
+        en service et la tête deviennent la dernière révision. Refusé (rien n'est modifié) : référentiel archivé,
+        brouillon en cours, historique local incohérent, Atelier sans historique. Tout ou rien."""
+        if not revisions:
+            raise DepotRefuse("Aucune révision à importer.")
+        with self.operation():
+            h = self.head()
+            locales = self.numeros_revisions()
+            if h is None:
+                if locales or chemins.est_defaut(self.referentiel):
+                    raise DepotRefuse("Historique local sans tête : import refusé (contrôlez le référentiel).")
+                depart = 0
+            else:
+                self._exiger_actif()
+                self._coherent()
+                if self.brouillon() is not None:
+                    raise DepotRefuse("Un brouillon est en cours : publiez-le ou supprimez-le avant l'import.")
+                depart = int(h["revision"])
+                if not locales or locales[-1] != depart:
+                    raise DepotRefuse("Tête du référentiel différente de sa dernière révision : import refusé.")
+            lues = []
+            for rang, (numero, octets) in enumerate(revisions):
+                if int(numero) != depart + rang + 1:
+                    raise DepotRefuse(f"Révision R{int(numero):04d} : l'historique local s'arrête à R{depart:04d}, les "
+                                      "révisions importées doivent le prolonger sans trou.")
+                lues.append((int(numero), octets, self.lire_revision_octets(octets, numero)))
+            derniere = lues[-1][2]
+            e = derniere["empreinte"]
+            sauvegardes = {c: (self.stockage.lire_octets(c) if self.stockage.existe(c) else None)
+                           for c in (self.cle_catalogue, self.cle_modeles, self.cle_head)}
+            ecrites = []
+            try:
+                for numero, octets, _ in lues:
+                    cle = self._cle_revision(numero)
+                    if self.stockage.existe(cle):
+                        raise DepotRefuse(f"R{numero:04d} existe déjà : une révision publiée n'est jamais réécrite.")
+                    self.stockage.ecrire_octets(cle, octets, remplacer=False)
+                    ecrites.append(cle)
+                self._ecrire(self.cle_catalogue, derniere["donnees"]["catalogue"])
+                self._ecrire(self.cle_modeles, derniere["donnees"]["modeles"])
+                self._ecrire(self.cle_head, {"revision": lues[-1][0], "empreinte": e, "date": maintenant(),
+                                             "auteur": derniere.get("auteur", ""), "motif": derniere.get("motif", "")})
+                if empreinte(self.publie()) != e or self.verifier_revisions():
+                    raise DepotRefuse("Contrôle après import : empreinte inattendue.")
+            except Exception:
+                for c, octets in sauvegardes.items():
+                    if octets is None:
+                        self.stockage.supprimer(c)
+                    else:
+                        self.stockage.ecrire_octets(c, octets)
+                for cle in ecrites:
+                    self.stockage.supprimer(cle)
+                raise
+            self._tracer(action, motif, e, lues[-1][0], auteur)
+            return {"revision": lues[-1][0], "empreinte": e, "importees": [n for n, _, _ in lues]}
+
     def initialiser(self):
         """Installation vierge : le référentiel livré est publié comme révision R0001 (V1-3-21). Sans effet si l'historique
         existe déjà ; refuse en silence un dossier non inscriptible (le cycle s'initialisera au premier brouillon)."""

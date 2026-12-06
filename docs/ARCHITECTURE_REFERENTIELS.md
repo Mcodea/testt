@@ -1,12 +1,12 @@
-# Architecture des référentiels (lots 1 à 3 du référentiel par client)
+# Architecture des référentiels (lots 1 à 4 du référentiel par client)
 
 Référence : `docs/NOTE_CONCEPTION_REFERENTIEL_CLIENT.md` (option B validée le 06/12/2026, § 8 et § 9).
 Ce document décrit ce qui est livré par le **lot 1** (§ 1 à 10 : stockage par référentiel, migration de l'existant,
 modèle de données préparé à l'héritage, cycle de vie complet avec archivage et immutabilité, journal de traçabilité,
 abstraction de stockage) et par le **lot 2** (§ 11 : lien standard, référentiel et ouvrage, référence explicite,
 adoption par référentiel, migration contrôlée) et par le **lot 3** (§ 13 : bibliothèques et listes à deux niveaux,
-socle et périmètre de chaque référentiel, copie explicite avec provenance). Les lots suivants (packages d'échange,
-interface) s'appuient sur cette base.
+socle et périmètre de chaque référentiel, copie explicite avec provenance) et par le **lot 4** (§ 14 : packages
+d'échange entre postes, intégrité, compatibilité, conflits). L'interface (lot 5) s'appuie sur cette base.
 
 ## 1. Vocabulaire
 
@@ -28,6 +28,7 @@ interface) s'appuient sur cette base.
 | `genvar/chemins.py` | Disposition des fichiers d'un référentiel (`cle_referentiel`, `cle_catalogue`, `cle_modeles`, `valider_identifiant`). |
 | `genvar/catalogue.py`, `genvar/modeles.py` | `Catalogue.charger(referentiel=…)`, `modeles.charger(referentiel=…)` : chargement pour un référentiel donné ; sans paramètre, comportement historique (Atelier). |
 | `genvar/perimetres.py` | Lot 3 : périmètres des bibliothèques (socle, Atelier, référentiel), lecture et écriture par catégorie sur le stockage abstrait, copie explicite avec provenance (§ 13). |
+| `genvar/packages.py` | Lot 4 : packages d'échange (export, lecture contrôlée, aperçu, application élément par élément), § 14. |
 
 Les moteurs de génération (adressage, exports, cartes, formats appris) ne changent pas : ils reçoivent un catalogue.
 Depuis le lot 2, `genvar/rattachement.py` relie l'ouvrage à son référentiel ; `genvar/session.py`, `genvar/standards.py`
@@ -106,7 +107,7 @@ Aucun lien symbolique ni droit de fichier propre à un système n'est utilisé (
 | `client` | Texte libre facultatif, modifiable. Plusieurs référentiels peuvent avoir le même client (décision § 8.2). |
 | `statut` | `actif` ou `archivé`. |
 | `emplacement`, `stockage` | Dossier du dépôt (clé relative) ; `historique` pour l'Atelier, `client` pour les autres. |
-| `provenance.origine` | `existant` (Atelier migré), `socle` (copie du socle livré), `copie` (copie d'une révision publiée d'un référentiel), `package` (réservé à l'import du lot 4). |
+| `provenance.origine` | `existant` (Atelier migré), `socle` (copie du socle livré), `copie` (copie d'une révision publiée d'un référentiel), `package` (import d'un package, lot 4 : la provenance porte en plus `package`, voir § 14.5). |
 | `provenance.source`, `source_nom`, `source_revision`, `source_version`, `source_empreinte` | D'où vient le contenu initial : identifiant et nom de la source (`socle` pour le socle), numéro de révision copié, version du catalogue, empreinte SHA-256 du contenu copié. L'empreinte de la révision R0001 d'une copie est égale à `source_empreinte` : la fidélité de la copie se vérifie. |
 | `provenance.derive_de` | Réservé à l'héritage (option C, décision § 8.7). Toujours `null` au lot 1 : aucun moteur d'héritage. |
 
@@ -141,7 +142,7 @@ n'emprunte jamais le socle ni un autre référentiel : un fichier manquant est u
 - La copie devient la révision R0001 du nouveau référentiel (auteur et motif tracés). La source n'est jamais modifiée ;
   son journal note la copie.
 - Une nouvelle version du socle (mise à jour du programme) ne touche aucun référentiel existant : chacun garde ses
-  propres fichiers. La comparaison au socle viendra au lot 4.
+  propres fichiers. La comparaison au socle n'est pas encore proposée (hors lots 1 à 4).
 - Isolation : chaque référentiel a son dossier, son brouillon, ses révisions, son verrou et son journal. Modifier ou
   publier dans A ne change ni B, ni l'Atelier, ni le socle (vérifié par test, octet par octet).
 
@@ -297,9 +298,9 @@ annulé reste la trace.
 - Pas d'écran (lot 5) ; les listes, gammes, formats appris et modèles de livrables étaient encore par installation
   (traités au lot 3, § 13).
 
-## 12. Hors lots 1 à 3
+## 12. Hors lots 1 à 4
 
-Packages d'échange (lot 4) ; interface (lot 5) ; recette et préparation FAT (lot 6). Aucune suppression de référentiel
+Interface (lot 5) ; recette et préparation FAT (lot 6). Les packages d'échange sont traités au § 14. Aucune suppression de référentiel
 n'est proposée : l'archivage la remplace.
 
 ## 13. Lot 3 : bibliothèques et listes à deux niveaux
@@ -420,6 +421,237 @@ s'emploie plus dans le standard d'un autre référentiel sans copie explicite, d
 - Un standard créé au lot 2 pour un client avec une brique de l'Atelier la garde (rien n'est modifié) ; une nouvelle
   version qui choisirait une AUTRE brique de l'Atelier est refusée.
 - L'écran Standards et « Gérer les listes » travaillent sur le périmètre de l'ouvrage ouvert ; le choix explicite d'un
-  périmètre et l'action « copier depuis… » viennent avec l'interface (lot 5). Les packages d'échange (lot 4)
-  transporteront les bibliothèques d'un périmètre.
+  périmètre et l'action « copier depuis… » viennent avec l'interface (lot 5). Les packages d'échange (lot 4, § 14)
+  transportent les bibliothèques d'un périmètre (sauf les listes techniques de la fiche ouvrage, § 14.10).
 - `ouvrages_utilisant()` et `standards.utilisation()` comptent toujours tous les référentiels.
+
+## 14. Lot 4 : packages d'échange entre postes
+
+Décision appliquée : note de conception § 8.6 (architecture locale, packages structurés et versionnés, intégrité et
+compatibilité contrôlées, conflits détectés, aucun écrasement silencieux, pas de client-serveur ni de base partagée).
+Module : `genvar/packages.py`. Tests : `tests/test_referentiels_lot4.py`.
+
+### 14.1 Contenu transporté
+
+| Type d'élément | Contenu | Identité (clé de l'aperçu) |
+| --- | --- | --- |
+| `referentiel` | TOUTES les révisions publiées (`revisions/Rnnnn.json`, octets d'origine), tête, version, nom, client, statut, provenance d'origine, journal de traçabilité du poste d'origine | `referentiel:<identifiant>` |
+| `bibliotheque` | Un élément d'une bibliothèque du périmètre (formats appris, modèles de livrables, profils d'import, gammes déclarées, attributs) et ses fichiers (gabarit Excel, modèle) | `bibliotheque:<référentiel>:<catégorie>:<identifiant>` |
+| `brique` | Une brique de standard (charte, plan d'adressage, chaîne d'outils) ; les briques livrées (socle) ne voyagent pas | `brique:<famille>:<identifiant>` |
+| `standard` | Un standard d'ingénierie (version, historique, briques copiées) | `standard:<identifiant>` |
+| `ouvrage` | Le fichier `.ouvrage.json` à l'octet : référence de référentiel, copies figées (`catalogue_snapshot`, `modeles_snapshot`), journaux | `ouvrage:<ident_projet>` |
+
+Sélections d'export (`packages.exporter(selection)`, `Session.exporter_package`) :
+
+| `contenu` | Ce qui est mis dans le package |
+| --- | --- |
+| `referentiel` | Le référentiel ; avec `bibliotheques: true`, ses cinq bibliothèques, ses standards et toutes ses briques. |
+| `standard` | Le standard, ses briques propres (dépendances nécessaires) et son référentiel ; ses bibliothèques sur demande. |
+| `ouvrages` | Un ou plusieurs ouvrages d'UN SEUL référentiel et ce référentiel (révisions publiées) ; bibliothèques et standards du référentiel sur demande seulement. |
+| `ouvrage_ouvert` (session, serveur) | L'ouvrage ouvert, enregistré, et son référentiel. |
+
+**Confidentialité** : un package ne contient les données que d'un référentiel. Des ouvrages de deux référentiels ne
+partent pas ensemble (refus explicite). Un ouvrage n'embarque que son référentiel et sa copie figée ; aucune
+bibliothèque sans demande explicite, jamais celles d'un autre périmètre (vérifié par test : ni identifiant, ni nom, ni
+contenu du client B dans un package de A). Une brique de l'Atelier employée par le standard d'un client (standard du
+lot 2) voyage avec lui comme dépendance et arrive dans le périmètre du référentiel du standard.
+
+Contrôles à l'export : révisions publiées intègres (`verifier_revisions`), tête égale à la dernière révision, au moins
+une révision publiée, référence de chaque ouvrage égale à une révision publiée transportée. L'export est noté au
+journal du référentiel (« export de package »).
+
+### 14.2 Format et manifeste
+
+Archive `.zip` (`OGIAS_package_<nom>_<date>.zip`) : `manifeste.json` et des entrées aux noms générés
+(`referentiels/0001/revisions/R0001.json`, `referentiels/0001/journal_tracabilite.json`,
+`bibliotheques/0002/element.json`, `bibliotheques/0002/annexe-0.bin`, `briques/0003.json`, `standards/0004.json`,
+`ouvrages/0005.ouvrage.json`).
+
+```json
+{
+  "format": "ogias-package",
+  "version_format": 1,
+  "ident": "<uuid hexadécimal, 32 caractères>",
+  "cree_le": "2026-12-06T10:00:00+00:00",
+  "auteur": "…", "motif": "…",
+  "ogias_version": "0.32",
+  "ogias_version_min": "0.32",
+  "selection": {"contenu": "ouvrages", "referentiel": "<id>", "referentiel_nom": "Client A", "bibliotheques": false},
+  "contenu": [
+    {"type": "referentiel", "cle": "referentiel:<id>", "ident": "<id>", "nom": "Client A", "client": "A",
+     "statut": "actif", "provenance": {…}, "tete": 3, "empreinte": "<sha256 de R0003>", "version": "R0003 du …",
+     "revisions": [{"numero": 1, "empreinte": "…", "date": "…", "auteur": "…", "motif": "…",
+                    "entree": "referentiels/0001/revisions/R0001.json"}, …],
+     "journal": "referentiels/0001/journal_tracabilite.json"},
+    {"type": "bibliotheque", "cle": "bibliotheque:<id>:formats_appris:<ident>", "categorie": "formats_appris",
+     "referentiel": "<id>", "ident": "<ident>", "nom": "…", "empreinte": "…",
+     "entree": "bibliotheques/0002/element.json", "annexes": ["bibliotheques/0002/annexe-0.bin"]},
+    {"type": "brique", "cle": "brique:adressage:<ident>", "famille": "adressage", "ident": "…", "nom": "…",
+     "referentiel": "<id>", "empreinte": "…", "entree": "briques/0003.json"},
+    {"type": "standard", "cle": "standard:<ident>", "ident": "…", "nom": "…", "version": 1, "referentiel": "<id>",
+     "empreinte": "…", "entree": "standards/0004.json", "briques": ["adressage:<ident>"]},
+    {"type": "ouvrage", "cle": "ouvrage:<ident_projet>", "ident": "…", "nom": "…", "repere": "XTSTRV01",
+     "fichier": "XTSTRV01.ouvrage.json", "referentiel": "<id>", "revision": 3, "empreinte": "…",
+     "modifie_le": "…", "entree": "ouvrages/0005.ouvrage.json"}
+  ],
+  "entrees": {"<nom d'entrée>": {"sha256": "<sha256 des octets>", "taille": 1234}, …},
+  "empreinte_globale": "<sha256 du manifeste canonique sans ce champ>"
+}
+```
+
+Empreintes de contenu : révision = empreinte du dépôt (`referentiel_depot.empreinte`) ; élément de bibliothèque =
+`perimetres.empreinte_element` (contenu sans provenance, et fichiers) ; brique = contenu sans identifiant, date,
+périmètre ni provenance ; standard = contenu sans date de création ni provenance ; ouvrage = contenu sans
+`modifie_le` ni provenance. Le manifeste canonique est le JSON trié, sans espaces, en UTF-8.
+
+**Compatibilité** : `version_format` doit être lue par ce programme (`FORMATS_LUS = (1,)`), sinon refus « Version du
+format de package inconnue… mettez OGIAS à jour » ; `ogias_version_min` ne doit pas dépasser la version installée ;
+un type de contenu ou une catégorie inconnus refusent le package entier. Une évolution du format incrémente
+`version_format` ; un ajout compatible garde la version et ajoute des champs facultatifs.
+
+### 14.3 Lecture : intégrité avant toute écriture (`packages.lire`)
+
+Dans l'ordre, chaque défaut refuse le package ENTIER (`PackageRefuse`, message en français) sans rien écrire :
+
+| Contrôle | Limite ou règle |
+| --- | --- |
+| Taille de l'archive | 30 Mo (le serveur accepte 50 Mo de requête en base64) |
+| Archive lisible | signature « PK », archive non corrompue (CRC contrôlé à la lecture de chaque entrée) |
+| Nombre d'entrées | 5 000 |
+| Nom d'entrée | segments `[A-Za-z0-9_][A-Za-z0-9_.-]*`, 8 niveaux au plus : ni chemin absolu, ni « .. », ni lecteur (`C:`), ni barre oblique inverse, ni caractère de contrôle, ni nom caché ; pas de dossier, pas de doublon, pas de lien symbolique, pas d'archive chiffrée |
+| Décompression | 100 Mo en tout, 30 Mo par entrée, taux de compression au plus 100 au-delà de 1 Mo (archive piégée) ; les tailles déclarées bornent la lecture |
+| Manifeste | présent, 5 Mo au plus, JSON, format `ogias-package`, compatibilité (§ 14.2), identifiant valide, entrées décrites (SHA-256, taille) |
+| Empreinte globale | recalculée et comparée : manifeste modifié refusé |
+| Entrées | ni manquante, ni en trop, ni altérée (taille et SHA-256 de chacune) ; chacune rattachée à un seul élément |
+| Contenu | révisions consécutives depuis R0001, numéro et empreinte de chaque révision, tête ; élément, brique, standard et ouvrage bien formés et conformes à leur empreinte ; identifiants valides (jamais un chemin) ; chaque élément relève d'un référentiel transporté ; brique de chaque standard et révision de référence de chaque ouvrage présentes |
+
+Le package n'est jamais décompressé sur le disque : il est lu en mémoire, puis seules ses données contrôlées sont
+écrites, par le stockage abstrait.
+
+### 14.4 Import en deux temps
+
+**(a) Aperçu** (`packages.analyser`, `Session.apercu_import_package`) : contrôle complet, puis état de chaque élément
+face aux données du poste. Rien n'est écrit (ni registre, ni fichier des standards, ni dossier « Projets » : lecture
+sans migration ni création ; vérifié par test sur un poste vierge).
+
+| État | Quand | Actions possibles (proposée en gras) |
+| --- | --- | --- |
+| `nouveau` | identifiant inconnu du poste | **importer**, ignorer |
+| `identique` | même identifiant et même empreinte (référentiel : mêmes révisions) | **ignorer** (rien n'est dupliqué) |
+| `mise_a_jour` | référentiel : révisions communes identiques, le package en a de plus récentes | **importer** (ajout des seules nouvelles révisions), copie, ignorer |
+| `plus_recent_local` | référentiel : le poste a déjà des révisions plus récentes ; standard : version locale plus récente ; ouvrage : modifié plus tard sur le poste | **ignorer**, copie |
+| `conflit` | même identifiant et autre contenu ; **révision publiée de même numéro et autre empreinte (bloquant)** ; référentiel archivé, brouillon en cours, Atelier sans historique ou révision locale altérée ; nom ou code déjà pris avec un autre contenu ; code partagé avec le socle | copie (si le type le permet), **ignorer** |
+| `bloque` | périmètre cible non inscriptible (référentiel archivé) | **ignorer** |
+
+Quand le référentiel d'un élément peut être importé comme copie, l'élément accepte en plus « importer »
+(bibliothèque) ou « copie » (brique, standard identique) : il peut ainsi être placé dans la copie ; face au référentiel
+d'origine, « importer » ne remplace toujours rien (échec si un élément différent y est présent).
+
+L'aperçu rend aussi le résumé du package (identifiant, auteur, date, versions, empreinte globale), la compatibilité,
+les motifs, l'élément local concerné, les dépendances et une **empreinte d'aperçu** (package + états).
+
+**(b) Application** (`packages.appliquer`, `Session.appliquer_import_package`) : exige `confirmer=True`, l'empreinte
+de l'aperçu (sinon « aperçu périmé », rien n'est importé) et une décision par élément parmi ses actions possibles ; un
+élément sans décision est IGNORÉ. Le package est relu et recontrôlé. Ordre : référentiels, bibliothèques, briques,
+standards, ouvrages. L'état de chaque élément est réévalué au moment de l'écrire : un conflit apparu depuis l'aperçu
+fait échouer « importer » au lieu de remplacer.
+
+| Action | Effet |
+| --- | --- |
+| importer (référentiel nouveau) | Référentiel inscrit sous son identifiant d'origine (identifiants stables entre postes), révisions écrites telles quelles en création exclusive, tête et fichiers en service = dernière révision ; nom suffixé « (import) » s'il est déjà pris. |
+| importer (mise à jour) | `Depot.importer_revisions` : seules les révisions qui prolongent l'historique sont ajoutées ; aucune révision existante n'est réécrite. Refusé si archivé, brouillon en cours, historique incohérent. |
+| importer (autre élément) | Créé sous son identifiant dans le périmètre du référentiel correspondant ; refusé si un élément de même identifiant ou de même nom est apparu. |
+| copie | Nouvel identifiant local (référentiel, élément, brique, standard, `ident_projet` d'un ouvrage), nom suffixé « (copie importée) » ou « (import) » si nécessaire, provenance. Impossible pour une gamme ou un attribut (code partagé par les ouvrages et les modèles). Les éléments qui dépendent d'un référentiel copié vont dans la copie ; un ouvrage rattaché est ré-associé à la copie (même révision, même empreinte). |
+| ignorer | Rien. Un référentiel ignoré mais présent sur le poste reste la cible de ses éléments ; une brique ignorée identique à une brique locale est réutilisée par les standards. |
+
+Un ouvrage n'est importé que si la révision de référence existe sur le poste avec la même empreinte dans le
+référentiel cible : jamais d'ouvrage rattaché à un référentiel divergent (importer alors le référentiel comme copie).
+Le fichier d'un ouvrage nouveau est écrit à l'octet ; il n'est réécrit (provenance, référence) que pour une copie ou
+une ré-association. Le fichier écrit doit s'ouvrir, sinon l'élément est défait.
+
+### 14.5 Provenance et traçabilité
+
+- Registre : `provenance.origine = "package"`, `source` (identifiant d'origine), `source_nom`, `source_revision`,
+  `source_version`, `source_empreinte` (tête), et `package` : identifiant, auteur, date, empreinte globale, version
+  d'OGIAS, date et auteur de l'import, mode (« identifiant conservé » ou « copie »), provenance d'origine.
+- Élément de bibliothèque, brique, standard, ouvrage réécrit : champ `provenance` (`origine: "package"`, package,
+  auteur et date du package, empreinte du package et de l'élément, élément source, date, auteur et motif de l'import,
+  mode, `provenance_anterieure` s'il en avait une).
+- Journal du référentiel cible : « import de package » (création, mise à jour, éléments importés). Le journal du poste
+  d'origine est gardé tel quel (`<dossier du référentiel>/imports/<package>/journal_tracabilite.json`).
+- Journal des imports du poste : `Packages/journal_imports.json` (une entrée par application, chaînée par empreinte :
+  package, empreinte, auteurs, dates, décision et résultat de chaque élément, échecs compris).
+- Ouvrage réécrit : entrée « import de package » dans `journal_referentiel`.
+
+### 14.6 Tout ou rien par élément
+
+Chaque élément s'écrit à travers une transaction (`_Transaction`, implémentation de l'interface `Stockage`) qui garde
+l'état d'avant de chaque clé écrite. En cas d'échec (disque plein, contrôle métier, fichier illisible, erreur
+inattendue), toutes les écritures de l'élément sont défaites (fichiers créés supprimés, fichiers modifiés rétablis), le
+résultat de l'élément est « échec » avec son motif, et les éléments qui en dépendent ne sont pas importés. Les autres
+éléments sont appliqués. Une coupure de courant n'est pas défaite, mais chaque fichier est écrit de façon atomique (le
+stockage ne laisse jamais de fichier à moitié écrit).
+
+### 14.7 API et actions du serveur (sans écran)
+
+```python
+from genvar import packages
+nom, octets = packages.exporter({"contenu": "referentiel", "referentiel": ident, "bibliotheques": True}, auteur="…")
+ap = packages.analyser(octets)                                  # rien n'est écrit
+r = packages.appliquer(octets, {"referentiel:<id>": "importer", "ouvrage:<id>": "copie"}, ap["empreinte"],
+                       confirmer=True, auteur="…", motif="…")    # r["resultats"], r["resume"]
+s.exporter_package({"contenu": "ouvrage_ouvert"}); s.apercu_import_package(octets)
+s.appliquer_import_package(octets, decisions, ap["empreinte"], confirmer=True)   # relit le référentiel s'il a changé
+```
+
+| Route | Action | Règle |
+| --- | --- | --- |
+| `GET /api/packages` | `packages_web` | Référentiels, standards, ouvrages de « Mes ouvrages » (identifiants), 20 derniers imports, limites. |
+| `POST /api/packages/export` | `export_package` | Prépare le package : `contenu`, `referentiel`, `standard`, `ouvrages` (identifiants `ident_projet`, jamais un chemin : seuls ceux de « Mes ouvrages »), `bibliotheques`, `motif`. Rend un jeton. |
+| `GET /api/export?quoi=package&jeton=…` | export existant | Téléchargement du package préparé (`application/zip`, nom assaini, `Content-Disposition` sûr) ; réservé à l'interface d'OGIAS (`Sec-Fetch-Site`). |
+| `POST /api/packages/import/apercu` | `apercu_import_package` | `contenu` en base64 strict ; aperçu + jeton (un seul aperçu en attente). |
+| `POST /api/packages/import/appliquer` | `appliquer_import_package` | `jeton`, `decisions`, `empreinte`, `confirmer: true`, `motif` ; l'aperçu n'est pas réutilisable. |
+
+Toutes ces routes exigent le jeton d'accès du lancement (en-tête `X-OGIAS-Jeton` ou cookie), JSON en POST, origine
+locale ; les en-têtes de sécurité (CSP comprise) s'appliquent. Elles n'entrent pas dans l'annulation Ctrl+Z.
+
+### 14.8 Stockage et future collaboration multiposte
+
+Le registre, le dépôt de chaque référentiel, les bibliothèques et les packages écrivent par l'interface `Stockage`
+(`genvar/stockage.py`) ; `ecrire_octets` accepte désormais `remplacer=False` (création exclusive des révisions
+importées). Seul le fichier historique des standards (`standards_ingenierie.json`) est écrit par `genvar/standards.py`
+directement ; l'import le protège par la même transaction (état d'avant sauvegardé puis rétabli en cas d'échec).
+
+Rien n'est construit pour le réseau. L'interface à implémenter pour une collaboration multiposte est décrite par le
+protocole `StockageCollaboratif` (sans implémentation) :
+
+| Besoin | Méthode attendue | Règle |
+| --- | --- | --- |
+| Verrouillage | `verrou_a_bail(cle, limite)` (durée du bail en secondes), `detenteur_verrou(cle)` | Verrou à durée bornée, renouvelé pendant l'opération, repris d'office à expiration ; détenteur lisible (poste, utilisateur, depuis). |
+| Versions | `lire_avec_version(cle)` | Chaque clé porte une version (compteur ou empreinte). |
+| Écriture sans écrasement | `ecrire_si_version(cle, octets, version)` (version lue) | Échoue si la clé a changé depuis la lecture (écriture conditionnelle), au lieu d'écraser. |
+| Résolution des conflits | (règles des packages, § 14.4) | Révision publiée immuable ; même numéro et autre empreinte = conflit bloquant ; copie sous nouvel identifiant avec provenance ; jamais de fusion automatique. |
+
+### 14.9 Sécurité
+
+- Aucun fichier du package n'est extrait sur le disque ; les noms d'entrées ne deviennent jamais des chemins : toutes
+  les clés écrites sont construites par le programme à partir d'identifiants validés (référentiel :
+  `chemins.valider_identifiant` ; élément : 12 caractères hexadécimaux pour les éléments à fichiers ; ouvrage : nom
+  assaini, « Mes ouvrages » seulement, création exclusive).
+- Un package n'est pas signé : l'empreinte globale détecte une altération accidentelle ou une archive incohérente, pas
+  une falsification délibérée (il suffit de recalculer les empreintes). Comme pour le lot 1 (§ 9), ce n'est ni une
+  signature ni une preuve opposable : échanger les packages par un canal de confiance.
+- L'auteur est celui de la session du poste d'origine, non authentifié.
+
+### 14.10 Limites du lot 4
+
+- Les listes techniques de la fiche ouvrage (types d'ouvrage, sources, protocoles, supervisions, IHM) ne sont pas
+  transportées ; elles se recréent ou se copient localement (`copier_depuis`). Les lieux restent communs à chaque poste.
+- Pas de remplacement d'un élément existant par celui du package, même confirmé : copie ou ignorer (règle « aucun
+  écrasement »). La seule évolution en place est l'ajout de révisions publiées qui prolongent l'historique.
+- Un ouvrage de la corbeille n'est pas pris en compte pour détecter un identifiant déjà présent.
+- Un package exporté contient un seul référentiel ; le format en accepte plusieurs (réservé).
+- Le contenu métier d'un élément importé est contrôlé comme une copie explicite (`copier_depuis`) : forme et empreinte
+  pour tous, règles de reconnaissance rejouées pour une gamme ; une révision publiée n'est pas recontrôlée (elle a été
+  validée à sa publication, son empreinte garantit qu'elle n'a pas changé).
+- Pas d'écran : choix du contenu, aperçu et décisions viennent avec l'interface (lot 5).

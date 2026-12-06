@@ -1782,6 +1782,35 @@ class Session:
     def revisions_referentiel(self):
         return self.depot_referentiel().revisions()
 
+    # ================================================================== packages d'échange (lot 4)
+    def exporter_package(self, selection, auteur="", motif=""):
+        """(nom proposé, octets) d'un package d'échange (genvar/packages.py). `selection["contenu"]` vaut
+        « referentiel », « standard », « ouvrages » ou « ouvrage_ouvert » (l'ouvrage ouvert, enregistré, et son
+        référentiel). Rien n'est modifié, hormis la trace de l'export au journal du référentiel."""
+        from . import packages
+        selection = dict(selection or {})
+        if selection.get("contenu") == "ouvrage_ouvert":
+            if not self.chemin or not os.path.isfile(self.chemin):
+                raise RegleMetier("Enregistrez l'ouvrage avant de l'exporter dans un package.")
+            if self.modifie:
+                raise RegleMetier("L'ouvrage a des modifications non enregistrées : enregistrez-le avant l'export.")
+            selection.update(contenu="ouvrages", ouvrages=[self.chemin])
+        return packages.exporter(selection, auteur=auteur, motif=motif)
+
+    def apercu_import_package(self, octets):
+        """Aperçu d'import d'un package : intégrité, compatibilité, état de chaque élément ; rien n'est écrit."""
+        from . import packages
+        return packages.analyser(octets)
+
+    def appliquer_import_package(self, octets, decisions, empreinte, confirmer=False, auteur="", motif=""):
+        """Import confirmé élément par élément (jamais d'écrasement). Si le référentiel de l'ouvrage ouvert a reçu
+        de nouvelles révisions, il est relu (la copie figée de l'ouvrage ne change pas)."""
+        from . import packages
+        r = packages.appliquer(octets, decisions, empreinte, confirmer=confirmer, auteur=auteur, motif=motif)
+        if self._referentiel in r["referentiels_mis_a_jour"]:
+            self._recharger_referentiel()
+        return r
+
     def _recharger_referentiel(self):
         """Après une publication : le référentiel de l'ouvrage (l'Atelier sans ouvrage) est relu."""
         self._charger_referentiel(self._referentiel)

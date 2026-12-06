@@ -205,6 +205,8 @@ class Application:
         self.ouvert = False
         self.creation_en_attente = False  # session provisoire non enregistrée
         self._inbound_pending = None  # aperçu éphémère, lié à la session courante
+        self._package_export: tuple[str, str, bytes] | None = None   # lot 4 : package préparé (jeton, nom, octets)
+        self._package_import: tuple[str, bytes] | None = None        # lot 4 : package en aperçu (jeton, octets)
         self.dernier_bilan_groupe = None  # génération groupée (lot 6) : produits / non produits, pour l'en-tête
         self.dernier_statut_format = ""   # formats appris (22/11) : statut du dernier export (qualifié ou non)
         self.historique: list[tuple[str, str]] = []   # annulation (V1-4-47) : (état avant, libellé), le plus récent à la fin
@@ -235,7 +237,7 @@ class Application:
     HISTORIQUE_MAX = 30
     # Migration de référentiel (lot 2) : sauvegarde et retour arrière propres, pas d'annulation Ctrl+Z.
     SANS_HISTORIQUE = {"nouveau", "ouvrir", "fermer", "annuler", "retablir", "supprimer_ouvrage", "migrer_referentiel",
-                       "annuler_migration"}
+                       "annuler_migration", "export_package", "apercu_import_package", "appliquer_import_package"}
     LIBELLES_ANNULATION = {
         "ajouter_equipement": "ajout d'équipement", "ajouter_equipements_serie": "création en série d'équipements", "rapprochement_action": "rapprochement", "modifier_equipement": "modification d'équipement",
         "supprimer_equipements": "suppression d'équipements", "dupliquer_equipement": "duplication d'équipement", "definir_ordre_export": "ordre d'export", "deplacer": "déplacement d'équipements",
@@ -922,6 +924,12 @@ class Application:
     def _exporter(self, q, dossier):
         quoi = q.get("quoi")
         evenement(f"Export demandé : {str(quoi)[:40]}.")
+        if quoi == "package":                     # lot 4 : package préparé par export_package (jeton à usage local)
+            attente = self._package_export
+            if not attente or not hmac.compare_digest(str(q.get("jeton") or "").encode("utf-8", "replace"),
+                                                      attente[0].encode("utf-8")):
+                raise RegleMetier("Aucun package préparé : relancez l'export du package.")
+            return attente[1], attente[2]
         if quoi in ("sauvegarde_adoption", "sauvegarde_annulation_adoption"):
             fichier = getattr(self.s, quoi)
             if not fichier or not os.path.isfile(fichier):
@@ -2905,6 +2913,97 @@ class Application:
         finally:
             self._clear_inbound()
 
+    # ------------------------------------------------------------------ packages d'échange (lot 4, sans écran)
+    def packages_web(self, _):
+        """Ce qui peut être exporté (référentiels, standards, ouvrages de « Mes ouvrages ») et derniers imports."""
+        from genvar import packages, standards
+        from genvar.referentiels import Registre
+        return {"referentiels": [{k: r.get(k) for k in ("ident", "nom", "client", "statut")}
+                                 for r in Registre().lister()],
+                "standards": [{"ident": x["ident"], "nom": x["nom"], "version": x.get("version"),
+                               "referentiel": standards.referentiel_du_standard(x)} for x in standards.lire()],
+                "ouvrages": [{"ident": i, "libelle": o["libelle"], "fichier": os.path.basename(o["chemin"])}
+                             for i, o in packages.ouvrages_locaux().items()],
+                "imports": packages.journal_imports()[-20:],
+                "limites": {"taille_max_mo": packages.TAILLE_MAX_PACKAGE // (1024 * 1024),
+                            "format": packages.FORMAT, "version_format": packages.VERSION_FORMAT}}
+
+    def export_package(self, d):
+        """Prépare un package (référentiel, standard ou ouvrages) ; le téléchargement passe ensuite par l'export
+        existant : /api/export?quoi=package&jeton=…. Les ouvrages se désignent par leur identifiant, jamais par un
+        chemin : seuls ceux de « Mes ouvrages » sont exportables."""
+        from genvar import packages
+        d = d or {}
+        contenu = str(d.get("contenu") or "")
+        selection: dict[str, Any] = {"contenu": contenu, "bibliotheques": d.get("bibliotheques") is True}
+        if contenu == "referentiel":
+            selection["referentiel"] = str(d.get("referentiel") or self.s.referentiel_courant())
+        elif contenu == "standard":
+            selection["standard"] = str(d.get("standard") or "")
+        elif contenu == "ouvrages":
+            idents = d.get("ouvrages")
+            if not isinstance(idents, list) or not idents or not all(isinstance(x, str) for x in idents):
+                raise RegleMetier("Choisissez les ouvrages à exporter.")
+            locaux = packages.ouvrages_locaux()
+            choisis = []
+            for ident in idents:
+                o = locaux.get(ident)
+                if o is None or not projets.est_ouvrage_de_mes_ouvrages(o["chemin"]):
+                    raise RegleMetier("Ouvrage introuvable dans « Mes ouvrages » : actualisez la liste.")
+                choisis.append(o["chemin"])
+            selection["ouvrages"] = choisis
+        elif contenu == "ouvrage_ouvert":
+            if not self.ouvert or self.creation_en_attente:
+                raise RegleMetier("Ouvrez d'abord un ouvrage.")
+            if self.s.modifie:
+                self._sauver()
+        else:
+            raise RegleMetier("Contenu du package inconnu : référentiel, standard ou ouvrages.")
+        self._package_export = None
+        nom, octets = self.s.exporter_package(selection, motif=str(d.get("motif") or ""))
+        jeton = uuid.uuid4().hex
+        self._package_export = (jeton, _nom_telechargement(nom), octets)
+        evenement(f"Package préparé ({contenu}, {len(octets)} octets).")
+        return {"jeton": jeton, "nom": self._package_export[1], "taille": len(octets),
+                "telechargement": f"/api/export?quoi=package&jeton={jeton}"}
+
+    def apercu_import_package(self, d):
+        """Aperçu d'import d'un package transmis par l'interface (base64) : contrôle complet, rien n'est écrit. Un
+        seul aperçu en attente ; le jeton rendu est exigé pour l'application."""
+        from genvar import packages
+        self._package_import = None
+        contenu = (d or {}).get("contenu", "")
+        if not isinstance(contenu, str) or len(contenu) > packages.TAILLE_MAX_PACKAGE * 4 // 3 + 8:
+            raise RegleMetier(f"Package trop volumineux ({packages.TAILLE_MAX_PACKAGE // (1024 * 1024)} Mo au plus).")
+        octets = _decoder_base64(contenu)
+        apercu = self.s.apercu_import_package(octets)
+        jeton = uuid.uuid4().hex
+        self._package_import = (jeton, octets)
+        evenement(f"Aperçu de package : {apercu['package']['ident'][:12]}.")
+        return {**apercu, "jeton": jeton}
+
+    def appliquer_import_package(self, d):
+        """Import confirmé du package de l'aperçu : décisions élément par élément, empreinte de l'aperçu, confirmation
+        explicite. Jamais d'écrasement ; l'aperçu n'est pas réutilisable."""
+        d = d or {}
+        attente = self._package_import
+        if not attente or not isinstance(d.get("jeton"), str) or not hmac.compare_digest(
+                d["jeton"].encode("utf-8", "replace"), attente[0].encode("utf-8")):
+            raise RegleMetier("Aucun aperçu valide : relancez l'aperçu du package.")
+        if d.get("confirmer") is not True:
+            raise RegleMetier("Confirmation explicite requise : rien n'a été importé.")
+        decisions = d.get("decisions") or {}
+        if not isinstance(decisions, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                                      for k, v in decisions.items()):
+            raise RegleMetier("Décisions d'import invalides.")
+        try:
+            r = self.s.appliquer_import_package(attente[1], decisions, str(d.get("empreinte") or ""), confirmer=True,
+                                                motif=str(d.get("motif") or ""))
+        finally:
+            self._package_import = None
+        evenement(f"Package importé : {r['resume']}.")
+        return r
+
     def importer_modeles(self, d):
         with self._fichier_temporaire(d) as chemin:
             ajoutes, conflits = self.s.importer_modeles(chemin)
@@ -2919,7 +3018,7 @@ ROUTES_GET = {"/api/session-locale": "session_locale", "/api/referentiel/cycle":
               "/api/referentiel/synchronisation": "synchronisation_referentiel", "/api/ouvrage/copies": "copies_ouvrage",
               "/api/referentiel/impact": "rapport_impact", "/api/referentiel/propagation": "apercu_propagation",
               "/api/referentiel/apercu-modele": "apercu_modele",
-              "/api/referentiel/rattachement": "rattachement_web"}
+              "/api/referentiel/rattachement": "rattachement_web", "/api/packages": "packages_web"}
 ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer": "fermer",
                "/api/supprimer_ouvrage": "supprimer_ouvrage", "/api/definir": "definir",
                "/api/fiche-ouvrage": "fiche_ouvrage",
@@ -2934,6 +3033,8 @@ ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer"
                "/api/referentiel/migration/analyse": "analyser_migration",
                "/api/referentiel/migration/appliquer": "migrer_referentiel",
                "/api/referentiel/migration/annuler": "annuler_migration",
+               "/api/packages/export": "export_package", "/api/packages/import/apercu": "apercu_import_package",
+               "/api/packages/import/appliquer": "appliquer_import_package",
                # Anciennes routes conservées en réponse d'erreur explicite : pas de contournement possible.
                "/api/inventaire/apercu": "import_inventaire_ancien_desactive",
                "/api/inventaire/appliquer": "import_inventaire_ancien_desactive",
@@ -2963,7 +3064,7 @@ ENTETES_SECURITE = (
 )
 ENTETE_JETON = "X-OGIAS-Jeton"
 # Exports GET qui écrivent dans l'ouvrage (mémoire de l'export, dossier de recette) : jamais déclenchés par un lien.
-EXPORTS_A_EFFET = {"dossier_recette", "generation_groupee"}
+EXPORTS_A_EFFET = {"dossier_recette", "generation_groupee", "package"}
 DECONNEXIONS = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
 

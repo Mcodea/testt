@@ -8,6 +8,23 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Référentiel par client, lot 4 (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 14) : packages d'échange
+  entre postes (`genvar/packages.py`), architecture locale, sans réseau ni base partagée. Un package est une archive .zip
+  avec un manifeste versionné (format `ogias-package` v1, identifiant, date, auteur, version d'OGIAS et version
+  minimale, contenu typé, SHA-256 de chaque entrée, empreinte globale). Il transporte un référentiel avec TOUTES ses
+  révisions publiées (octets d'origine), sa provenance et son journal ; sur demande ses bibliothèques (formats appris,
+  modèles de livrables, profils d'import, gammes, attributs), ses standards et leurs briques ; un standard ; un ou
+  plusieurs ouvrages d'un même référentiel avec leur référence et leur copie figée. Jamais de données d'un autre client.
+  Lecture avec contrôle d'intégrité complet avant toute écriture (taille, nombre d'entrées, noms d'entrées sans chemin
+  absolu ni « .. », taux de compression, manifeste, empreintes, entrées manquantes ou en trop, cohérence, version du
+  format, version d'OGIAS). Import en deux temps : aperçu sans écriture (nouveau, identique, mise à jour, plus récent
+  localement, conflit, bloqué), puis application confirmée élément par élément : création, ajout des seules révisions
+  qui prolongent l'historique, ou import comme copie sous un nouvel identifiant avec provenance ; jamais d'écrasement,
+  révision de même numéro et autre empreinte = conflit bloquant, élément identique non dupliqué, tout ou rien par
+  élément, origine « package », journal du référentiel et journal des imports (`Packages/journal_imports.json`).
+  API de session et actions serveur sous jeton d'accès (`/api/packages`, `/api/packages/export`,
+  `/api/packages/import/apercu`, `/api/packages/import/appliquer`) ; téléchargement par l'export existant
+  (`/api/export?quoi=package&jeton=…`). Interface de stockage collaboratif documentée, non implémentée. Écran au lot 5.
 - **Référentiel par client, lot 3 (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 13) : bibliothèques et
   listes à deux niveaux (`genvar/perimetres.py`). Le socle livré (matériels et constructeurs, gammes livrées, listes par
   défaut, briques initiales des standards) est visible partout en lecture seule. Formats appris, modèles de livrables,
