@@ -8,6 +8,16 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Référentiel par client, lot 1 (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md`) : plusieurs référentiels
+  complets dans la même installation, recensés par un registre (`referentiels.json`, sauvegarde `.bak`). Le référentiel
+  existant devient « Atelier (par défaut) » au premier accès, sans qu'aucun fichier soit déplacé ni modifié (migration
+  idempotente ; dossier en lecture seule : comportement inchangé). Création par copie du socle livré (jamais modifié) ou
+  d'une révision publiée d'un autre référentiel, avec identifiant stable jamais réutilisé et provenance (source,
+  révision, empreinte ; champ `derive_de` réservé à l'héritage). Archivage et désarchivage (un référentiel archivé reste
+  lisible mais ne reçoit plus de brouillon). Révisions publiées immuables (écriture exclusive, altération détectée par
+  empreinte, `verifier_revisions`). Journal de traçabilité par référentiel, chaîné par empreinte. Abstraction de
+  stockage (`genvar/stockage.py`). Les ouvrages, la session, les standards et l'interface restent sur l'Atelier : rien
+  ne change pour l'utilisateur tant que les lots 2 et 5 ne sont pas livrés.
 - **Décisions du référentiel du 06/12/2026** (`validation/referentiel/decision_2026-12-06.json`, générées par
   `outils/brouillon_a1.py` puis publiées) :
   - **Unité au choix par équipement** : FI.TM_PRE_DIF en bar par défaut (bar, mbar, Pa, kPa), UV.TM_INT_UV en W/m²

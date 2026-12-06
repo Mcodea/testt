@@ -105,12 +105,17 @@ def fichier_origine():
     return os.path.join(chemins.dossier_ressources(), "referentiel_modeles.json")
 
 
-def fichier_utilisateur():
-    return os.path.join(chemins.dossier_donnees(), "referentiel_modeles.json")
+def fichier_utilisateur(referentiel=None, base=None):
+    return chemins.fichier_modeles_utilisateur(referentiel, base)
 
 
-def charger():
-    f = fichier_utilisateur()
+def charger(referentiel=None, base=None):
+    """Référentiel des modèles en service. `referentiel` : par défaut l'Atelier (comportement historique, repli sur
+    les modèles livrés) ; un autre référentiel n'emprunte jamais les modèles livrés : son fichier doit exister."""
+    f = fichier_utilisateur(referentiel, base)
+    if not chemins.est_defaut(referentiel):
+        with open(f, encoding="utf-8") as fh:
+            return json.load(fh)
     if os.path.isfile(f):
         with open(f, encoding="utf-8") as fh:
             ref = json.load(fh)

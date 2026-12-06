@@ -1,4 +1,11 @@
-"""Référentiel métier OGIAS : UN seul dépôt versionné (types, signaux, règles, modèles).
+"""Référentiel métier OGIAS : dépôt versionné d'UN référentiel (types, signaux, règles, modèles).
+
+Depuis le lot 1 du référentiel par client (docs/ARCHITECTURE_REFERENTIELS.md), plusieurs référentiels coexistent :
+`Depot()` est celui de l'Atelier (fichiers historiques, comportement inchangé), `Depot(base, ident)` celui d'un autre
+référentiel (Referentiel/clients/<ident>/), recensé par genvar/referentiels.py. Toute lecture et écriture passe par
+une abstraction de stockage (genvar/stockage.py). Chaque opération du cycle est tracée dans le journal du référentiel
+(journal_tracabilite.json, entrées chaînées par empreinte) ; une révision publiée n'est jamais réécrite (écriture
+exclusive) et toute altération est détectée par son empreinte (`verifier_revisions`).
 
 Cycle (décision du 9 novembre 2026, module 2 étendu à tout le référentiel) :
     révision publiée ──créer──▶ brouillon ──modifier / importer Excel──▶ contrôler ──valider──▶ publier ▶ révision n+1
@@ -9,7 +16,7 @@ Cycle (décision du 9 novembre 2026, module 2 étendu à tout le référentiel) 
   part : si la révision publiée change entre-temps, la publication est refusée.
 - Valider fige l'empreinte du brouillon ; toute modification ultérieure annule la validation.
 - Publier écrit les deux fichiers sous verrou, avec retour à l'état antérieur en cas d'échec, archive la révision
-  (revisions/Rnnnn.json, immuable) et met à jour head.json. Un fichier en service modifié hors de ce cycle est
+  (revisions/Rnnnn.json, immuable : jamais réécrite) et met à jour head.json. Un fichier en service modifié hors de ce cycle est
   détecté (empreinte) et bloque toute publication.
 - Restaurer une ancienne révision crée un NOUVEAU brouillon : l'historique n'est jamais réécrit.
 - Les ouvrages ne sont jamais lus ni modifiés ici : chacun garde son référentiel figé et l'adopte sur décision.
@@ -20,13 +27,15 @@ import copy
 import hashlib
 import json
 import os
-import tempfile
 import zipfile
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 
 from . import chemins, dictionnaire_es as _dico, lexique as _lexique, modeles as _modeles
 from .catalogue import Catalogue, PRESENCES, FAMILLES_CATALOGUE, TYPES_LOGIQUES, anomalies_interne
+from .stockage import StockageLocal
+
+JOURNAL = "journal_tracabilite.json"            # journal de traçabilité, un par référentiel (dans son dossier)
 
 CHAMPS_INSTALLATION = {"adresse", "adresses", "voie", "module", "phys_min", "phys_max", "signal_min", "signal_max", "signal_type",
                        "brut_min", "brut_max", "analogique", "impulsion", "poids", "adresse_ip", "ip", "password",
@@ -45,31 +54,6 @@ def empreinte(donnees):
     return hashlib.sha256(_canonique(donnees).encode("utf-8")).hexdigest()
 
 
-def _ecrire_json(chemin, donnees, indent=1):
-    os.makedirs(os.path.dirname(chemin), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".ogias-", suffix=".tmp", dir=os.path.dirname(chemin))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(donnees, f, ensure_ascii=False, indent=indent)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, chemin)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-
-
-def _lire_json(chemin):
-    try:
-        with open(chemin, encoding="utf-8") as f:
-            d = json.load(f)
-    except (OSError, ValueError) as exc:
-        raise DepotRefuse(f"Fichier du référentiel illisible : {os.path.basename(chemin)}.") from exc
-    if not isinstance(d, dict):
-        raise DepotRefuse(f"{os.path.basename(chemin)} : objet JSON attendu.")
-    return d
-
-
 def maintenant():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -83,50 +67,134 @@ def auteur_par_defaut():
 
 
 class Depot:
-    def __init__(self, base=None):
+    """Dépôt versionné d'UN référentiel. `referentiel` : identifiant (genvar/referentiels.py) ; par défaut l'Atelier,
+    dont les fichiers restent à leur emplacement historique (catalogue.json, referentiel_modeles.json, Referentiel/).
+    Toute lecture et écriture passe par `stockage` (genvar/stockage.py), local par défaut."""
+
+    def __init__(self, base=None, referentiel=None, stockage=None):
         self.base = base or chemins.dossier_donnees()
-        self.racine = os.path.join(self.base, "Referentiel")
-        self.dossier_revisions = os.path.join(self.racine, "revisions")
-        self.f_head = os.path.join(self.racine, "head.json")
-        self.f_brouillon = os.path.join(self.racine, "brouillon.json")
-        self.f_catalogue = os.path.join(self.base, "catalogue.json")
-        self.f_modeles = os.path.join(self.base, "referentiel_modeles.json")
+        self.referentiel = referentiel or chemins.REFERENTIEL_DEFAUT
+        self.stockage = stockage or StockageLocal(self.base)
+        self.cle_racine = chemins.cle_referentiel(self.referentiel)
+        self.cle_catalogue = chemins.cle_catalogue(self.referentiel)
+        self.cle_modeles = chemins.cle_modeles(self.referentiel)
+        self.cle_head = self._cle("head.json")
+        self.cle_brouillon = self._cle("brouillon.json")
+        self.cle_journal = self._cle(JOURNAL)
+        # chemins absolus, pour l'affichage et les outils d'avant le stockage abstrait
+        self.racine = self.stockage.chemin(self.cle_racine)
+        self.dossier_revisions = self.stockage.chemin(self._cle("revisions"))
+        self.f_head = self.stockage.chemin(self.cle_head)
+        self.f_brouillon = self.stockage.chemin(self.cle_brouillon)
+        self.f_catalogue = self.stockage.chemin(self.cle_catalogue)
+        self.f_modeles = self.stockage.chemin(self.cle_modeles)
+
+    def _cle(self, *parties):
+        return "/".join((self.cle_racine,) + parties)
+
+    def _cle_revision(self, numero):
+        return self._cle("revisions", f"R{int(numero):04d}.json")
+
+    def _lire(self, cle):
+        try:
+            d = self.stockage.lire_json(cle)
+        except (OSError, ValueError) as exc:
+            raise DepotRefuse(f"Fichier du référentiel illisible : {cle.rsplit('/', 1)[-1]}.") from exc
+        if not isinstance(d, dict):
+            raise DepotRefuse(f"{cle.rsplit('/', 1)[-1]} : objet JSON attendu.")
+        return d
+
+    def _ecrire(self, cle, donnees, remplacer=True):
+        try:
+            self.stockage.ecrire_json(cle, donnees, remplacer=remplacer)
+        except FileExistsError as exc:
+            raise DepotRefuse(f"{cle.rsplit('/', 1)[-1]} existe déjà : une révision publiée est immuable, elle n'est "
+                              "jamais réécrite.") from exc
 
     # ------------------------------------------------------------------ verrou
     @contextmanager
-    def _verrou(self):
-        os.makedirs(self.racine, exist_ok=True)
-        f = os.path.join(self.racine, ".operation.lock")
-        try:
-            fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError as exc:
-            raise DepotRefuse("Référentiel occupé : une autre opération est en cours (verrou local).") from exc
-        try:
-            os.write(fd, str(os.getpid()).encode())
-            os.close(fd)
-            yield
-        finally:
+    def operation(self):
+        """Verrou d'opération du référentiel (un seul écrivain à la fois)."""
+        with ExitStack() as pile:
             try:
-                os.unlink(f)
-            except OSError:
-                pass
+                pile.enter_context(self.stockage.verrou(self._cle(".operation.lock")))
+            except FileExistsError as exc:
+                raise DepotRefuse("Référentiel occupé : une autre opération est en cours (verrou local).") from exc
+            yield
+
+    def _exiger_actif(self):
+        """Un référentiel archivé ne reçoit plus de brouillon (désarchivage explicite d'abord)."""
+        from . import referentiels
+        if referentiels.est_archive(self.stockage, self.referentiel):
+            raise DepotRefuse("Référentiel archivé : il reste lisible, mais ne reçoit plus de brouillon. "
+                              "Désarchivez-le d'abord.")
+
+    # ------------------------------------------------------------------ journal de traçabilité
+    def journal(self):
+        """Entrées du journal de traçabilité, de la plus ancienne à la plus récente (liste vide s'il n'existe pas)."""
+        if not self.stockage.existe(self.cle_journal):
+            return []
+        return list(self._lire(self.cle_journal).get("entrees", []))
+
+    def tracer(self, action, motif="", empreinte_="", revision=None, auteur="", verrouiller=True):
+        """Ajoute une entrée au journal (qui, quand, quoi, empreinte, motif), chaînée à la précédente par empreinte.
+        Au mieux : un journal impossible à écrire n'annule jamais l'opération déjà faite. Ce journal sert la
+        traçabilité ; il n'est PAS infalsifiable (aucun droit d'utilisateur, fichier local modifiable)."""
+        if not verrouiller:
+            self._tracer(action, motif, empreinte_, revision, auteur)
+            return
+        try:
+            with self.operation():
+                self._tracer(action, motif, empreinte_, revision, auteur)
+        except (OSError, DepotRefuse):
+            pass
+
+    def _tracer(self, action, motif, empreinte_, revision, auteur):
+        """Ajout au journal, verrou déjà pris ; au mieux (voir `tracer`)."""
+        try:
+            entrees = self.journal()
+            entree = {"numero": len(entrees) + 1, "date": maintenant(), "auteur": auteur or auteur_par_defaut(),
+                      "action": action, "motif": motif, "revision": revision, "empreinte": empreinte_ or "",
+                      "precedent": empreinte(entrees[-1]) if entrees else ""}
+            self._ecrire(self.cle_journal, {"referentiel": self.referentiel, "entrees": entrees + [entree]})
+        except (OSError, DepotRefuse):
+            pass
+
+    def verifier_journal(self):
+        """Ruptures de chaînage du journal (entrée modifiée, retirée ou insérée) ; liste vide si intact."""
+        entrees, msg = self.journal(), []
+        for i, e in enumerate(entrees):
+            attendu = empreinte(entrees[i - 1]) if i else ""
+            if e.get("precedent") != attendu or e.get("numero") != i + 1:
+                msg.append(f"Journal du référentiel : entrée {i + 1} incohérente (modifiée, retirée ou insérée).")
+        return msg
 
     # ------------------------------------------------------------------ révision publiée
     def publie(self):
-        """{"catalogue": {...}, "modeles": {...}} : le référentiel en service."""
-        cat = Catalogue.charger(self.f_catalogue if os.path.isfile(self.f_catalogue)
-                                else chemins.fichier_catalogue_origine())
-        if os.path.isfile(self.f_modeles):
-            ref = _lire_json(self.f_modeles)
+        """{"catalogue": {...}, "modeles": {...}} : le référentiel en service. Seul l'Atelier se replie sur le socle
+        livré quand ses fichiers n'existent pas encore ; un autre référentiel n'emprunte jamais le socle."""
+        atelier = chemins.est_defaut(self.referentiel)
+        if self.stockage.existe(self.cle_catalogue):
+            c = self._lire(self.cle_catalogue)
+            cat = Catalogue(c.get("types", []), c.get("signaux", []), c.get("version", ""), c.get("regles", []))
+        elif atelier:
+            cat = Catalogue.charger(chemins.fichier_catalogue_origine())
+        else:
+            raise DepotRefuse("Catalogue du référentiel absent : référentiel incomplet.")
+        if self.stockage.existe(self.cle_modeles):
+            ref = self._lire(self.cle_modeles)
+        elif not atelier:
+            raise DepotRefuse("Modèles du référentiel absents : référentiel incomplet.")
         elif os.path.isfile(_modeles.fichier_origine()):
-            ref = _lire_json(_modeles.fichier_origine())
+            with open(_modeles.fichier_origine(), encoding="utf-8") as f:
+                ref = json.load(f)
         else:
             ref = _modeles.vide()
         return {"catalogue": {"version": cat.version, "types": cat.types, "signaux": cat.signaux, "regles": cat.regles},
                 "modeles": ref}
 
     def head(self):
-        return _lire_json(self.f_head) if os.path.isfile(self.f_head) else None
+        return self._lire(self.cle_head) if self.stockage.existe(self.cle_head) else None
 
     def _coherent(self):
         """Révision publiée + tête ; refuse si les fichiers en service ont été modifiés hors du cycle."""
@@ -144,13 +212,11 @@ class Depot:
     # ------------------------------------------------------------------ historique
     def revisions(self):
         """[{numero, date, auteur, motif, empreinte}] de la plus récente à la plus ancienne."""
-        if not os.path.isdir(self.dossier_revisions):
-            return []
         sortie = []
-        for f in sorted(os.listdir(self.dossier_revisions), reverse=True):
+        for f in reversed(self.stockage.lister(self._cle("revisions"))):
             if f.startswith("R") and f.endswith(".json"):
                 try:
-                    d = _lire_json(os.path.join(self.dossier_revisions, f))
+                    d = self._lire(self._cle("revisions", f))
                     sortie.append({"numero": d["numero"], "date": d.get("date", ""), "auteur": d.get("auteur", ""),
                                    "motif": d.get("motif", ""), "empreinte": d.get("empreinte", "")[:16]})
                 except (DepotRefuse, KeyError):
@@ -158,10 +224,10 @@ class Depot:
         return sortie
 
     def revision(self, numero):
-        f = os.path.join(self.dossier_revisions, f"R{int(numero):04d}.json")
-        if not os.path.isfile(f):
+        cle = self._cle_revision(numero)
+        if not self.stockage.existe(cle):
             raise DepotRefuse(f"Révision R{int(numero):04d} introuvable.")
-        d = _lire_json(f)
+        d = self._lire(cle)
         if "donnees" not in d:                      # révision archivée par la V0.27 (catalogue + modèles à plat)
             d["donnees"] = {"catalogue": d.get("catalogue", {}), "modeles": d.get("modeles", {})}
             d["empreinte"] = empreinte(d["donnees"])
@@ -169,17 +235,45 @@ class Depot:
             raise DepotRefuse(f"Révision R{int(numero):04d} altérée (empreinte).")
         return d
 
+    def verifier_revisions(self):
+        """Contrôle d'intégrité de TOUTES les révisions publiées (immuables) et de la tête ; liste des anomalies."""
+        msg = []
+        numeros = [f[1:-5] for f in self.stockage.lister(self._cle("revisions")) if f.startswith("R") and f.endswith(".json")]
+        for n in numeros:
+            try:
+                d = self.revision(int(n))
+                if int(d.get("numero", -1)) != int(n):
+                    msg.append(f"Révision R{int(n):04d} : numéro interne {d.get('numero')} différent du fichier.")
+            except (DepotRefuse, ValueError) as exc:
+                msg.append(str(exc))
+        h = self.head()
+        if h is not None:
+            try:
+                if self.revision(int(h["revision"]))["empreinte"] != h.get("empreinte"):
+                    msg.append("Tête du référentiel : empreinte différente de la révision publiée.")
+            except (DepotRefuse, KeyError, ValueError) as exc:
+                msg.append(f"Tête du référentiel : {exc}")
+        return msg
+
     def initialiser(self):
         """Installation vierge : le référentiel livré est publié comme révision R0001 (V1-3-21). Sans effet si l'historique
         existe déjà ; refuse en silence un dossier non inscriptible (le cycle s'initialisera au premier brouillon)."""
         try:
-            with self._verrou():
+            with self.operation():
                 self._initialiser_historique()
         except (OSError, DepotRefuse):
             return False
         return True
 
-    def _initialiser_historique(self):
+    def initialiser_copie(self, auteur, motif):
+        """Référentiel créé par copie (genvar/referentiels.py) : ses fichiers deviennent la révision R0001."""
+        with self.operation():
+            if self.head() is not None or self.revisions():
+                raise DepotRefuse("Historique déjà présent : un référentiel n'est créé qu'une fois.")
+            self._initialiser_historique(auteur, motif, "création")
+
+    def _initialiser_historique(self, auteur="", motif="Référentiel en service au démarrage du cycle de révisions",
+                                action="initialisation"):
         """Première utilisation : la révision en service devient R0001 (rien n'est modifié)."""
         if self.head() is not None:
             return
@@ -187,15 +281,15 @@ class Depot:
         anciennes = self.revisions()
         n = (max(r["numero"] for r in anciennes) + 1) if anciennes else 1
         e = empreinte(p)
-        _ecrire_json(os.path.join(self.dossier_revisions, f"R{n:04d}.json"),
-                     {"numero": n, "date": maintenant(), "auteur": "", "motif": "Référentiel en service au démarrage "
-                      "du cycle de révisions", "empreinte": e, "donnees": p})
-        _ecrire_json(self.f_head, {"revision": n, "empreinte": e, "date": maintenant(), "auteur": "",
-                                   "motif": "Référentiel en service au démarrage du cycle de révisions"})
+        self._ecrire(self._cle_revision(n), {"numero": n, "date": maintenant(), "auteur": auteur, "motif": motif,
+                                             "empreinte": e, "donnees": p}, remplacer=False)
+        self._ecrire(self.cle_head, {"revision": n, "empreinte": e, "date": maintenant(), "auteur": auteur,
+                                     "motif": motif})
+        self._tracer(action, motif, e, n, auteur)
 
     # ------------------------------------------------------------------ brouillon
     def brouillon(self):
-        return _lire_json(self.f_brouillon) if os.path.isfile(self.f_brouillon) else None
+        return self._lire(self.cle_brouillon) if self.stockage.existe(self.cle_brouillon) else None
 
     def _brouillon_exige(self):
         b = self.brouillon()
@@ -204,7 +298,8 @@ class Depot:
         return b
 
     def creer_brouillon(self, auteur=""):
-        with self._verrou():
+        with self.operation():
+            self._exiger_actif()
             self._initialiser_historique()
             p, h = self._coherent()
             if self.brouillon() is not None:
@@ -212,11 +307,14 @@ class Depot:
             b = {"base_revision": int(h["revision"]), "base_empreinte": h["empreinte"], "cree_le": maintenant(),
                  "modifie_le": maintenant(), "auteur": auteur or auteur_par_defaut(), "etat": "brouillon",
                  "empreinte_validee": "", "journal": [], "donnees": p}
-            _ecrire_json(self.f_brouillon, b)
+            self._ecrire(self.cle_brouillon, b)
+            self._tracer("brouillon", f"Brouillon créé depuis R{int(h['revision']):04d}", h["empreinte"],
+                         int(h["revision"]), b["auteur"])
             return b
 
     def restaurer_en_brouillon(self, numero, auteur=""):
-        with self._verrou():
+        with self.operation():
+            self._exiger_actif()
             self._initialiser_historique()
             _, h = self._coherent()
             if self.brouillon() is not None:
@@ -226,53 +324,53 @@ class Depot:
                  "modifie_le": maintenant(), "auteur": auteur or auteur_par_defaut(), "etat": "brouillon",
                  "empreinte_validee": "", "restauration_de": int(numero),
                  "journal": [f"{maintenant()} — contenu repris de la révision R{int(numero):04d}"], "donnees": ancien}
-            _ecrire_json(self.f_brouillon, b)
+            self._ecrire(self.cle_brouillon, b)
+            self._tracer("restauration", f"Brouillon repris de la révision R{int(numero):04d}", empreinte(ancien),
+                         int(numero), b["auteur"])
             return b
 
     def abandonner(self):
         """Supprime le brouillon (la révision publiée n'est jamais touchée). Une copie est gardée dans
         `brouillons_supprimes/` (les 5 dernières) pour le récupérer après une erreur ; renvoie son nom."""
-        with self._verrou():
-            if not os.path.isfile(self.f_brouillon):
+        with self.operation():
+            if not self.stockage.existe(self.cle_brouillon):
                 return ""
-            dossier = os.path.join(self.racine, "brouillons_supprimes")
-            os.makedirs(dossier, exist_ok=True)
             nom = f"brouillon-{datetime.now():%Y%m%d-%H%M%S-%f}.json"
-            os.replace(self.f_brouillon, os.path.join(dossier, nom))
-            for ancien in sorted(f for f in os.listdir(dossier) if f.startswith("brouillon-"))[:-5]:
+            self.stockage.deplacer(self.cle_brouillon, self._cle("brouillons_supprimes", nom))
+            for ancien in self.brouillons_supprimes()[5:]:
                 try:
-                    os.unlink(os.path.join(dossier, ancien))
+                    self.stockage.supprimer(self._cle("brouillons_supprimes", ancien))
                 except OSError:
                     pass
+            self._tracer("abandon", f"Brouillon supprimé (copie gardée : {nom})", "", None, "")
             return nom
 
     def brouillons_supprimes(self):
         """Copies des brouillons supprimés, le plus récent d'abord (lecture seule)."""
-        dossier = os.path.join(self.racine, "brouillons_supprimes")
-        try:
-            return sorted((f for f in os.listdir(dossier) if f.startswith("brouillon-")), reverse=True)
-        except OSError:
-            return []
+        return sorted((f for f in self.stockage.lister(self._cle("brouillons_supprimes")) if f.startswith("brouillon-")),
+                      reverse=True)
 
     def recuperer_brouillon(self, nom):
         """Remet en brouillon une copie supprimée, s'il n'y a pas déjà un brouillon en cours."""
-        with self._verrou():
-            if os.path.isfile(self.f_brouillon):
+        with self.operation():
+            self._exiger_actif()
+            if self.stockage.existe(self.cle_brouillon):
                 raise DepotRefuse("Un brouillon est déjà en cours : publiez-le ou supprimez-le d'abord.")
             if nom not in self.brouillons_supprimes() or os.path.basename(nom) != nom:
                 raise DepotRefuse("Copie de brouillon introuvable.")
-            os.replace(os.path.join(self.racine, "brouillons_supprimes", nom), self.f_brouillon)
+            self.stockage.deplacer(self._cle("brouillons_supprimes", nom), self.cle_brouillon)
+            self._tracer("récupération", f"Brouillon récupéré depuis {nom}", "", None, "")
 
     def remplacer_donnees(self, donnees, motif):
         """Nouveau contenu du brouillon (édition à l'écran ou import Excel contrôlé) ; annule la validation."""
-        with self._verrou():
+        with self.operation():
             b = self._brouillon_exige()
             b["donnees"] = donnees
             b["etat"], b["empreinte_validee"] = "brouillon", ""
             b["modifie_le"] = maintenant()
             b.setdefault("journal", []).append(f"{maintenant()} — {motif}")
             b["journal"] = b["journal"][-200:]
-            _ecrire_json(self.f_brouillon, b)
+            self._ecrire(self.cle_brouillon, b)
             return b
 
     # ------------------------------------------------------------------ objets métier
@@ -307,7 +405,7 @@ class Depot:
 
     # ------------------------------------------------------------------ validation et publication
     def valider(self, auteur=""):
-        with self._verrou():
+        with self.operation():
             b = self._brouillon_exige()
             _, h = self._coherent()
             if b["base_empreinte"] != h["empreinte"]:
@@ -319,13 +417,14 @@ class Depot:
                 raise DepotRefuse("Le brouillon est identique à la révision publiée : rien à publier.")
             b["etat"], b["empreinte_validee"] = "validé", empreinte(b["donnees"])
             b["valide_par"], b["valide_le"] = auteur or auteur_par_defaut(), maintenant()
-            _ecrire_json(self.f_brouillon, b)
+            self._ecrire(self.cle_brouillon, b)
+            self._tracer("validation", "Brouillon validé", b["empreinte_validee"], None, b["valide_par"])
             return b
 
     def publier(self, motif, empreinte_attendue, auteur=""):
         if not (motif or "").strip():
             raise DepotRefuse("Indiquez le motif de la révision.")
-        with self._verrou():
+        with self.operation():
             b = self._brouillon_exige()
             precedent, h = self._coherent()
             if b["base_empreinte"] != h["empreinte"]:
@@ -336,37 +435,34 @@ class Depot:
             if self.controler(b["donnees"])["erreurs"]:
                 raise DepotRefuse("Publication refusée : le brouillon ne passe plus les contrôles.")
             n = int(h["revision"]) + 1
-            f_rev = os.path.join(self.dossier_revisions, f"R{n:04d}.json")
-            if os.path.exists(f_rev):
+            cle_rev = self._cle_revision(n)
+            if self.stockage.existe(cle_rev):
                 raise DepotRefuse("Numéro de révision déjà utilisé : historique à contrôler.")
             donnees = copy.deepcopy(b["donnees"])
             donnees["catalogue"]["version"] = f"R{n:04d} du {datetime.now():%d/%m/%Y} — {motif.strip()[:80]}"
             e = empreinte(donnees)
             qui = auteur or auteur_par_defaut()
-            sauvegardes = {f: (open(f, "rb").read() if os.path.isfile(f) else None)
-                           for f in (self.f_catalogue, self.f_modeles, self.f_head)}
+            sauvegardes = {c: (self.stockage.lire_octets(c) if self.stockage.existe(c) else None)
+                           for c in (self.cle_catalogue, self.cle_modeles, self.cle_head)}
             try:
-                _ecrire_json(f_rev, {"numero": n, "date": maintenant(), "auteur": qui, "motif": motif.strip(),
-                                     "base": int(h["revision"]), "empreinte": e, "donnees": donnees})
-                _ecrire_json(self.f_catalogue, donnees["catalogue"])
-                _ecrire_json(self.f_modeles, donnees["modeles"])
-                _ecrire_json(self.f_head, {"revision": n, "empreinte": e, "date": maintenant(), "auteur": qui,
-                                           "motif": motif.strip()})
+                self._ecrire(cle_rev, {"numero": n, "date": maintenant(), "auteur": qui, "motif": motif.strip(),
+                                       "base": int(h["revision"]), "empreinte": e, "donnees": donnees}, remplacer=False)
+                self._ecrire(self.cle_catalogue, donnees["catalogue"])
+                self._ecrire(self.cle_modeles, donnees["modeles"])
+                self._ecrire(self.cle_head, {"revision": n, "empreinte": e, "date": maintenant(), "auteur": qui,
+                                             "motif": motif.strip()})
                 if empreinte(self.publie()) != e:
                     raise DepotRefuse("Contrôle après publication : empreinte inattendue.")
             except Exception:
-                for f, octets in sauvegardes.items():
+                for c, octets in sauvegardes.items():
                     if octets is None:
-                        if os.path.isfile(f):
-                            os.unlink(f)
+                        self.stockage.supprimer(c)
                     else:
-                        with open(f + ".restauration", "wb") as h_:
-                            h_.write(octets)
-                        os.replace(f + ".restauration", f)
-                if os.path.isfile(f_rev):
-                    os.unlink(f_rev)
+                        self.stockage.ecrire_octets(c, octets)
+                self.stockage.supprimer(cle_rev)
                 raise
-            os.unlink(self.f_brouillon)
+            self.stockage.supprimer(self.cle_brouillon)
+            self._tracer("publication", motif.strip(), e, n, qui)
             return {"revision": n, "empreinte": e}
 
     # ------------------------------------------------------------------ état pour l'écran

@@ -7,7 +7,14 @@ lancement. Les données historiques ne sont jamais supprimées.
 SOREP_DATA_DIR permet de sélectionner explicitement un autre espace de travail.
 """
 import os
+import re
 import sys
+
+# Référentiels (lot 1 du référentiel par client) : « atelier » désigne les fichiers historiques, à leur place
+# d'origine ; tout autre référentiel vit sous Referentiel/clients/<identifiant>/ (voir genvar/referentiels.py).
+REFERENTIEL_DEFAUT = "atelier"
+DOSSIER_REFERENTIEL = "Referentiel"
+RE_IDENTIFIANT = re.compile(r"^[a-z0-9][a-z0-9-]{1,63}$")
 
 
 def dossier_ressources():
@@ -42,8 +49,44 @@ def dossier_projets():
     return chemin
 
 
-def fichier_catalogue_utilisateur():
-    return os.path.join(dossier_donnees(), "catalogue.json")
+def est_defaut(referentiel=None):
+    return referentiel in (None, "", REFERENTIEL_DEFAUT)
+
+
+def valider_identifiant(referentiel):
+    """Identifiant technique d'un référentiel : minuscules, chiffres et tirets (jamais un chemin)."""
+    if not isinstance(referentiel, str) or not RE_IDENTIFIANT.match(referentiel):
+        raise ValueError(f"Identifiant de référentiel invalide : « {referentiel} ».")
+    return referentiel
+
+
+def cle_referentiel(referentiel=None):
+    """Dossier du dépôt d'un référentiel, relatif au dossier de données (« / » comme séparateur)."""
+    if est_defaut(referentiel):
+        return DOSSIER_REFERENTIEL
+    return f"{DOSSIER_REFERENTIEL}/clients/{valider_identifiant(referentiel)}"
+
+
+def cle_catalogue(referentiel=None):
+    """catalogue.json du référentiel (Atelier : à la racine du dossier de données, emplacement historique)."""
+    return "catalogue.json" if est_defaut(referentiel) else f"{cle_referentiel(referentiel)}/catalogue.json"
+
+
+def cle_modeles(referentiel=None):
+    return ("referentiel_modeles.json" if est_defaut(referentiel)
+            else f"{cle_referentiel(referentiel)}/referentiel_modeles.json")
+
+
+def _chemin(cle, base=None):
+    return os.path.join(base or dossier_donnees(), *cle.split("/"))
+
+
+def fichier_catalogue_utilisateur(referentiel=None, base=None):
+    return _chemin(cle_catalogue(referentiel), base)
+
+
+def fichier_modeles_utilisateur(referentiel=None, base=None):
+    return _chemin(cle_modeles(referentiel), base)
 
 
 def fichier_catalogue_origine():

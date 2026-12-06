@@ -179,3 +179,14 @@ Chaque lot est livré avec des tests et laisse l'outil utilisable.
 | L4 | Packages d'échange (export, import, intégrité, compatibilité, conflits) |
 | L5 | Interface : sélection, création, copie, archivage, migration |
 | L6 | Documentation d'architecture, modèle de données, préparation FAT (identifiants stables, référence de version), recette |
+
+### État des lots
+
+| Lot | État |
+| --- | --- |
+| L1 | **Livré** (06/12/2026) : registre des référentiels (`genvar/referentiels.py`, `referentiels.json`), migration de l'existant en « Atelier (par défaut) » sans changement d'octet, création par copie du socle ou d'un référentiel avec provenance, archivage et désarchivage, immutabilité des révisions publiées (écriture exclusive, empreintes), journal de traçabilité par référentiel, abstraction de stockage (`genvar/stockage.py`). Session, standards et interface restent sur l'Atelier, comportement inchangé. Détails : `docs/ARCHITECTURE_REFERENTIELS.md` ; tests : `tests/test_referentiels_lot1.py`. |
+| L2 à L6 | À faire. |
+
+Précision du lot 1 sur le § 4.1 : les fichiers en service d'un référentiel client (`catalogue.json`,
+`referentiel_modeles.json`) et son dépôt sont réunis dans `Referentiel/clients/<identifiant>/` ; l'identifiant est un
+uuid stable, le nom affiché est modifiable. Le référentiel par défaut ne s'archive pas.

@@ -47,7 +47,9 @@ voir § 5).
 | `Projets/*.ouvrage.json.bak` | L'avant-dernière version de chaque ouvrage (enregistrement automatique). |
 | `Projets/*.avant-<opération>-<date>-…` | Copies horodatées avant chaque opération lourde, restaurables. |
 | `Projets/*.ouvrage.json.verrou` | Verrou de l'ouvrage ouvert (voir § 5). |
-| `Referentiel/` | Référentiel métier : révisions publiées et brouillon. |
+| `Referentiel/` | Référentiel métier de l'Atelier : révisions publiées, brouillon, journal de traçabilité (`journal_tracabilite.json`). |
+| `Referentiel/clients/<identifiant>/` | Référentiels créés par copie (un dossier complet par référentiel), voir `docs/ARCHITECTURE_REFERENTIELS.md`. |
+| `referentiels.json` (+ `.bak`) | Registre des référentiels : identifiants, noms, clients, statut, provenance. |
 | `referentiel_identification.json` | Listes de l'atelier : lieux, types d'ouvrage, automates, protocoles, supervisions, IHM. |
 | `standards_ingenierie.json` | Standards d'ingénierie des clients (chartes, plans d'adressage, chaînes d'outils). |
 | `attributs_equipements.json` | Attributs d'équipement de l'atelier. |

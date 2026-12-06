@@ -132,11 +132,14 @@ class Catalogue:
 
     # ------------------------------------------------------------ lecture / écriture
     @classmethod
-    def charger(cls, chemin=None):
-        """Charge le catalogue de l'utilisateur, ou celui d'origine s'il n'existe pas."""
+    def charger(cls, chemin=None, referentiel=None, base=None):
+        """Charge le catalogue de l'utilisateur, ou celui d'origine s'il n'existe pas.
+
+        `referentiel` : identifiant d'un référentiel (genvar/referentiels.py) ; par défaut l'Atelier, au comportement
+        historique. Un autre référentiel n'emprunte jamais le catalogue livré : son fichier doit exister."""
         if chemin is None:
-            chemin = chemins.fichier_catalogue_utilisateur()
-            if not os.path.exists(chemin):
+            chemin = chemins.fichier_catalogue_utilisateur(referentiel, base)
+            if not os.path.exists(chemin) and chemins.est_defaut(referentiel):
                 chemin = chemins.fichier_catalogue_origine()
         with open(chemin, encoding="utf-8") as f:
             d = json.load(f)
