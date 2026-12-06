@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
             code = execute(command, output / f"{args.suite}.log", env)
             if code:
                 return code
-            check_junit(report, 402 if args.suite == "python" else 6)
+            check_junit(report, 950 if args.suite == "python" else 6)
         elif args.suite == "coverage":
             print(json.dumps(check_coverage(output / "coverage.json")))
         elif args.suite == "static":

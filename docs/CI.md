@@ -9,7 +9,7 @@ Node et les dépendances sont figées. Les permissions du jeton sont en lecture.
 
 | Contrôle | Exécution / objectif |
 | --- | --- |
-| Python Windows 2025 / Ubuntu 24.04 | `python outils/ci.py python` : au moins 402 cas réellement exécutés, aucun échec/erreur/ignoré ; rapports JUnit et couverture du lancement |
+| Python Windows 2025 / Ubuntu 24.04 | `python outils/ci.py python` : au moins 950 cas réellement exécutés, aucun échec/erreur/ignoré ; rapports JUnit et couverture du lancement |
 | Couverture | `python outils/ci.py coverage` : au moins 85 % des instructions de `genvar/`, 100 % sans exclusion sur les trois modules de formats/exports industriels natifs |
 | Navigateur | `python outils/ci.py web --managed-browser` : serveur et API réels, Chromium, au moins 6 cas, données temporaires |
 | Performance | `python outils/ci.py performance` : 300 équipements, 5 000 variables, 70 fichiers TOPKAPI, seuils stricts de la section 7 |

@@ -8,8 +8,8 @@ décrit le comportement réel de la version en cours (voir `CHANGELOG.md`). Le m
 
 ### Version portable Windows (recommandée)
 
-- Archive `OGIAS_portable_<version>.zip`, accompagnée de sa somme SHA-256. Vérifiez la somme avant de décompresser :
-  `Get-FileHash .\OGIAS_portable_<version>.zip -Algorithm SHA256` sous PowerShell.
+- Archive `OGIAS-<version>-windows-x64.zip`, accompagnée de son fichier `.sha256`. Vérifiez la somme avant de décompresser :
+  `Get-FileHash .\OGIAS-<version>-windows-x64.zip -Algorithm SHA256` sous PowerShell.
 - Décompressez le dossier `OGIAS` où vous voulez (pas besoin de droits administrateur). Il contient son propre Python
   (`runtime/`), le programme et le lanceur `OGIAS.bat`.
 - Double-cliquez sur `OGIAS.bat`. OGIAS démarre un serveur local et ouvre l'interface dans une fenêtre Edge ou Chrome

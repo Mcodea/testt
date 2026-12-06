@@ -12,7 +12,6 @@ Les résultats peuvent être exportés en `analyse_pdf.json`, `occurrences_pdf.c
 2. Dans l'application, ouvrir un ouvrage **Existant** puis cliquer sur **Analyser dossier PDF (PL7)…**.
 3. Choisir le PDF et consulter les pages/occurrences. Enregistrer le diagnostic séparément si utile.
 4. Ou exécuter `py analyser_dossier_pl7.py "C:\\MonDossier\\programme.pdf" --sortie "C:\\MonDossier\\rapport"`.
-5. Pour le dossier HABILIS public, tenter `TESTER_HABILIS_WINDOWS.bat`. Si le site bloque le téléchargement, récupérer le PDF depuis le navigateur et utiliser le point 4.
 
 **HABILIS :** https://www.lycee-desfontaines.eu/si/sequences-ts/performance-energetique/res/dossier-technique-habilis.pdf
 
