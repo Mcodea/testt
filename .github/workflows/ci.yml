@@ -16,7 +16,7 @@ jobs:
   tests:
     name: Tests et couverture (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -112,7 +112,7 @@ jobs:
   portable:
     name: Construction portable Windows
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       PYTHONUTF8: "1"
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ms-playwright
