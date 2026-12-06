@@ -14,7 +14,8 @@ from genvar.modele import Ouvrage
 from sorep_web.serveur import Application
 
 NOUVEAUTES_OUVRAGE = ("indices", "zones_fin", "catalogue_snapshot", "modeles_snapshot", "deja_valide", "deja_exporte",
-                      "standard", "essais", "groupes_secours", "groupes_secours_refuses", "journal_referentiel")
+                      "standard", "essais", "groupes_secours", "groupes_secours_refuses", "journal_referentiel",
+                      "referentiel", "provenance")      # lot 2 du référentiel par client : absents d'un fichier ancien
 NOUVEAUTES_EQUIPEMENT = ("ordre_export", "attributs", "lignes_ajoutees", "lignes_modifiees", "lignes_retirees")
 
 

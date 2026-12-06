@@ -218,6 +218,12 @@ class Ouvrage:
     # Historique utile à la propagation en conception (R6). None : inconnu (fichier antérieur à ces champs).
     deja_valide: bool | None = False
     deja_exporte: bool | None = False
+    # Référentiel par client (lot 2, genvar/rattachement.py) : référence explicite au référentiel du registre et à sa
+    # révision publiée {ident, nom, revision, empreinte, le[, partielle]}. Vide : ouvrage antérieur, lu comme
+    # « Atelier, révision inconnue » ; jamais complété par la seule ouverture.
+    referentiel: dict = field(default_factory=dict)
+    # Ouvrage issu d'une duplication vers un autre référentiel : {ident_projet, fichier, referentiel, revision, le}.
+    provenance: dict = field(default_factory=dict)
 
     # ------------------------------------------------------------ repères
     # Charte de nommage (19/11) : un ouvrage dont le standard copie une charte client fabrique ses repères selon elle ;

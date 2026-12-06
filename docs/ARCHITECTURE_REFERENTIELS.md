@@ -1,9 +1,10 @@
-# Architecture des référentiels (lot 1 du référentiel par client)
+# Architecture des référentiels (lots 1 et 2 du référentiel par client)
 
 Référence : `docs/NOTE_CONCEPTION_REFERENTIEL_CLIENT.md` (option B validée le 06/12/2026, § 8 et § 9).
-Ce document décrit ce qui est livré par le **lot 1** : stockage par référentiel, migration de l'existant, modèle de
-données préparé à l'héritage, cycle de vie complet avec archivage et immutabilité, journal de traçabilité, abstraction
-de stockage. Les lots suivants (lien avec le standard et l'ouvrage, listes et bibliothèques par client, packages
+Ce document décrit ce qui est livré par le **lot 1** (§ 1 à 10 : stockage par référentiel, migration de l'existant,
+modèle de données préparé à l'héritage, cycle de vie complet avec archivage et immutabilité, journal de traçabilité,
+abstraction de stockage) et par le **lot 2** (§ 11 : lien standard, référentiel et ouvrage, référence explicite,
+adoption par référentiel, migration contrôlée). Les lots suivants (listes et bibliothèques par client, packages
 d'échange, interface) s'appuient sur cette base.
 
 ## 1. Vocabulaire
@@ -27,8 +28,8 @@ d'échange, interface) s'appuient sur cette base.
 | `genvar/catalogue.py`, `genvar/modeles.py` | `Catalogue.charger(referentiel=…)`, `modeles.charger(referentiel=…)` : chargement pour un référentiel donné ; sans paramètre, comportement historique (Atelier). |
 
 Les moteurs de génération (adressage, exports, cartes, formats appris) ne changent pas : ils reçoivent un catalogue.
-`genvar/session.py`, les standards et l'interface ne sont pas encore branchés (lots 2 et 5) : ils utilisent l'Atelier,
-exactement comme avant.
+Depuis le lot 2, `genvar/rattachement.py` relie l'ouvrage à son référentiel ; `genvar/session.py`, `genvar/standards.py`
+et `sorep_web/serveur.py` lisent le référentiel de l'ouvrage ouvert (§ 11). L'interface (lot 5) n'a pas changé.
 
 ## 3. Stockage
 
@@ -191,7 +192,7 @@ l'écriture aux personnes habilitées ; sauvegarder régulièrement le dossier d
 `verifier_revisions()` et `verifier_journal()` avant une livraison ; conserver hors du poste les révisions publiées qui
 servent de référence contractuelle (FAT, décision § 8.9).
 
-## 10. API Python (lot 1)
+## 10. API Python (lots 1 et 2)
 
 ```python
 from genvar.referentiels import Registre, SOCLE, ATELIER
@@ -204,10 +205,96 @@ depot = reg.depot_de(r["ident"])                   # Depot : creer_brouillon, va
 cat = reg.catalogue_de(r["ident"]); mod = reg.modeles_de(r["ident"])
 reg.archiver(r["ident"], "motif"); reg.desarchiver(r["ident"], "motif")
 reg.exiger_choisissable(r["ident"])                # refus si archivé (nouvel ouvrage, lot 2)
+
+# lot 2
+st = standards.creer_standard("Standard client A", "", {"charte": "charte-ogias", "adressage": "adressage-defaut",
+                                                        "outils": "outils-topkapi", "referentiel": r["ident"]})
+s = Session(); s.nouveau(); s.lier_referentiel(r["ident"])   # création : référence explicite
+s.etat_rattachement()                              # {ident, nom, revision, revision_publiee, plus_recente, anomalies}
+a = s.analyser_migration(autre, standard="")       # rien n'est modifié
+s.migrer_referentiel(autre, a["empreinte"], confirmer=True, motif="…", mode="duplication" | "en_place",
+                     renommages_confirmes=…, confirmation_renforcee=…)
+s.annuler_migration()                              # après une migration en place
 ```
 
-## 11. Hors lot 1
+## 11. Lot 2 : standard, référentiel et ouvrage
 
-Lien standard, référentiel et ouvrage, adoption par référentiel (lot 2) ; listes, gammes, formats appris et modèles de
-livrables par client (lot 3) ; packages d'échange (lot 4) ; interface (lot 5) ; recette et préparation FAT (lot 6).
-Aucune suppression de référentiel n'est proposée : l'archivage la remplace.
+### 11.1 Brique « référentiel » d'un standard
+
+La brique `briques.referentiel` d'un standard désigne un référentiel du registre par son identifiant stable
+(`source`). Les standards existants gardent la brique fixe `{"ident": "referentiel-atelier", "nom": "Référentiel publié
+de l'atelier", "source": "atelier"}` : aucun fichier de standards n'est réécrit, aucun standard ne change. Un nouveau
+standard choisit son référentiel par `choix["referentiel"]` (`creer_standard`) ; la brique vaut alors
+`{"ident": "referentiel-<id>", "nom": "Référentiel « <nom> »", "source": "<id>"}`. Une nouvelle version sans choix garde
+le référentiel du standard. Un référentiel archivé ou inconnu ne se choisit pas (`exiger_choisissable`).
+`standards.referentiel_du_standard(standard)` rend l'identifiant (« atelier » à défaut). `standards.ecarts` signale
+un ouvrage dont le référentiel diffère de celui du standard ; `appliquer_standard` (serveur) refuse un standard d'un
+autre référentiel : c'est une migration.
+
+### 11.2 Modèle de données de l'ouvrage
+
+Deux champs facultatifs (sérialisation rétro-compatible : un fichier qui ne les a pas s'ouvre à l'identique) :
+
+```json
+"referentiel": {"ident": "3f2b…", "nom": "Client A", "revision": 2, "empreinte": "<sha256 de la révision R0002>",
+                "le": "2026-12-06T10:00:00+00:00", "partielle": true},
+"provenance":  {"ident_projet": "<ouvrage d'origine>", "fichier": "XTSTRV01.ouvrage.json", "referentiel": "atelier",
+                "revision": 3, "le": "…", "motif": "…"}
+```
+
+| Champ | Règle |
+| --- | --- |
+| `referentiel.ident` | Identifiant stable du registre. Absent (ouvrage antérieur) : lu comme `atelier`, révision inconnue, sans réécrire le fichier. |
+| `referentiel.revision`, `empreinte` | Révision publiée d'où vient la copie figée et son empreinte. `null` / vide : révision non identifiable (cycle non démarré : socle ; adoption partielle ; catalogue figé qui ne correspond à aucune révision). |
+| `referentiel.partielle` | Présent après une adoption qui laisse des types sur leur copie figée. |
+| `provenance` | Rempli seulement dans un ouvrage né d'une duplication vers un autre référentiel. |
+
+La copie figée (`catalogue_snapshot`, `modeles_snapshot`) reste la source de vérité de l'ouvrage : la référence dit
+d'où elle vient. À l'ouverture, `rattachement.verifier` contrôle la référence : révision absente, révision altérée
+(empreinte du fichier de révision) ou empreinte différente de celle notée sont signalées dans
+`avertissement_ouverture` ; l'ouvrage s'ouvre sur sa copie figée et rien n'est modifié. Un référentiel inconnu du poste
+refuse l'ouverture (session inchangée) : l'ouvrage ne doit jamais être lu avec le référentiel d'un autre client.
+
+### 11.3 Session et serveur
+
+| Élément | Règle |
+| --- | --- |
+| `Session._referentiel` | Référentiel lu : celui de l'ouvrage ouvert, l'Atelier sans ouvrage (`nouveau`, `fermer`). |
+| `_catalogue_commun`, `modeles` | Ceux de ce référentiel, et d'aucun autre (`rattachement.charger`). Atelier : `Catalogue.charger()` et `modeles.charger()`, sans accès au registre, exactement comme avant. |
+| `depot_referentiel()` | `Depot()` pour l'Atelier, `Registre().depot_de(id)` sinon. Utilisé par les révisions, l'export et l'import Excel, la synchronisation, les versions de profils, le rapport d'impact et l'éditeur des modèles. Le serveur (`_depot()`) passe par lui : l'écran Référentiel travaille sur le référentiel de l'ouvrage ouvert. |
+| `ouvrir`, `restaurer_copie`, annulation Ctrl+Z | Chargent le référentiel de l'ouvrage rouvert ou rétabli. |
+| `lier_referentiel(id)` | À la création (serveur, `fiche_ouvrage` « creer ») : référentiel du standard choisi, révision publiée courante (socle si aucune). Refusé pour un référentiel archivé, et pour un ouvrage équipé ou déjà rattaché ailleurs (migration). Journal : « association ». |
+| `etat_rattachement()` | Référence, dernière révision publiée de son référentiel, « plus récente », anomalies ; dans `/api/ouvrage` (`referentiel.rattachement`) et `GET /api/referentiel/rattachement` (avec les référentiels choisissables). |
+
+### 11.4 Migration contrôlée
+
+Voir `docs/ADOPTION_REFERENTIEL.md` (« Changer le client ou le référentiel d'un ouvrage ») : analyse préalable sans
+effet (réutilise `adoption.apercu` avec le catalogue et les correspondances de la cible, plus charte et plan
+d'adressage du standard cible, modèles figés, données protégées), blocages, empreinte, confirmation, motif ; voie
+« duplication » par défaut pour un ouvrage avec livrables, indices, essais ou affectations validées (nouvel ouvrage,
+ancien intact, provenance) ; voie « en place » avec sauvegarde horodatée, retour arrière à l'octet et, pour un ouvrage
+protégé, confirmation renforcée. Les migrations ne passent pas par l'annulation Ctrl+Z (historique vidé après une
+migration ou son retour arrière).
+
+### 11.5 Traçabilité
+
+Le journal de l'ouvrage (`journal_referentiel`) reçoit : « association » (création), les entrées d'adoption existantes
+enrichies de `referentiel`, `revision_avant`, `revision_apres`, et « migration » / « migration (duplication) »
+(`referentiel_avant`, `revision_avant`, `referentiel`, `revision_apres`, `mode`, `sauvegarde`, `empreinte_analyse`).
+Le journal de traçabilité d'un référentiel (§ 8) est inchangé : il ne note que les opérations sur le référentiel.
+Comme pour l'adoption, un retour arrière restaure le fichier à l'octet sans ajouter d'entrée ; la copie de l'état
+annulé reste la trace.
+
+### 11.6 Limites du lot 2
+
+- Les correspondances d'une migration sont celles déclarées dans le référentiel cible.
+- `referentiel_depot.ouvrages_utilisant()` (refus de supprimer un type employé) compte encore les ouvrages de tous les
+  référentiels : il refuse plus souvent, jamais moins.
+- Un ouvrage ouvert ne relit pas son référentiel quand un autre OGIAS y publie : la publication faite par ce serveur
+  recharge le référentiel ; sinon, rouvrir l'application.
+- Pas d'écran (lot 5) ; les listes, gammes, formats appris et modèles de livrables restent par installation (lot 3).
+
+## 12. Hors lots 1 et 2
+
+Listes, gammes, formats appris et modèles de livrables par client (lot 3) ; packages d'échange (lot 4) ; interface
+(lot 5) ; recette et préparation FAT (lot 6). Aucune suppression de référentiel n'est proposée : l'archivage la remplace.

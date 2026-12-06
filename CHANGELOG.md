@@ -8,6 +8,18 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Référentiel par client, lot 2 (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 11,
+  `docs/ADOPTION_REFERENTIEL.md`) : un standard choisit son référentiel dans le registre (les standards existants
+  restent sur l'Atelier, sans modification) ; l'ouvrage mémorise sa référence (identifiant du référentiel, révision
+  publiée, empreinte ; champs `referentiel` et `provenance` facultatifs, un ouvrage ancien s'ouvre à l'identique comme
+  « Atelier, révision inconnue » et n'est pas réécrit). La session et le serveur lisent le référentiel de l'ouvrage
+  ouvert (l'Atelier sans ouvrage) : un ouvrage du client A ne lit jamais le référentiel du client B. Le bandeau et
+  l'adoption comparent à la dernière révision publiée de SON référentiel ; l'adoption met à jour la référence et trace
+  référentiel et révisions dans le journal de l'ouvrage ; le rapport d'impact se limite au référentiel concerné.
+  Référentiel archivé refusé pour un nouvel ouvrage, utilisable pour les existants. Changement de client par migration
+  contrôlée (`/api/referentiel/migration/analyse`, `/appliquer`, `/annuler`) : analyse des écarts et blocages,
+  confirmation, motif, sauvegarde et retour arrière ; duplication par défaut (ancien ouvrage intact, lien de
+  provenance) quand l'ouvrage a des livrables, des essais ou des affectations validées. Écran au lot 5.
 - **Référentiel par client, lot 1 (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md`) : plusieurs référentiels
   complets dans la même installation, recensés par un registre (`referentiels.json`, sauvegarde `.bak`). Le référentiel
   existant devient « Atelier (par défaut) » au premier accès, sans qu'aucun fichier soit déplacé ni modifié (migration

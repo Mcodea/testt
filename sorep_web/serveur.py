@@ -233,7 +233,9 @@ class Application:
 
     # ------------------------------------------------------------------ annulation Ctrl+Z (V1-4-47)
     HISTORIQUE_MAX = 30
-    SANS_HISTORIQUE = {"nouveau", "ouvrir", "fermer", "annuler", "retablir", "supprimer_ouvrage"}
+    # Migration de référentiel (lot 2) : sauvegarde et retour arrière propres, pas d'annulation Ctrl+Z.
+    SANS_HISTORIQUE = {"nouveau", "ouvrir", "fermer", "annuler", "retablir", "supprimer_ouvrage", "migrer_referentiel",
+                       "annuler_migration"}
     LIBELLES_ANNULATION = {
         "ajouter_equipement": "ajout d'équipement", "ajouter_equipements_serie": "création en série d'équipements", "rapprochement_action": "rapprochement", "modifier_equipement": "modification d'équipement",
         "supprimer_equipements": "suppression d'équipements", "dupliquer_equipement": "duplication d'équipement", "definir_ordre_export": "ordre d'export", "deplacer": "déplacement d'équipements",
@@ -260,7 +262,8 @@ class Application:
         """Exécute une commande de l'interface ; si elle a modifié l'ouvrage, l'état d'avant rejoint l'historique."""
         if nom in self.SANS_HISTORIQUE or not self._annulable():
             resultat = getattr(self, nom)(donnees)
-            if nom in ("nouveau", "ouvrir", "fermer"):   # après succès seulement : un refus garde l'historique
+            if nom in ("nouveau", "ouvrir", "fermer", "migrer_referentiel", "annuler_migration"):
+                # après succès seulement : un refus garde l'historique
                 self.historique.clear()
                 self.refaire.clear()
             return resultat
@@ -282,6 +285,7 @@ class Application:
         o.modifie_le = self.s.ouvrage.modifie_le
         precedent = (self.s.ouvrage, self.s.catalogue, self.s.modifie)
         self.s.ouvrage = o
+        self.s._aligner_referentiel()                      # lot 2 : référentiel de l'état rétabli
         self.s.catalogue = Catalogue(**o.catalogue_snapshot) if o.catalogue_snapshot \
             else copy.deepcopy(self.s._catalogue_commun)
         self.s.modifie = True
@@ -451,7 +455,9 @@ class Application:
                                 "empreinte_adoption": self._empreinte_adoption(),
                                 "adoption_annulable": bool(self.s._avant_adoption),
                                 "sauvegarde_adoption": os.path.basename(self.s.sauvegarde_adoption),
-                                "sauvegarde_annulation_adoption": os.path.basename(self.s.sauvegarde_annulation_adoption)},
+                                "sauvegarde_annulation_adoption": os.path.basename(self.s.sauvegarde_annulation_adoption),
+                                # lot 2 : référence de l'ouvrage et dernière révision publiée de SON référentiel
+                                "rattachement": self.s.etat_rattachement()},
                 "unites": [{"code": u.code, "libelle": u.libelle, "se": u.sous_ensemble} for u in o.unites],
                 "sous_ensembles": [{"code": x.code, "libelle": x.libelle} for x in o.sous_ensembles],
                 "libelle_communs": self.s.libelle_communs(), "equipements": eqs,
@@ -930,7 +936,7 @@ class Application:
                 return ml.generer(str(q.get("ident") or ""), self.s)
             except ml.ModeleRefuse as exc:
                 raise RegleMetier(str(exc)) from None
-        if quoi == "referentiel":                 # indépendant de l'ouvrage ouvert
+        if quoi == "referentiel":                 # révision du référentiel de l'ouvrage (lot 2), jamais sa copie figée
             from datetime import datetime
             source = q.get("source") or "publie"
             nom = f"OGIAS_referentiel_{projets.nom_sur(source)}_{datetime.now():%Y%m%d_%H%M}.xlsx"
@@ -1896,6 +1902,9 @@ class Application:
         if _charte_client(choisi) != charte.de_ouvrage(self.s.ouvrage) and (self.s.ouvrage.equipements or self.s.ouvrage.existantes):
             raise RegleMetier(f"« {choisi['nom']} » emploie une autre charte de nommage que cet ouvrage : appliquée à un "
                               "ouvrage déjà équipé, elle changerait tous ses repères et noms. Rien n'a été modifié.")
+        if standards.referentiel_du_standard(choisi) != self.s.referentiel_courant():
+            raise RegleMetier(f"« {choisi['nom']} » emploie un autre référentiel que cet ouvrage : le changement de "
+                              "référentiel passe par la migration contrôlée. Rien n'a été modifié.")
         changements = standards.ecarts(self.s.ouvrage, choisi["briques"])
         if d.get("confirme") is not True:
             return {"apercu": changements, "nom": choisi["nom"], "version": choisi["version"]}
@@ -2222,7 +2231,7 @@ class Application:
                        "type_ouvrage": types.get(code, ancien.type_ouvrage if code == ancien.code_ouvrage else ""),
                        "automate": automate, "localisation": localisation,
                        "communication": communication, "revision": revision}
-        chemin_initial, modifie_initial = self.s.chemin, self.s.modifie
+        chemin_initial, modifie_initial, catalogue_initial = self.s.chemin, self.s.modifie, self.s.catalogue
         self.s.ouvrage = nouveau
         try:
             for champ, valeur in changements.items():
@@ -2237,6 +2246,8 @@ class Application:
                     choisi = standards.trouver(str(d.get("standard") or standards.IDENT_INITIAL))
                     if choisi is None or choisi.get("statut") != "actif":
                         raise RegleMetier("Standard d'ingénierie introuvable ou archivé : choisissez-en un autre.")
+                    # lot 2 : référentiel du standard (archivé refusé), révision publiée courante
+                    self.s.lier_referentiel(standards.referentiel_du_standard(choisi))
                     standards.appliquer(self.s, choisi)
             if action == "creer" and conception:
                 cible = str(projets.nom_libre(identifiant, projets.repertoire()))
@@ -2247,6 +2258,8 @@ class Application:
             self.s.enregistrer(cible)
         except Exception:
             self.s.ouvrage, self.s.chemin, self.s.modifie = ancien, chemin_initial, modifie_initial
+            self.s.catalogue = catalogue_initial
+            self.s._aligner_referentiel()
             raise
         self.creation_en_attente = False
         if action == "creer":
@@ -2364,8 +2377,52 @@ class Application:
 
     # ------------------------------------------------------------------ référentiel : cycle unique (brouillon → publication)
     def _depot(self):
-        from genvar.referentiel_depot import Depot
-        return Depot()
+        """Dépôt du référentiel de l'ouvrage ouvert (lot 2) ; l'Atelier sans ouvrage, exactement comme avant."""
+        return self.s.depot_referentiel()
+
+    # ------------------------------------------------------------------ rattachement et migration (lot 2)
+    def rattachement_web(self, _):
+        """Référence de l'ouvrage ouvert et référentiels choisissables (lecture seule)."""
+        from genvar.referentiels import Registre
+        return {"rattachement": self.s.etat_rattachement() if self.ouvert else None,
+                "referentiel_courant": self.s.referentiel_courant(),
+                "referentiels": [{k: r.get(k) for k in ("ident", "nom", "client", "statut")}
+                                 for r in Registre().lister(inclure_archives=False)]}
+
+    def _exiger_ouvrage_enregistre(self):
+        if not self.ouvert:
+            raise RegleMetier("Ouvrez d'abord un ouvrage.")
+        if self.creation_en_attente or not self.s.chemin or not os.path.isfile(self.s.chemin):
+            raise RegleMetier("Enregistrez l'ouvrage avant la migration pour disposer d'une sauvegarde.")
+
+    def analyser_migration(self, d):
+        """Analyse préalable du changement de référentiel de l'ouvrage (lecture seule)."""
+        d = d or {}
+        self._exiger_ouvrage_enregistre()
+        return self.s.analyser_migration(str(d.get("referentiel") or ""), str(d.get("standard") or ""))
+
+    def migrer_referentiel(self, d):
+        """Migration contrôlée : exactement l'analyse affichée (empreinte), confirmation explicite, motif ; duplication
+        par défaut pour un ouvrage avec livrables ou essais, changement en place après confirmation renforcée."""
+        d = d or {}
+        self._exiger_ouvrage_enregistre()
+        if self.s.modifie:
+            self._sauver()
+        r = self.s.migrer_referentiel(
+            str(d.get("referentiel") or ""), str(d.get("empreinte") or ""), confirmer=d.get("confirmer") is True,
+            mode=str(d.get("mode") or ""), standard=str(d.get("standard") or ""),
+            renommages_confirmes=d.get("renommages_confirmes") is True,
+            confirmation_renforcee=d.get("confirmation_renforcee") is True, motif=str(d.get("motif") or ""))
+        evenement(f"Migration de référentiel ({r['mode']}).")
+        return {"mode": r["mode"], "chemin": r["chemin"], "sauvegarde": os.path.basename(r.get("sauvegarde", "")),
+                "rattachement": self.s.etat_rattachement()}
+
+    def annuler_migration(self, _):
+        if not self.ouvert:
+            raise RegleMetier("Ouvrez d'abord un ouvrage.")
+        r = self.s.annuler_migration()
+        evenement("Migration de référentiel annulée (fichier restauré).")
+        return r
 
     def referentiel_cycle(self, _):
         """État de la révision publiée et du brouillon, avec ses contrôles et ses différences."""
@@ -2839,7 +2896,8 @@ ROUTES_GET = {"/api/session-locale": "session_locale", "/api/referentiel/cycle":
               "/api/variables": "variables_web", "/api/adressage": "adressage_web", "/api/materiel": "materiel", "/api/supervision": "supervision_web", "/api/recette": "recette_web", "/api/parcours": "parcours_web", "/api/fil": "fil_web", "/api/regles": "regles_web", "/api/outils": "outils_web", "/api/standards": "standards_web", "/api/grille": "grille_web", "/api/attributs": "attributs_web", "/api/essais": "essais_web", "/api/modeles-livrables": "modeles_livrables_web", "/api/formats-appris": "formats_appris_web", "/api/gammes-materiel": "gammes_materiel_web", "/api/revisions": "revisions_web", "/api/journal": "journal_web", "/api/equipement/ordre-export": "ordre_export_web", "/api/historique": "historique_web", "/api/modeles-livrables/texte": "modeles_livrables_texte", "/api/reglages/sources": "reglages_sources",
               "/api/referentiel/synchronisation": "synchronisation_referentiel", "/api/ouvrage/copies": "copies_ouvrage",
               "/api/referentiel/impact": "rapport_impact", "/api/referentiel/propagation": "apercu_propagation",
-              "/api/referentiel/apercu-modele": "apercu_modele"}
+              "/api/referentiel/apercu-modele": "apercu_modele",
+              "/api/referentiel/rattachement": "rattachement_web"}
 ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer": "fermer",
                "/api/supprimer_ouvrage": "supprimer_ouvrage", "/api/definir": "definir",
                "/api/fiche-ouvrage": "fiche_ouvrage",
@@ -2851,6 +2909,9 @@ ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer"
                "/api/equipement/proposition": "decider_proposition",
                "/api/referentiel/adopter": "adopter_referentiel", "/api/referentiel/revenir-au-standard": "revenir_au_standard", "/api/referentiel/adopter-modele": "adopter_modele", "/api/referentiel/accepter-propagation": "accepter_propagation", "/api/referentiel/refuser-mise-a-jour": "refuser_mise_a_jour", "/api/referentiel/annuler-adoption": "annuler_adoption", "/api/ouvrage/restaurer-copie": "restaurer_copie", "/api/adressage/action": "adressage_action",
                "/api/referentiel/cycle/action": "referentiel_cycle_action",
+               "/api/referentiel/migration/analyse": "analyser_migration",
+               "/api/referentiel/migration/appliquer": "migrer_referentiel",
+               "/api/referentiel/migration/annuler": "annuler_migration",
                # Anciennes routes conservées en réponse d'erreur explicite : pas de contournement possible.
                "/api/inventaire/apercu": "import_inventaire_ancien_desactive",
                "/api/inventaire/appliquer": "import_inventaire_ancien_desactive",

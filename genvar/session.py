@@ -92,13 +92,21 @@ class RecapExport:
 class Session:
     def __init__(self, catalogue=None, ouvrage=None, chemin=None):
         self._edition_brouillon = False
+        # Référentiel lu par la session (lot 2) : celui de l'ouvrage ouvert, l'Atelier sans ouvrage. L'Atelier se
+        # charge exactement comme avant ; un autre référentiel ne lit que ses propres fichiers (genvar/rattachement.py).
+        self._referentiel = chemins.REFERENTIEL_DEFAUT
+        self._anomalies_reference: list[str] = []
+        self._migration: dict | None = None               # dernière migration en place (retour arrière)
         self.modeles = _modeles.charger()                 # référentiel des modèles de supervision
         self._catalogue_commun = catalogue or Catalogue.charger()
         self.catalogue = copy.deepcopy(self._catalogue_commun)
         self.ouvrage = ouvrage or Ouvrage()
+        _modeles.completer_signaux(self.modeles, self._catalogue_commun)
+        if catalogue is None and self._ident_ouvrage() != self._referentiel:
+            self._charger_referentiel(self._ident_ouvrage())
+            self.catalogue = copy.deepcopy(self._catalogue_commun)
         if self.ouvrage.catalogue_snapshot:
             self.catalogue = Catalogue(**self.ouvrage.catalogue_snapshot)
-        _modeles.completer_signaux(self.modeles, self._catalogue_commun)
         self.chemin = chemin
         self.modifie = False
         self.catalogue_modifie = False
@@ -114,6 +122,190 @@ class Session:
     def _oublier_adoption(self):
         self._avant_adoption = None
         self.sauvegarde_adoption = self.sauvegarde_annulation_adoption = self._chemin_adoption = ""
+        self._migration = None
+
+    # ------------------------------------------------------------------ référentiel de l'ouvrage (lot 2)
+    def _ident_ouvrage(self):
+        from .rattachement import ident_de
+        return ident_de(self.ouvrage)
+
+    def _charger_referentiel(self, ident):
+        """Le référentiel commun et les modèles deviennent ceux du référentiel `ident` (rien d'autre n'est lu)."""
+        from . import rattachement
+        cat, mod = rattachement.charger(ident)
+        _modeles.completer_signaux(mod, cat)
+        self._catalogue_commun, self.modeles, self._referentiel = cat, mod, ident
+
+    def _aligner_referentiel(self):
+        """Après un changement d'ouvrage en mémoire (restauration, annulation) : référentiel de cet ouvrage."""
+        if self._ident_ouvrage() != self._referentiel:
+            self._charger_referentiel(self._ident_ouvrage())
+
+    def referentiel_courant(self):
+        """Identifiant du référentiel lu par la session (celui de l'ouvrage, l'Atelier sans ouvrage)."""
+        return self._referentiel
+
+    def depot_referentiel(self):
+        """Dépôt versionné du référentiel de l'ouvrage : Depot() pour l'Atelier, comme avant."""
+        from . import rattachement
+        return rattachement.depot(self._referentiel)
+
+    def etat_rattachement(self):
+        """Référence de l'ouvrage, dernière révision publiée de SON référentiel et anomalies (lecture seule)."""
+        from . import rattachement as ra
+        ref = ra.reference_effective(self.ouvrage)
+        try:
+            ref["nom"] = ra.entree(ref["ident"])["nom"]
+            pub = ra.revision_publiee(self.depot_referentiel())
+        except Exception:                               # noqa: BLE001 — l'état reste lisible sans le dépôt
+            pub = {"revision": None, "empreinte": ""}
+        if ref["revision"] is not None and pub["revision"] is not None:
+            plus_recente = pub["revision"] > ref["revision"]
+        else:
+            plus_recente = bool(self.ecarts_referentiel())
+        return {**ref, "revision_publiee": pub["revision"], "empreinte_publiee": pub["empreinte"],
+                "plus_recente": plus_recente, "anomalies": list(self._anomalies_reference)}
+
+    def lier_referentiel(self, ident=None, motif="Création de l'ouvrage"):
+        """Rattache l'ouvrage (en création) au référentiel `ident` (celui du standard choisi), à sa révision publiée
+        courante, ou au socle si aucune n'est publiée. Un référentiel archivé est refusé. Un ouvrage qui a déjà
+        des équipements ou une référence change de référentiel seulement par la migration contrôlée."""
+        from . import rattachement as ra
+        ident = ident or chemins.REFERENTIEL_DEFAUT
+        e = ra.exiger_choisissable(ident)
+        if self.ouvrage.referentiel:
+            if self.ouvrage.referentiel.get("ident") == ident:
+                return copy.deepcopy(self.ouvrage.referentiel)
+            raise RegleMetier("L'ouvrage est déjà rattaché à un référentiel : utilisez la migration contrôlée.")
+        if ident != self._referentiel:
+            if self.ouvrage.equipements:
+                raise RegleMetier("L'ouvrage contient déjà des équipements : le changement de référentiel passe par "
+                                  "la migration contrôlée.")
+            self._charger_referentiel(ident)
+            self.catalogue = copy.deepcopy(self._catalogue_commun)
+        rev = ra.revision_du_catalogue(self.depot_referentiel(), self.catalogue, tete_seulement=False)
+        self.ouvrage.referentiel = ra.reference(ident, e["nom"], rev)
+        self.ouvrage.journal_referentiel.append(ra.entree_journal(
+            "association", f"{motif} : rattaché au référentiel « {e['nom']} » "
+            + (f"R{rev['revision']:04d}" if rev["revision"] else "(révision non identifiée)"),
+            referentiel=ident, referentiel_nom=e["nom"], revision_avant=None, revision_apres=rev["revision"]))
+        self.modifie = True
+        return copy.deepcopy(self.ouvrage.referentiel)
+
+    def analyser_migration(self, referentiel, standard=""):
+        """Analyse préalable du changement de référentiel (ou de client) de l'ouvrage : écarts, blocages, aperçu,
+        voie par défaut. Rien n'est modifié."""
+        from . import rattachement
+        return rattachement.analyser(self, referentiel, standard)
+
+    def migrer_referentiel(self, referentiel, empreinte, confirmer=False, mode="", standard="",
+                           renommages_confirmes=False, confirmation_renforcee=False, motif=""):
+        """Migration contrôlée vers un autre référentiel, exactement selon l'analyse affichée (`empreinte`).
+
+        - `mode` « duplication » (défaut quand l'ouvrage a des livrables, des essais ou des affectations validées) :
+          nouvel ouvrage rattaché au référentiel cible, à côté de l'ancien qui reste intact, avec un lien de provenance ;
+        - `mode` « en_place » : sauvegarde horodatée du fichier, puis migration et enregistrement ; retour arrière par
+          `annuler_migration`. Pour un ouvrage protégé, exige `confirmation_renforcee=True`.
+        Repères, variables, adresses, équipements et résultats d'essais ne changent qu'au travers des renommages
+        affichés et confirmés ; les équipements des types modifiés repassent « à valider »."""
+        from . import adoption, projets, rattachement as ra, standards
+        from .modele import modele_fige
+        if not self._a_un_fichier() or self.modifie:
+            raise RegleMetier("Enregistrez l'ouvrage avant la migration : la sauvegarde et la duplication partent du "
+                              "fichier enregistré.")
+        a = ra.analyser(self, referentiel, standard)
+        if empreinte != a["empreinte"]:
+            raise RegleMetier("L'ouvrage ou le référentiel a changé depuis l'analyse : relancez-la avant de migrer.")
+        if confirmer is not True:
+            raise RegleMetier("Confirmation explicite requise pour migrer l'ouvrage.")
+        motif = " ".join(str(motif or "").split())
+        if len(motif) < 5:
+            raise RegleMetier("Indiquez le motif de la migration (5 caractères au moins).")
+        if a["blocages"]:
+            raise RegleMetier("Migration bloquée : " + a["blocages"][0])
+        if any(r["physique"][0] != r["physique"][1] or r["fonctionnel"][0] != r["fonctionnel"][1]
+               or r["ancienne"] != r["nouvelle"] for r in a["renommages"]) and renommages_confirmes is not True:
+            raise RegleMetier(f"{len(a['renommages'])} renommage(s) à confirmer explicitement avant la migration.")
+        mode = mode or a["voie_par_defaut"]
+        if mode not in ("duplication", "en_place"):
+            raise RegleMetier("Mode de migration : « duplication » ou « en_place ».")
+        if mode == "en_place" and a["protege"] and confirmation_renforcee is not True:
+            raise RegleMetier("Ouvrage avec livrables exportés, essais ou affectations validées : la duplication est "
+                              "la voie prévue ; le changement en place exige une confirmation renforcée.")
+        cat_b, mod_b = ra.charger(referentiel)
+        nouveau = copy.deepcopy(self.ouvrage)
+        for x in a["types"]:
+            for r in x["renommages"]:
+                if r["ancienne"] != r["nouvelle"]:
+                    for e in nouveau.equipements:
+                        if e.type == x["type"] and not modele_fige(nouveau, e):
+                            adoption._renommer(nouveau, e, r["ancienne"], r["nouvelle"])
+        changes = {x["type"] for x in a["types"]}
+        for e in nouveau.equipements:
+            if e.type in changes:
+                e.valide = False
+        if nouveau.statut == "Validé":
+            nouveau.statut = "À contrôler"
+        cible = a["cible"]
+        nouveau.referentiel = ra.reference(referentiel, cible["nom"], cible)
+        st = standards.trouver(standard) if standard else None
+        if st is not None:                             # standard cible contrôlé par l'analyse (même charte)
+            nouveau.standard = standards.reference(st)
+        nouveau.catalogue_snapshot = copy.deepcopy(ra.catalogue_dict(cat_b))
+        detail = (f"{motif} — « {a['source']['nom']} » "
+                  + (f"R{a['source']['revision']:04d}" if a["source"]["revision"] else "(révision inconnue)")
+                  + f" → « {cible['nom']} » " + (f"R{cible['revision']:04d}" if cible["revision"] else "(socle)")
+                  + f" ; {len(a['renommages'])} renommage(s), {len(changes)} type(s) à revalider")
+        trace = dict(referentiel_avant=a["source"]["ident"], referentiel_avant_nom=a["source"]["nom"],
+                     revision_avant=a["source"]["revision"], referentiel=referentiel, referentiel_nom=cible["nom"],
+                     revision_apres=cible["revision"], mode=mode, empreinte_analyse=a["empreinte"])
+        if mode == "duplication":
+            nouveau.ident_projet = uuid.uuid4().hex
+            nouveau.statut, nouveau.archive, nouveau.modifie_le = "Brouillon", False, ""
+            nouveau.libelle = ((nouveau.libelle or nouveau.prefixe()) + f" (copie {cible['nom']})")[:150]
+            nouveau.provenance = {"ident_projet": self.ouvrage.ident_projet, "fichier": os.path.basename(self.chemin),
+                                  "referentiel": a["source"]["ident"], "revision": a["source"]["revision"],
+                                  "le": ra.entree_journal("", "")["le"], "motif": motif}
+            nouveau.journal_referentiel.append(ra.entree_journal("migration (duplication)", detail, **trace,
+                                                                 provenance=self.ouvrage.ident_projet))
+            base = os.path.basename(self.chemin).removesuffix(".ouvrage.json")
+            dst = str(projets.nom_libre(f"{base}_migration", os.path.dirname(os.path.abspath(self.chemin))))
+            nouveau.enregistrer(dst)
+            return {"mode": mode, "chemin": dst, "ident_projet": nouveau.ident_projet, "analyse": a}
+        sauvegarde = adoption.sauvegarder(self.chemin, "migration")
+        nouveau.journal_referentiel.append(ra.entree_journal("migration", detail, **trace,
+                                                             sauvegarde=os.path.basename(sauvegarde)))
+        avant = (self.ouvrage, self.catalogue, self._catalogue_commun, self.modeles, self._referentiel, self.modifie)
+        _modeles.completer_signaux(mod_b, cat_b)
+        self.ouvrage, self.catalogue = nouveau, Catalogue(**copy.deepcopy(nouveau.catalogue_snapshot))
+        self._catalogue_commun, self.modeles, self._referentiel = cat_b, mod_b, referentiel
+        self._oublier_adoption()
+        self._anomalies_reference = []
+        self.modifie = True
+        try:
+            self.enregistrer()
+        except Exception:
+            (self.ouvrage, self.catalogue, self._catalogue_commun, self.modeles, self._referentiel,
+             self.modifie) = avant
+            raise
+        self._migration = {"sauvegarde": sauvegarde, "chemin": os.path.realpath(self.chemin)}
+        return {"mode": mode, "chemin": self.chemin, "sauvegarde": sauvegarde, "analyse": a}
+
+    def annuler_migration(self):
+        """Retour arrière de la dernière migration en place : le fichier reprend ses octets d'avant (l'état migré est
+        gardé en copie à côté), puis l'ouvrage est rouvert sur son référentiel d'origine."""
+        from . import adoption
+        m = self._migration
+        if not m:
+            raise RegleMetier("Aucune migration à annuler dans cette session.")
+        if not self.chemin or os.path.realpath(self.chemin) != m["chemin"]:
+            raise RegleMetier("La migration appartient à un autre fichier d'ouvrage.")
+        try:
+            copie = adoption.restaurer(m["sauvegarde"], self.chemin)
+        except adoption.AdoptionRefusee as exc:
+            raise RegleMetier(str(exc)) from exc
+        self.ouvrir(self.chemin)
+        return {"restauree": os.path.basename(m["sauvegarde"]), "copie_etat_migre": os.path.basename(copie)}
 
     # ================================================================== fichiers
     def nouveau(self, lieu_dans_le_nom=True):
@@ -122,14 +314,24 @@ class Session:
         self.ouvrage, self.chemin, self.modifie = Ouvrage(), None, False
         self.ouvrage.lieu_dans_le_nom = lieu_dans_le_nom
         self.ouvrage.format_repere = "12"             # charte ESB/RESO : ATMSRV01HV01
+        if self._referentiel != chemins.REFERENTIEL_DEFAUT:   # sans ouvrage : référentiel par défaut (lot 2)
+            self._charger_referentiel(chemins.REFERENTIEL_DEFAUT)
         self.catalogue = copy.deepcopy(self._catalogue_commun)
         self.avertissement_ouverture = ""
+        self._anomalies_reference = []
         self._oublier_adoption()
 
     def ouvrir(self, chemin):
+        from . import rattachement
         ouvrage = Ouvrage.ouvrir(chemin)  # En cas d'erreur : ne pas modifier la session en cours.
+        ident = rattachement.ident_de(ouvrage)
+        charge = rattachement.charger(ident) if ident != self._referentiel else None   # son référentiel, lui seul
+        commun = charge[0] if charge else self._catalogue_commun
         catalogue = (Catalogue(**ouvrage.catalogue_snapshot) if ouvrage.catalogue_snapshot
-                     else copy.deepcopy(self._catalogue_commun))
+                     else copy.deepcopy(commun))
+        if charge:
+            _modeles.completer_signaux(charge[1], charge[0])
+            self._catalogue_commun, self.modeles, self._referentiel = charge[0], charge[1], ident
         self.ouvrage, self.catalogue = ouvrage, catalogue
         self.chemin, self.modifie = chemin, False
         self._oublier_adoption()
@@ -164,6 +366,13 @@ class Session:
                     "L'ancien statut « Validé » n'est plus justifié : " + str(exc) +
                     " Le fichier d'origine n'a pas été modifié. Enregistrer pour conserver le statut « À contrôler »."
                 )
+        try:
+            self._anomalies_reference = rattachement.verifier(ouvrage, self.depot_referentiel())
+        except Exception as exc:                        # noqa: BLE001 — l'ouvrage s'ouvre sur sa copie figée
+            self._anomalies_reference = [f"Référentiel de l'ouvrage illisible : {exc}"]
+        if self._anomalies_reference:
+            self.avertissement_ouverture = " ".join(filter(None, [self.avertissement_ouverture] + [
+                a + " L'ouvrage s'ouvre sur sa copie figée ; rien n'est modifié." for a in self._anomalies_reference]))
 
     def _verifier_pret_pour_validation(self):
         """Vérification métier commune à la sélection du statut et à l'enregistrement.
@@ -278,13 +487,19 @@ class Session:
             chemin = copies.resoudre(self.chemin, nom)
         except ValueError as exc:
             raise RegleMetier(str(exc)) from exc
+        from . import rattachement
         try:
             ouvrage = Ouvrage.ouvrir(chemin)
+            ident = rattachement.ident_de(ouvrage)
+            charge = rattachement.charger(ident) if ident != self._referentiel else None
             catalogue = (Catalogue(**ouvrage.catalogue_snapshot) if ouvrage.catalogue_snapshot
-                         else copy.deepcopy(self._catalogue_commun))
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+                         else copy.deepcopy(charge[0] if charge else self._catalogue_commun))
+        except (OSError, ValueError, KeyError, TypeError, RegleMetier) as exc:
             raise RegleMetier("Copie illisible : restauration refusée, l'ouvrage est inchangé.") from exc
         avant = self.creer_copie("restauration")
+        if charge:                                    # copie d'avant une migration : son référentiel d'origine
+            _modeles.completer_signaux(charge[1], charge[0])
+            self._catalogue_commun, self.modeles, self._referentiel = charge[0], charge[1], ident
         self.ouvrage, self.catalogue, self.modifie = ouvrage, catalogue, True
         self._oublier_adoption()            # l'annulation d'une adoption ne s'applique plus à cet état
         return {"restauree": nom, "copie_avant_restauration": os.path.basename(avant)}
@@ -356,27 +571,42 @@ class Session:
                             adoption._renommer(self.ouvrage, e, r["ancienne"], r["nouvelle"])
         self.catalogue = adoption.catalogue_fusionne(self.catalogue, self._catalogue_commun, choisis, utilises)
         versions = self._versions_profils()
+        trace = self._reference_apres_adoption()        # lot 2 : référentiel et révisions avant / après
         for e in self.ouvrage.equipements:
             if e.type in choisis:
                 e.valide = False
                 x = apercu[e.type]
                 self._journaliser(action, e, f"{len(x['renommages'])} renommage(s), {len(x['ajoutees'])} ajout(s), "
                                   f"{len(x['retirees'])} retrait(s), {len(x['modifiees'])} modification(s)",
-                                  sauvegarde=sauvegarde, versions=versions)
+                                  sauvegarde=sauvegarde, versions=versions, **trace)
         self._change()
         return [apercu[t] for t in choisis]
 
-    # ------------------------------------------------------------------ journal des décisions (R7)
-    @staticmethod
-    def _versions_profils():
-        from . import profils
-        from .referentiel_depot import Depot
+    def _reference_apres_adoption(self):
+        """Met à jour la référence de l'ouvrage après une adoption : même référentiel, révision publiée dont le
+        catalogue a été adopté (None si elle n'est pas identifiable), « partielle » si des types restent figés.
+        Renvoie la trace à joindre au journal (référentiel, révisions avant / après)."""
+        from . import rattachement as ra
+        avant = ra.reference_effective(self.ouvrage)
         try:
-            return profils.versions(Depot())
+            rev = ra.revision_du_catalogue(self.depot_referentiel(), self._catalogue_commun)
+            nom = ra.entree(self._referentiel)["nom"]
+        except Exception:                               # noqa: BLE001 — l'adoption reste tracée sans la révision
+            rev, nom = {"revision": None, "empreinte": ""}, avant.get("nom", "")
+        partielle = self.catalogue.version != self._catalogue_commun.version
+        self.ouvrage.referentiel = ra.reference(self._referentiel, nom, rev, **({"partielle": True} if partielle else {}))
+        return {"referentiel": self._referentiel, "revision_avant": avant.get("revision"),
+                "revision_apres": rev["revision"]}
+
+    # ------------------------------------------------------------------ journal des décisions (R7)
+    def _versions_profils(self):
+        from . import profils
+        try:
+            return profils.versions(self.depot_referentiel())
         except Exception:                               # noqa: BLE001 — la trace reste écrite sans la version
             return {}
 
-    def _journaliser(self, action, eq, detail="", sauvegarde="", versions=None):
+    def _journaliser(self, action, eq, detail="", sauvegarde="", versions=None, **trace):
         from datetime import datetime, timezone
         from . import profils
         from .referentiel_depot import auteur_par_defaut
@@ -386,7 +616,7 @@ class Session:
             "le": datetime.now(timezone.utc).isoformat(timespec="seconds"), "par": auteur_par_defaut(),
             "action": action, "profil": eq.type, "version": v["version"] if v else None,
             "equipement": self.ouvrage.repere(eq), "ident_eq": eq.ident, "detail": detail,
-            "sauvegarde": os.path.basename(sauvegarde) if sauvegarde else ""})
+            "sauvegarde": os.path.basename(sauvegarde) if sauvegarde else "", **trace})
 
     def apercu_propagation(self):
         """R6 : aperçu de l'acceptation en un geste. Seulement pour un ouvrage neuf jamais validé ni exporté
@@ -636,9 +866,9 @@ class Session:
         """
         if getattr(self, "_edition_brouillon", False):
             return
-        from .referentiel_depot import Depot
-        if Depot().head() is not None:
-            self.modeles = _modeles.charger()               # annule la mutation mémoire refusée
+        if self.depot_referentiel().head() is not None:
+            from . import rattachement
+            self.modeles = rattachement.charger(self._referentiel)[1]   # annule la mutation mémoire refusée
             _modeles.completer_signaux(self.modeles, self._catalogue_commun)
             raise RegleMetier("Référentiel en lecture seule : créez un brouillon (écran Référentiel) pour le modifier.")
         _modeles.enregistrer(self.modeles)
@@ -1487,7 +1717,7 @@ class Session:
         archivée (« R<n> »). Jamais le référentiel figé dans l'ouvrage ouvert."""
         from . import referentiel_excel as rx
         from .referentiel_depot import Depot, DepotRefuse
-        depot = Depot()
+        depot = self.depot_referentiel()
         if source == "brouillon":
             b = depot.brouillon()
             if b is None:
@@ -1509,7 +1739,7 @@ class Session:
         contrôlé est gardé jusqu'à `integrer_classeur_referentiel` (même empreinte)."""
         from . import referentiel_excel as rx
         from .referentiel_depot import Depot, classeur_sain
-        depot = Depot()
+        depot = self.depot_referentiel()
         b = depot.brouillon()
         if b is None:
             raise RegleMetier("Créez d'abord un brouillon : un classeur s'importe dans un brouillon, jamais "
@@ -1541,9 +1771,8 @@ class Session:
         return resultat
 
     def integrer_classeur_referentiel(self, empreinte_attendue):
-        from .referentiel_depot import Depot
         attente = getattr(self, "_classeur_en_attente", None)
-        depot = Depot()
+        depot = self.depot_referentiel()
         b = depot.brouillon()
         if not attente or attente[1] != empreinte_attendue or b is None or b["modifie_le"] != attente[2]:
             raise RegleMetier("Le classeur ou le brouillon a changé depuis l'aperçu : relancez l'analyse.")
@@ -1551,13 +1780,11 @@ class Session:
         self._classeur_en_attente = None
 
     def revisions_referentiel(self):
-        from .referentiel_depot import Depot
-        return Depot().revisions()
+        return self.depot_referentiel().revisions()
 
     def _recharger_referentiel(self):
-        self._catalogue_commun = Catalogue.charger()
-        self.modeles = _modeles.charger()
-        _modeles.completer_signaux(self.modeles, self._catalogue_commun)
+        """Après une publication : le référentiel de l'ouvrage (l'Atelier sans ouvrage) est relu."""
+        self._charger_referentiel(self._referentiel)
         if not self.ouvrage.equipements and not self.chemin:
             self.catalogue = copy.deepcopy(self._catalogue_commun)   # ouvrage vierge : nouvelle révision
 
@@ -1618,13 +1845,12 @@ class Session:
         """État de synchronisation des profils et des équipements avec le référentiel en service (R2 / R3).
         Version publiée et version figée de chaque profil utilisé. Lecture seule."""
         from . import profils
-        from .referentiel_depot import Depot
         c = self._catalogue_commun
         publie = {"catalogue": {"version": c.version, "types": c.types, "signaux": c.signaux, "regles": c.regles},
                   "modeles": self.modeles}
         etat = profils.etat_synchronisation(self.ouvrage, self.catalogue, publie)
         try:
-            historique = profils.versions(Depot())
+            historique = profils.versions(self.depot_referentiel())
         except Exception:                               # noqa: BLE001 — l'état reste utile sans les versions
             historique = {}
         for code, x in etat["types"].items():
@@ -1635,11 +1861,11 @@ class Session:
         return etat
 
     def rapport_impact(self):
-        """R5 : impact du brouillon du référentiel sur tous les ouvrages enregistrés (lecture seule).
-        Les fichiers illisibles sont listés à part ; rien n'est modifié ni adopté."""
+        """R5 : impact du brouillon du référentiel sur les ouvrages enregistrés RATTACHÉS À CE RÉFÉRENTIEL (lot 2 ;
+        lecture seule). Les fichiers illisibles sont listés à part ; rien n'est modifié ni adopté."""
         from . import profils, projets
-        from .referentiel_depot import Depot
-        depot = Depot()
+        from .rattachement import ident_de
+        depot = self.depot_referentiel()
         b = depot.brouillon()
         if b is None:
             raise RegleMetier("Aucun brouillon du référentiel : rien à évaluer.")
@@ -1653,6 +1879,8 @@ class Session:
                 cat = Catalogue(**o.catalogue_snapshot) if o.catalogue_snapshot else self._catalogue_commun
             except Exception:                           # noqa: BLE001 — signalé, ne bloque pas le rapport
                 illisibles.append(os.path.basename(f.chemin))
+                continue
+            if ident_de(o) != self._referentiel:       # ouvrage d'un autre référentiel : non concerné
                 continue
             ouvrages.append((f.repere, os.path.basename(f.chemin), o, cat, f.archive))
         r = profils.rapport_impact(depot.publie(), b["donnees"], ouvrages, self._versions_profils())

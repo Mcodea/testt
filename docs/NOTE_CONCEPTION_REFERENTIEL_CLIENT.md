@@ -185,7 +185,8 @@ Chaque lot est livré avec des tests et laisse l'outil utilisable.
 | Lot | État |
 | --- | --- |
 | L1 | **Livré** (06/12/2026) : registre des référentiels (`genvar/referentiels.py`, `referentiels.json`), migration de l'existant en « Atelier (par défaut) » sans changement d'octet, création par copie du socle ou d'un référentiel avec provenance, archivage et désarchivage, immutabilité des révisions publiées (écriture exclusive, empreintes), journal de traçabilité par référentiel, abstraction de stockage (`genvar/stockage.py`). Session, standards et interface restent sur l'Atelier, comportement inchangé. Détails : `docs/ARCHITECTURE_REFERENTIELS.md` ; tests : `tests/test_referentiels_lot1.py`. |
-| L2 à L6 | À faire. |
+| L2 | **Livré** (06/12/2026) : brique « référentiel » choisissable dans un standard (standards existants : Atelier, inchangés) ; référence explicite dans l'ouvrage (identifiant, révision publiée, empreinte ; champ facultatif, ouvrage ancien lu comme Atelier sans réécriture) ; session et serveur sur le référentiel de l'ouvrage (Atelier sans ouvrage, comportement inchangé), isolation entre référentiels ; adoption par référentiel avec historique et rapport d'impact restreint ; migration contrôlée (analyse, blocages, confirmation, sauvegarde, retour arrière ; duplication par défaut si livrables, essais ou affectations validées), API et actions serveur sans écran. Détails : `docs/ARCHITECTURE_REFERENTIELS.md` § 11, `docs/ADOPTION_REFERENTIEL.md` ; tests : `tests/test_referentiels_lot2.py`. |
+| L3 à L6 | À faire. |
 
 Précision du lot 1 sur le § 4.1 : les fichiers en service d'un référentiel client (`catalogue.json`,
 `referentiel_modeles.json`) et son dépôt sont réunis dans `Referentiel/clients/<identifiant>/` ; l'identifiant est un

@@ -36,12 +36,13 @@ STATUTS = ("actif", "archivé")
 
 FAMILLES = {"referentiel": "Référentiel métier", "charte": "Charte de nommage", "adressage": "Plan d'adressage",
             "outils": "Chaîne d'outils"}
-# Familles qui ont une bibliothèque de briques (étape 2 ; chartes de nommage le 19/11). Référentiel métier : une seule
-# brique, la bibliothèque versionnée existante.
+# Familles qui ont une bibliothèque de briques (étape 2 ; chartes de nommage le 19/11). Référentiel métier : sa
+# « bibliothèque » est le registre des référentiels (lot 2, genvar/referentiels.py) ; brique fixe « atelier » par défaut.
 CHOISISSABLES = ("charte", "adressage", "outils")
 BRIQUES_FIXES = {
     "referentiel": {"ident": "referentiel-atelier", "nom": "Référentiel publié de l'atelier", "source": "atelier"},
 }
+ATELIER = BRIQUES_FIXES["referentiel"]["source"]
 AVIS_CHARTE_CLIENT = ("Charte différente de la charte OGIAS : les exports n'ont pas été qualifiés avec cette charte "
                       "(aucun fichier de référence du client).")
 NOMS_BRIQUE = {"charte": "charte de nommage", "adressage": "plan d'adressage", "outils": "chaîne d'outils"}
@@ -196,8 +197,32 @@ def creer_brique(famille: str, nom: str, contenu: dict) -> tuple[dict, list[str]
     return brique, alertes
 
 
-def _assembler(donnees: dict, choix: dict) -> dict:
+def referentiel_du_standard(standard: dict | None) -> str:
+    """Identifiant (registre) du référentiel désigné par un standard, ou par la copie gardée dans un ouvrage ;
+    « atelier » pour les standards antérieurs au lot 2 (brique fixe)."""
+    b = ((standard or {}).get("briques") or {}).get("referentiel") or {}
+    return str(b.get("source") or ATELIER)
+
+
+def brique_referentiel(ident: str) -> dict:
+    """Brique « référentiel » qui désigne le référentiel `ident` du registre. Atelier : la brique fixe d'avant le lot 2,
+    à l'identique. Un autre référentiel doit être inscrit et actif (un référentiel archivé ne se choisit plus)."""
+    if not ident or ident == ATELIER:
+        return copy.deepcopy(BRIQUES_FIXES["referentiel"])
+    from . import rattachement
+    r = rattachement.exiger_choisissable(ident)
+    return {"ident": f"referentiel-{ident}", "nom": f"Référentiel « {r['nom']} »", "source": ident}
+
+
+def _assembler(donnees: dict, choix: dict, actuel: dict | None = None) -> dict:
+    """Briques d'un standard. Référentiel : celui choisi (`choix["referentiel"]`, identifiant du registre) ; à défaut,
+    celui du standard révisé (`actuel`, brique gardée telle quelle), sinon l'Atelier."""
     briques = copy.deepcopy(BRIQUES_FIXES)
+    voulu = str((choix or {}).get("referentiel") or "")
+    if actuel is not None and voulu in ("", referentiel_du_standard(actuel)):
+        briques["referentiel"] = copy.deepcopy(actuel["briques"].get("referentiel") or BRIQUES_FIXES["referentiel"])
+    else:
+        briques["referentiel"] = brique_referentiel(voulu)
     for fam in CHOISISSABLES:
         voulu = (choix or {}).get(fam) or ("charte-ogias" if fam == "charte" else "")   # charte : fixe avant le 19/11
         b = next((x for x in donnees["bibliotheque"].get(fam, []) if x.get("ident") == voulu), None)
@@ -227,12 +252,15 @@ def reviser_standard(ident: str, choix: dict, description: str, motif: str) -> d
     motif = " ".join(str(motif or "").split())
     if len(motif) < 5:
         raise RegleMetier("Indiquez le motif de la nouvelle version (5 caractères au moins).")
-    briques = _assembler(donnees, choix)
+    briques = _assembler(donnees, choix, s)
     description = " ".join(str(description if description is not None else s.get("description", "")).split())[:400]
     if briques == s["briques"] and description == s.get("description", ""):
         raise RegleMetier("Aucun changement : la version actuelle est conservée.")
+    noms = {f: s["briques"][f]["nom"] for f in CHOISISSABLES}
+    if briques["referentiel"] != s["briques"].get("referentiel"):
+        noms["referentiel"] = s["briques"].get("referentiel", {}).get("nom", "")
     s.setdefault("historique", []).append({"version": s["version"], "jusqu_au": _maintenant(), "motif": motif,
-                                           "briques": {f: s["briques"][f]["nom"] for f in CHOISISSABLES}})
+                                           "briques": noms})
     s.update(version=int(s["version"]) + 1, briques=briques, description=description)
     _ecrire(donnees)
     return s
@@ -308,6 +336,10 @@ def ecarts(ouvrage, briques: dict | None = None) -> list[str]:
     for champ, nom in (("supervision", "Supervision"), ("ihm", "IHM")):
         if (getattr(ouvrage, champ, "") or "") != (b["outils"].get(champ, "") or ""):
             sortie.append(f"{nom} : {getattr(ouvrage, champ, '') or 'aucune'} (standard : {b['outils'].get(champ, '') or 'aucune'})")
+    from .rattachement import ident_de, reference_effective
+    if ident_de(ouvrage) != referentiel_du_standard({"briques": b}):   # lot 2 : jamais aligné en silence (migration)
+        sortie.append(f"Référentiel : {reference_effective(ouvrage).get('nom') or ident_de(ouvrage)} "
+                      f"(standard : {(b.get('referentiel') or {}).get('nom', '')})")
     return sortie
 
 
