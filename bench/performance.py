@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -45,7 +46,7 @@ def browser_measurements(project: Path, data: Path) -> dict[str, float]:
         try:
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:
-                match = re.search(r"http://127\.0\.0\.1:\d+/", log.read_text(encoding="utf-8"))
+                match = re.search(r"http://127\.0\.0\.1:(\d+)/(?:\?jeton=([\w-]+))?", log.read_text(encoding="utf-8"))
                 if match:
                     break
                 if process.poll() is not None:
@@ -53,19 +54,28 @@ def browser_measurements(project: Path, data: Path) -> dict[str, float]:
                 time.sleep(0.05)
             else:
                 raise RuntimeError("Serveur du banc non démarré")
-            request = urllib.request.Request(match.group() + "api/ouvrir",
-                                             data=json.dumps({"chemin": str(project)}).encode(),
-                                             headers={"Content-Type": "application/json"})
+            base = f"http://127.0.0.1:{match.group(1)}/"
+            jeton, cookie = match.group(2) or "", f"ogias_jeton_{match.group(1)}"
+            # /api/ouvrir n'accepte que les ouvrages du dossier « Mes ouvrages » du serveur du banc.
+            projets = data / "Projets"
+            projets.mkdir(exist_ok=True)
+            copie = projets / project.name
+            shutil.copy2(project, copie)
+            request = urllib.request.Request(base + "api/ouvrir", data=json.dumps({"chemin": str(copie)}).encode(),
+                                             headers={"Content-Type": "application/json",
+                                                      "Cookie": f"{cookie}={jeton}"})
             with urllib.request.urlopen(request, timeout=30) as response:
                 assert response.status == 200
             with sync_playwright() as playwright:
                 options = {"executable_path": os.environ["OGIAS_TEST_CHROMIUM"]} if os.environ.get("OGIAS_TEST_CHROMIUM") else {}
                 browser = playwright.chromium.launch(headless=True, **options)
                 try:
-                    page = browser.new_page(viewport={"width": 1366, "height": 768})
+                    contexte = browser.new_context(viewport={"width": 1366, "height": 768}, bypass_csp=True)
+                    contexte.add_cookies([{"name": cookie, "value": jeton, "url": base}])
+                    page = contexte.new_page()
                     errors = []
                     page.on("pageerror", lambda error: errors.append(str(error)))
-                    page.goto(match.group() + "#/variables", wait_until="networkidle")
+                    page.goto(base + "#/variables", wait_until="networkidle")
                     page.wait_for_selector("#v31-var-search", timeout=30000)
                     timings = page.evaluate("""async () => {
                       if (E.detailEtape.lignes.length !== 5000) throw Error('5000 variables attendues');
