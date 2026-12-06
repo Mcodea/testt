@@ -97,6 +97,11 @@ class Session:
         self._referentiel = chemins.REFERENTIEL_DEFAUT
         self._anomalies_reference: list[str] = []
         self._migration: dict | None = None               # dernière migration en place (retour arrière)
+        # Lot 3b : politique de sélection des matériels (genvar/politique_materiel.py). Avertissements « déconseillée »
+        # des dernières sélections, et contrôle différé au rattachement pour un ouvrage en création (serveur).
+        self._avertissements_selection: list[str] = []
+        self._cache_politique: tuple | None = None
+        self.controle_politique_differe = False
         self.modeles = _modeles.charger()                 # référentiel des modèles de supervision
         self._catalogue_commun = catalogue or Catalogue.charger()
         self.catalogue = copy.deepcopy(self._catalogue_commun)
@@ -177,6 +182,7 @@ class Session:
             if self.ouvrage.referentiel.get("ident") == ident:
                 return copy.deepcopy(self.ouvrage.referentiel)
             raise RegleMetier("L'ouvrage est déjà rattaché à un référentiel : utilisez la migration contrôlée.")
+        avant = (self._referentiel, self.catalogue)
         if ident != self._referentiel:
             if self.ouvrage.equipements:
                 raise RegleMetier("L'ouvrage contient déjà des équipements : le changement de référentiel passe par "
@@ -185,12 +191,109 @@ class Session:
             self.catalogue = copy.deepcopy(self._catalogue_commun)
         rev = ra.revision_du_catalogue(self.depot_referentiel(), self.catalogue, tete_seulement=False)
         self.ouvrage.referentiel = ra.reference(ident, e["nom"], rev)
+        try:                    # lot 3b : la gamme choisie à la création est une nouvelle affectation
+            self._controler_choix_automate(self.ouvrage.automate, "")
+        except RegleMetier:
+            self.ouvrage.referentiel = {}
+            if avant[0] != self._referentiel:
+                self._charger_referentiel(avant[0])
+            self.catalogue = avant[1]
+            raise
         self.ouvrage.journal_referentiel.append(ra.entree_journal(
             "association", f"{motif} : rattaché au référentiel « {e['nom']} » "
             + (f"R{rev['revision']:04d}" if rev["revision"] else "(révision non identifiée)"),
             referentiel=ident, referentiel_nom=e["nom"], revision_avant=None, revision_apres=rev["revision"]))
         self.modifie = True
         return copy.deepcopy(self.ouvrage.referentiel)
+
+    # ------------------------------------------------------------------ politique de sélection des matériels (lot 3b)
+    def _noter_avertissement(self, texte):
+        if texte:
+            self._avertissements_selection.append(texte)
+        return texte
+
+    def prendre_avertissements_selection(self):
+        """Avertissements « déconseillée » des sélections faites depuis le dernier appel (puis oubliés)."""
+        sortie, self._avertissements_selection = self._avertissements_selection, []
+        return sortie
+
+    def _controler_choix_automate(self, nouveau, ancien):
+        """Choix ou changement volontaire de la GAMME de l'ouvrage (champ Automate) : interdite refusée, déconseillée
+        avec avertissement. Même gamme sous un autre libellé, automate vidé ou gamme non décrite : sans objet."""
+        from . import materiel, politique_materiel as pm
+        ident = self._ident_ouvrage()
+        code = materiel.gamme(nouveau, ident) if (nouveau or "").strip() else None
+        if not code or (ancien and materiel.gamme(ancien, ident) == code):
+            return ""
+        return self._noter_avertissement(pm.controler_affectation(self, code))
+
+    def _controler_choix_reference(self, reference, ancienne="", objet=""):
+        """Choix d'une référence de catalogue (carte, processeur, alimentation, communication) pour la gamme de
+        l'ouvrage. Référence inchangée ou hors catalogue de la gamme : sans objet (saisie libre contrôlée ailleurs)."""
+        from . import materiel, politique_materiel as pm
+        ref = re.sub(r"\s+", "", reference or "").upper()
+        if not ref or ref == re.sub(r"\s+", "", ancienne or "").upper():
+            return ""
+        code = materiel.gamme(self.ouvrage.automate, self._ident_ouvrage())
+        if not code:
+            return ""
+        return self._noter_avertissement(pm.controler_affectation(
+            self, code, reference, objet.format(reference=reference.strip(), gamme=code) if objet else ""))
+
+    def politique_gamme(self, gamme, reference=""):
+        """État d'une gamme (ou d'une référence de la gamme) pour l'ouvrage ouvert : statut, motif, compatibilité,
+        révision de référence d'où vient la politique (genvar.politique_materiel.politique_gamme)."""
+        from . import politique_materiel as pm
+        return pm.politique_gamme(self, gamme, reference)
+
+    def selection_gammes(self, automates=None):
+        """Gammes avec compatibilité technique, statut et préférence d'affichage, classées ; propositions."""
+        from . import politique_materiel as pm
+        return pm.selection_gammes(self, automates)
+
+    def selection_references(self):
+        from . import politique_materiel as pm
+        return pm.selection_references(self)
+
+    def politique_referentiel(self, source="publie"):
+        """Politique de sélection du référentiel lu par la session : publiée, brouillon ou révision « R<n> »."""
+        from . import politique_materiel as pm
+        from .referentiel_depot import DepotRefuse
+        try:
+            pol = pm.du_depot(self.depot_referentiel(), source)
+        except (DepotRefuse, ValueError) as exc:
+            raise RegleMetier(str(exc)) from exc
+        return {"referentiel": self._referentiel, "source": source, "regles": pm.regles(pol),
+                "statuts": [{"code": s, "libelle": pm.LIBELLES[s]} for s in pm.STATUTS],
+                "gammes": pm.gammes_compatibles(self._referentiel)}
+
+    def definir_politique_materiel(self, gamme, statut, motif="", reference=""):
+        """Statut d'une gamme (ou d'une référence) dans le BROUILLON du référentiel lu par la session ; publié avec
+        la prochaine révision. Refus : statut inconnu, gamme ou référence inconnue, référentiel archivé, pas de
+        brouillon."""
+        from . import politique_materiel as pm
+        from .referentiel_depot import DepotRefuse
+        try:
+            return pm.modifier_brouillon(self.depot_referentiel(), gamme, statut, motif, reference)
+        except (pm.PolitiqueRefusee, DepotRefuse) as exc:
+            raise RegleMetier(str(exc)) from exc
+
+    def masquer_gamme(self, gamme, masquee=True):
+        """Préférence d'affichage LOCALE (poste) : masque ou réaffiche une gamme dans les listes. Sans effet sur le
+        statut, la politique, les contrôles et les générations."""
+        from . import politique_materiel as pm
+        try:
+            return pm.masquer(gamme, bool(masquee), self._ident_ouvrage())
+        except (pm.PolitiqueRefusee, OSError) as exc:
+            raise RegleMetier(str(exc)) from exc
+
+    def anomalies_politique(self):
+        """Écarts au standard du référentiel (R-MAT-01, alertes seulement), selon la révision de référence."""
+        from . import politique_materiel as pm
+        try:
+            return pm.ecarts(self)
+        except RegleMetier:                             # référentiel illisible : signalé par le rattachement
+            return []
 
     def analyser_migration(self, referentiel, standard=""):
         """Analyse préalable du changement de référentiel (ou de client) de l'ouvrage : écarts, blocages, aperçu,
@@ -718,6 +821,8 @@ class Session:
                 for ligne in self.ouvrage.table_tt:
                     if not ligne.protocole:
                         ligne.acces_verifie = False
+            if champ == "automate" and not self.controle_politique_differe:
+                self._controler_choix_automate(valeur, self.ouvrage.automate)
             setattr(self.ouvrage, champ, valeur)
             if champ == "statut" and valeur == "Validé":
                 self.ouvrage.deja_valide = True
@@ -2814,6 +2919,7 @@ class Session:
             if carte["nature"] != nature or int(carte["voies"]) != voies:
                 raise RegleMetier(f"{carte['reference']} est une carte {carte['nature']} de {carte['voies']} voies "
                                   f"(catalogue) : nature {nature} et {voies} voies refusées.")
+        self._controler_choix_reference(reference, "", "La carte {reference} de la gamme {gamme}")   # lot 3b
         m = Module(rack, position, nature, voies, reference.strip(), libelle.strip())
         self.ouvrage.modules.append(m)
         self.ouvrage.modules.sort(key=lambda x: (x.rack, x.position))
@@ -2868,6 +2974,7 @@ class Session:
         if any(m.rack == rack and m.position == position for m in self.ouvrage.modules):
             raise RegleMetier(f"Une carte d'E/S occupe déjà l'emplacement {rack}.{position}.")
         self._verifier_emplacement_libre(rack, position)
+        self._controler_choix_reference(reference, "", "Le module de communication {reference} de la gamme {gamme}")
         r.setdefault("occupation", []).append({"position": position, "reference": reference, "role": "communication"})
         r["occupation"].sort(key=lambda o: int(o["position"]))
         r["cpu"] = sorted({*[int(x) for x in r.get("cpu", [])], position})
@@ -2924,6 +3031,7 @@ class Session:
         if nouvelle != cle and any(p.validee for p in places):
             raise RegleMetier("Des E/S validées sont placées sur cette carte : dévalidez-les avant de la déplacer, "
                               "pour ne pas changer une adresse validée en silence.")
+        self._controler_choix_reference(reference, m.reference, "La carte {reference} de la gamme {gamme}")
         for p in places if nouvelle != cle else []:
             eq = self.ouvrage.equipement(p.ident_eq)
             meta = dict(eq.es_meta.get(p.cle, {}))
@@ -3127,6 +3235,17 @@ class Session:
             raise RegleMetier(f"Module de communication inconnu du catalogue {plat}.")
         if "cartes" in demande and len(retenu["cartes"]) != len([r for r in demande["cartes"].values() if r]):
             raise RegleMetier("Carte inconnue ou de mauvaise nature.")
+        # lot 3b : chaque référence NOUVELLEMENT choisie passe la politique de sélection du référentiel
+        for cle, objet in (("alimentation", "L'alimentation {reference} de la gamme {gamme}"),
+                           ("processeur", "Le processeur {reference} de la gamme {gamme}")):
+            if cle in demande:
+                self._controler_choix_reference(retenu[cle], actuel.get(cle, ""), objet)
+        for ref in retenu["communication"] if "communication" in demande else []:
+            if ref not in (actuel.get("communication") or []):
+                self._controler_choix_reference(ref, "", "Le module de communication {reference} de la gamme {gamme}")
+        for n, ref in retenu["cartes"].items() if "cartes" in demande else []:
+            self._controler_choix_reference(ref, (actuel.get("cartes") or {}).get(n, ""),
+                                            "La carte {reference} de la gamme {gamme}")
         self.ouvrage.materiel_config = {"alimentation": retenu["alimentation"], "processeur": retenu["processeur"],
                                         "communication": retenu["communication"], "cartes": retenu["cartes"]}
         self.ouvrage.materiel_valide = False
@@ -3327,12 +3446,49 @@ class Session:
                               "validez la liste des E/S avant de calculer le matériel.")
         try:
             cables = [p for p in pts if p.raccordement != "Communication"]
-            return proposer(pts, self.ouvrage.automate, profil if profil is not None else self.ouvrage.profil_cartes,
+            config, preferees = self._config_avec_preferees()
+            prop = proposer(pts, self.ouvrage.automate, profil if profil is not None else self.ouvrage.profil_cartes,
                             self.ouvrage.reserve_min, min_cartes=self._cartes_minimales_secours(cables),
                             emplacements_libres=self.ouvrage.emplacements_libres_rack,
-                            config=self.ouvrage.materiel_config, referentiel=self._ident_ouvrage())
+                            config=config, referentiel=self._ident_ouvrage())
         except CatalogueMaterielErreur as exc:
             raise RegleMetier(str(exc)) from exc
+        self._annoter_proposition(prop, preferees)
+        return prop
+
+    def _config_avec_preferees(self):
+        """Lot 3b : choix de l'automaticien complétés, pour chaque nature SANS carte choisie, par la carte PRÉFÉRÉE du
+        standard du référentiel (révision de référence). Sans politique : choix inchangés, proposition identique."""
+        from . import materiel, politique_materiel as pm
+        config = self.ouvrage.materiel_config
+        try:
+            plat = materiel.plateforme_materiel(self.ouvrage.automate, self._ident_ouvrage())[0]
+            if plat in ("S4W", "STB"):
+                return config, {}
+            cartes = materiel.catalogue_pour(self.ouvrage.automate, referentiel=self._ident_ouvrage())["_cartes"]
+        except materiel.CatalogueMaterielErreur:
+            return config, {}                            # refus expliqué par le calcul lui-même
+        explicites = dict((config or {}).get("cartes") or {})
+        ajout = {n: r for n, r in pm.cartes_preferees(self, plat, cartes).items() if not explicites.get(n)}
+        if not ajout:
+            return config, {}
+        return {**(config or {}), "cartes": {**explicites, **ajout}}, ajout
+
+    def _annoter_proposition(self, prop, preferees):
+        """Remarques de la politique de sélection sur une proposition (cartes préférées retenues, cartes déconseillées
+        ou interdites proposées). Rien n'est modifié sans politique."""
+        from . import politique_materiel as pm
+        for n, ref in sorted(preferees.items()):
+            prop.remarques.append(f"{n} : carte préférée du standard du référentiel retenue ({ref}).")
+        if not pm.regles(pm.politique_de_session(self)["politique"]):
+            return
+        for ref in dict.fromkeys(m["reference"] for m in prop.modules if m.get("reference")):
+            e = pm.politique_gamme(self, prop.plateforme, ref)
+            if e["statut"] in (pm.INTERDITE, pm.DECONSEILLEE):
+                prop.remarques.append(f"Carte {ref} {e['libelle'].lower()} par le standard du référentiel"
+                                      + (f" ({e['motif']})" if e["motif"] else "")
+                                      + (" : choisissez une autre carte de cette nature avant d'appliquer."
+                                         if e["statut"] == pm.INTERDITE else "."))
 
     def appliquer_materiel(self, profil=None):
         """Remplace racks et cartes par la proposition. Refusé si des E/S sont déjà placées sur des voies
@@ -3345,6 +3501,8 @@ class Session:
                                   "appliquée (correspondance des voies avec l'automate maître à établir).")
             raise RegleMetier("Proposition indicative pour un poste SOFREL S4W : elle ne peut pas encore être appliquée "
                               "(format des voies S4W-Tools à établir).")
+        for ref in dict.fromkeys(m["reference"] for m in prop.modules if m.get("reference")):   # lot 3b
+            self._controler_choix_reference(ref, "", "La carte {reference} de la gamme {gamme}")
         places = [p for p in self.points() if p.module or p.adresse]
         if places:
             valides = [p for p in places if p.validee]

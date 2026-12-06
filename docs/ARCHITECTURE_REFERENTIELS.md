@@ -1,4 +1,4 @@
-# Architecture des référentiels (lots 1 à 4 du référentiel par client)
+# Architecture des référentiels (lots 1 à 4 et 3b du référentiel par client)
 
 Référence : `docs/NOTE_CONCEPTION_REFERENTIEL_CLIENT.md` (option B validée le 06/12/2026, § 8 et § 9).
 Ce document décrit ce qui est livré par le **lot 1** (§ 1 à 10 : stockage par référentiel, migration de l'existant,
@@ -6,7 +6,8 @@ modèle de données préparé à l'héritage, cycle de vie complet avec archivag
 abstraction de stockage) et par le **lot 2** (§ 11 : lien standard, référentiel et ouvrage, référence explicite,
 adoption par référentiel, migration contrôlée) et par le **lot 3** (§ 13 : bibliothèques et listes à deux niveaux,
 socle et périmètre de chaque référentiel, copie explicite avec provenance) et par le **lot 4** (§ 14 : packages
-d'échange entre postes, intégrité, compatibilité, conflits). L'interface (lot 5) s'appuie sur cette base.
+d'échange entre postes, intégrité, compatibilité, conflits) et par le **lot 3b** (§ 15 : politique de sélection des
+matériels par référentiel client). L'interface (lot 5) s'appuie sur cette base.
 
 ## 1. Vocabulaire
 
@@ -29,6 +30,7 @@ d'échange entre postes, intégrité, compatibilité, conflits). L'interface (lo
 | `genvar/catalogue.py`, `genvar/modeles.py` | `Catalogue.charger(referentiel=…)`, `modeles.charger(referentiel=…)` : chargement pour un référentiel donné ; sans paramètre, comportement historique (Atelier). |
 | `genvar/perimetres.py` | Lot 3 : périmètres des bibliothèques (socle, Atelier, référentiel), lecture et écriture par catégorie sur le stockage abstrait, copie explicite avec provenance (§ 13). |
 | `genvar/packages.py` | Lot 4 : packages d'échange (export, lecture contrôlée, aperçu, application élément par élément), § 14. |
+| `genvar/politique_materiel.py` | Lot 3b : politique de sélection des matériels (statuts, compatibilité technique, classement, contrôle des nouvelles affectations, écarts R-MAT-01, préférence d'affichage), § 15. |
 
 Les moteurs de génération (adressage, exports, cartes, formats appris) ne changent pas : ils reçoivent un catalogue.
 Depuis le lot 2, `genvar/rattachement.py` relie l'ouvrage à son référentiel ; `genvar/session.py`, `genvar/standards.py`
@@ -416,8 +418,8 @@ s'emploie plus dans le standard d'un autre référentiel sans copie explicite, d
 
 ### 13.7 Limites du lot 3
 
-- Les gammes livrées (socle) sont toutes autorisées pour tous les référentiels : aucune liste d'exclusion par client
-  (aucun besoin exprimé à ce jour).
+- Les gammes livrées (socle) restent visibles et décrites pour tous les référentiels ; ce que chaque client préfère,
+  déconseille ou interdit est sa politique de sélection, versionnée avec son référentiel (lot 3b, § 15).
 - Un standard créé au lot 2 pour un client avec une brique de l'Atelier la garde (rien n'est modifié) ; une nouvelle
   version qui choisirait une AUTRE brique de l'Atelier est refusée.
 - L'écran Standards et « Gérer les listes » travaillent sur le périmètre de l'ouvrage ouvert ; le choix explicite d'un
@@ -655,3 +657,137 @@ protocole `StockageCollaboratif` (sans implémentation) :
   pour tous, règles de reconnaissance rejouées pour une gamme ; une révision publiée n'est pas recontrôlée (elle a été
   validée à sa publication, son empreinte garantit qu'elle n'a pas changé).
 - Pas d'écran : choix du contenu, aperçu et décisions viennent avec l'interface (lot 5).
+
+## 15. Lot 3b : politique de sélection des matériels par référentiel client
+
+Décision de l'utilisateur du 06/12/2026 (note de conception § 8, point 11). Module : `genvar/politique_materiel.py`.
+Tests : `tests/test_referentiels_lot3b.py`.
+
+### 15.1 Statuts
+
+| Statut (identifiant) | Effet sur une NOUVELLE affectation | Effet sur un ouvrage existant |
+| --- | --- | --- |
+| Préférée (`preferee`) | Proposée en premier ; une carte préférée est retenue par défaut dans la proposition de matériel pour une nature sans carte choisie | Aucun |
+| Autorisée (`autorisee`) | Disponible normalement. **Statut de tout ce qui n'a pas d'entrée** : par défaut toutes les gammes compatibles livrées avec OGIAS sont autorisées, aucune exclusion arbitraire | Aucun |
+| Déconseillée (`deconseillee`) | Sélection possible, avec un avertissement rendu à l'API (`avertissements_politique`) | Alerte R-MAT-01 |
+| Interdite (`interdite`) | Sélection refusée (`RegleMetier` avec le référentiel, la révision et le motif) | Alerte R-MAT-01 ; l'ouvrage est conservé intégralement |
+
+Une « nouvelle affectation » est le choix ou le changement volontaire : de la gamme d'un ouvrage (champ Automate, à la
+création au rattachement, puis à chaque changement de gamme ; un autre libellé de la même gamme n'en est pas un), d'une
+carte (`ajouter_module`, changement de référence par `modifier_module`, cartes de `definir_config_materiel`, cartes de
+la proposition appliquée par `appliquer_materiel`), d'un processeur, d'une alimentation ou d'un module de communication
+(`definir_config_materiel`, `installer_communication`). Rouvrir, consulter, régénérer, exporter, recalculer les adresses
+d'un ouvrage ne sont jamais des affectations. Le statut d'une référence est le sien seul : les cartes d'une gamme
+interdite restent autorisées pour la maintenance d'un ouvrage existant (c'est le choix de la gamme qui est refusé).
+La reprise des réglages d'un ouvrage existant (`reprendre_reglages`) n'est pas contrôlée : elle documente l'installé.
+
+### 15.2 Modèle de données
+
+La politique est une clé facultative du référentiel des modèles (`referentiel_modeles.json`, donc `donnees.modeles` du
+brouillon et de chaque révision) :
+
+```json
+"politique_materiel": {"version": 1, "regles": [
+  {"gamme": "M580", "reference": "", "statut": "interdite", "motif": "Standard 2027 : M340 seulement"},
+  {"gamme": "M340", "reference": "BMX DDI 3202K", "statut": "preferee", "motif": ""}]}
+```
+
+| Champ | Règle |
+| --- | --- |
+| `gamme` | Identifiant stable de la gamme : son code (`M340`, `M580`, `STB`, `S4W`, `S7-1500`, ou le code d'une gamme déclarée du périmètre, déjà l'identité d'une gamme au lot 4). |
+| `reference` | Vide : la gamme. Sinon une référence du catalogue de la gamme (carte d'E/S, processeur, alimentation, module de communication), écrite comme dans le catalogue ; comparaison sans espaces ni casse. |
+| `statut` | `preferee`, `deconseillee`, `interdite` (une entrée `autorisee` est acceptée en lecture ; l'édition retire l'entrée). |
+| `motif` | Texte facultatif, une ligne, 200 caractères au plus. |
+
+- Absence de la clé ou d'une entrée = Autorisée. Un référentiel existant n'a pas la clé : **aucun octet ne change**
+  (registre, fichiers en service, révisions, empreintes, ouvrages ; vérifié par test). Remettre la dernière entrée à
+  « Autorisée » retire la clé : le brouillon redevient identique à l'octet à la révision publiée.
+- La politique suit tout le cycle sans code propre : brouillon, contrôle, validation, publication, révisions immuables,
+  restauration, empreinte de révision, copie d'un référentiel, packages (les révisions voyagent à l'octet). Le
+  classeur Excel du référentiel ne la contient pas ; son import la conserve telle quelle (`referentiel_excel.construire`).
+- Contrôles du brouillon (`Depot.controler`) : structure, version, statut valide, doublon (même gamme et même
+  référence) = **erreurs** bloquantes ; gamme non décrite pour ce référentiel ou référence absente du catalogue de la
+  gamme = **alertes** (l'entrée est alors sans effet ; cas d'une gamme déclarée supprimée ou d'un package reçu sans ses
+  bibliothèques). `Depot.differences` liste les écarts de politique (« politique de sélection »).
+- Édition (`politique_materiel.modifier_brouillon`, `Session.definir_politique_materiel`) : brouillon exigé ; refus
+  pour un référentiel archivé, un statut inconnu, une gamme ni livrée ni déclarée dans le périmètre, une référence hors
+  du catalogue de la gamme, un motif invalide. Chaque modification est tracée dans le journal du brouillon ; la
+  publication est tracée dans le journal du référentiel.
+
+### 15.3 Moteur de sélection
+
+| Fonction | Rôle |
+| --- | --- |
+| `gammes_compatibles(referentiel)` | COMPATIBILITÉ TECHNIQUE : gammes décrites dans OGIAS pour ce référentiel (livrées, puis déclarées de son périmètre ; jamais celles d'un autre). |
+| `references_gamme(code, referentiel)` | Références du catalogue de la gamme (compatibilité d'une carte, d'un processeur…). |
+| `politique_de_session(session)` | Politique applicable à l'ouvrage ouvert : celle de **sa révision de référence** (`Ouvrage.referentiel.revision`, lot 2), jamais celle d'un autre référentiel ni d'une révision plus récente non adoptée. Révision non identifiable (ouvrage antérieur au lot 2, adoption partielle, cycle non démarré) : celle du référentiel de l'ouvrage en service. |
+| `politique_gamme(session, gamme, reference="")` | **Fonction unique de décision** : statut, libellé, motif, compatibilité, référentiel, révision source. |
+| `controler_affectation(session, gamme, reference)` | Nouvelle affectation : `RegleMetier` si interdite, texte d'avertissement si déconseillée. |
+| `selection_gammes(session, automates)` | Liste classée (compatibles d'abord, puis Préférée, Autorisée, Déconseillée, Interdite) ; `propositions` = compatibles et non interdites ; une gamme non décrite n'est jamais proposée, même préférée ; sources d'acquisition de la fiche annotées de la même façon. |
+| `selection_references(session)` | Références de la gamme de l'ouvrage, annotées et classées. |
+| `ecarts(session)` | Écarts R-MAT-01 de l'ouvrage. |
+
+Les moteurs de génération (variables, adresses, exports, cartes, nomenclature, formats appris) ne lisent jamais la
+politique : une génération ne dépend que du contenu figé de l'ouvrage. Seule la PROPOSITION de matériel (suggestion,
+non livrable) retient la carte préférée d'une nature sans choix explicite et note les cartes déconseillées ou
+interdites ; sans politique, elle est inchangée. Vérifié par test : un ouvrage dont la gamme et une carte deviennent
+interdites dans sa révision de référence se rouvre sans réécriture, ses variables, E/S, XSY, TXT, nomenclature et
+liste des E/S sont identiques à l'octet avec ou sans politique, la recette ne gagne que des alertes R-MAT-01 et l'état
+des livrables ne change pas.
+
+### 15.4 Contrôle qualité R-MAT-01
+
+Règle de cohérence « Gamme ou matériel déconseillé ou interdit par le standard du référentiel » (gravité Alerte, étape
+« Liste des E/S et matériel ») : une ligne pour la gamme de l'ouvrage, une par référence employée (cartes, processeur,
+alimentation, modules de communication) avec le nombre d'emplois, le statut, le motif, le référentiel et la révision.
+Elle figure dans la recette (`/api/recette`) et n'est pas ajoutée aux contrôles qui accompagnent les livrables
+(table d'échange Excel) : un livrable historique se reproduit à l'identique. Aucun export n'est empêché.
+
+### 15.5 Préférence d'affichage « masquer »
+
+`Session.masquer_gamme(gamme, masquee)` : préférence LOCALE au poste (`preferences_affichage.json` dans le dossier de
+données, par référentiel, hors de tout référentiel, jamais transportée par un package). Elle ne change ni le statut,
+ni la politique, ni les propositions, ni les contrôles, ni les générations : `selection_gammes` rend `masquee` pour
+chaque gamme et `affichees` (propositions moins les gammes masquées), pour l'écran du lot 5. Une gamme masquée reste
+sélectionnable.
+
+### 15.6 API et actions du serveur (sans écran)
+
+```python
+s.definir_politique_materiel("M580", "Interdite", motif="Standard 2027")      # brouillon du référentiel lu
+s.definir_politique_materiel("M340", "preferee", reference="BMX DDI 3202K")
+s.politique_referentiel("brouillon" | "publie" | "R3")                       # règles, statuts, gammes compatibles
+s.politique_gamme("M580")            # {gamme, reference, statut, libelle, motif, compatible, referentiel, revision, source}
+s.selection_gammes(["Sch - M580", "Sie - S7-1500"]); s.selection_references()
+s.prendre_avertissements_selection(); s.anomalies_politique(); s.masquer_gamme("STB", True)
+```
+
+| Route | Action | Règle |
+| --- | --- | --- |
+| `GET /api/materiel/gammes` | `selection_gammes_web` | Gammes avec compatibilité, statut, préférence d'affichage, propositions ; sources de la fiche annotées ; références de la gamme de l'ouvrage. |
+| `GET /api/materiel/gamme?gamme=…&reference=…` | `etat_gamme_web` | État d'une gamme ou d'une référence pour l'ouvrage ouvert. |
+| `GET /api/referentiel/politique-materiel?source=publie\|brouillon\|R<n>` | `politique_materiel_web` | Politique du référentiel de l'ouvrage ouvert (l'Atelier sans ouvrage). |
+| `POST /api/referentiel/politique-materiel/action` | `politique_materiel_action` | `gamme`, `statut`, `motif`, `reference` : écrit dans le brouillon. |
+| `POST /api/materiel/masquage` | `masquer_gamme_web` | `gamme`, `masquer` : préférence d'affichage. |
+
+Les réponses de `definir`, `identifier_selection`, `fiche_ouvrage`, `materiel_action` et `modules_action` portent
+`avertissements_politique` seulement quand une sélection déconseillée a été faite (sinon réponse inchangée). Pendant la
+création d'un ouvrage (fiche en conception, sans référentiel), le choix de la gamme est contrôlé au rattachement, selon
+la politique du référentiel du standard choisi (`lier_referentiel`), jamais selon celle de l'Atelier.
+
+### 15.7 Isolation et sécurité
+
+La politique d'un client est dans SON référentiel : elle ne s'applique à aucun autre (vérifié par test), un package
+n'en transporte que celle du référentiel exporté. Mêmes limites que le § 9 : sans gestion de droits, toute personne qui
+peut publier le référentiel peut changer la politique ; la traçabilité est celle du brouillon et des révisions.
+
+### 15.8 Limites du lot 3b
+
+- Une révision qui ne change que la politique (catalogue identique) ne s'adopte pas par l'adoption type par type
+  (aucun écart de type à adopter) : l'ouvrage reste sur sa révision de référence et continue d'appliquer sa politique.
+  Il prend la nouvelle politique en adoptant une révision qui comporte aussi des écarts de catalogue, ou à sa
+  création. À trancher avec l'interface (lot 5) : adoption « de révision » sans écart de catalogue.
+- La suppression d'une gamme déclarée (lot 3) reste possible ; une entrée de politique sur une gamme supprimée devient
+  sans effet (alerte au contrôle du brouillon). Pour écarter une gamme sans toucher aux ouvrages, l'interdire.
+- Les références autres que celles du catalogue de la gamme (racks, embases, saisies libres) ne portent pas de statut.
+- Pas d'écran : édition de la politique, affichage des statuts et masquage viennent avec l'interface (lot 5).

@@ -731,6 +731,8 @@ def construire(nouveau, actuel_catalogue, actuel_modeles):
            "correspondances": (copy.deepcopy(actuel_modeles.get("correspondances", []))
                                if nouveau.get("correspondances") is None
                                else [{k: c[k] for k in CHAMPS_CORRESPONDANCE} for c in nouveau["correspondances"]])}
+    if "politique_materiel" in actuel_modeles:          # lot 3b : hors classeur, conservée telle quelle
+        ref["politique_materiel"] = copy.deepcopy(actuel_modeles["politique_materiel"])
     anciens = actuel_modeles.get("modeles", {})
     for t in nouveau["types_modeles"]:
         ancien_type = actuel_modeles.get("types", {}).get(t["code"], {})

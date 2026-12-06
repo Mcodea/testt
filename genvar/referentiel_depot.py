@@ -31,7 +31,7 @@ import zipfile
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
 
-from . import chemins, dictionnaire_es as _dico, lexique as _lexique, modeles as _modeles
+from . import chemins, dictionnaire_es as _dico, lexique as _lexique, modeles as _modeles, politique_materiel
 from .catalogue import Catalogue, PRESENCES, FAMILLES_CATALOGUE, TYPES_LOGIQUES, anomalies_interne
 from .stockage import StockageLocal
 
@@ -479,6 +479,10 @@ class Depot:
         erreurs += e_mod
         alertes = a_mod + [f"{c.type} — {c.code} : {c.message}" for c in audit_referentiel.auditer(cat) if c.gravite != "Erreur"]
         erreurs += [f"{c.type} — {c.code} : {c.message}" for c in audit_referentiel.auditer(cat) if c.gravite == "Erreur"]
+        if politique_materiel.CLE in ref:                # lot 3b : politique de sélection des matériels (facultative)
+            e_pol, a_pol = politique_materiel.controler(ref[politique_materiel.CLE], self.referentiel)
+            erreurs += e_pol
+            alertes += a_pol
         return {"erreurs": erreurs, "alertes": alertes}
 
     def differences(self, avant=None, apres=None):
@@ -488,7 +492,8 @@ class Depot:
         if apres is None:
             apres = self._brouillon_exige()["donnees"]
         e = lambda d: rx.etat(*self.objets(d))
-        return rx.differences(e(avant), e(apres), rx.ouvrages_par_type())
+        return (rx.differences(e(avant), e(apres), rx.ouvrages_par_type())
+                + politique_materiel.differences(avant.get("modeles"), apres.get("modeles")))
 
     # ------------------------------------------------------------------ validation et publication
     def valider(self, auteur=""):

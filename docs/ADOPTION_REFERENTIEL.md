@@ -45,6 +45,15 @@ au lot 2 (sans référence) est lu comme rattaché à l'Atelier, révision incon
   de l'ouvrage ouvert (l'Atelier sans ouvrage).
 - Le journal de traçabilité du référentiel (lot 1) n'est pas modifié par une adoption : elle est tracée dans l'ouvrage.
 
+## Politique de sélection des matériels et adoption (lot 3b, 06/12/2026)
+
+La politique de sélection des matériels (gammes et références Préférées, Autorisées, Déconseillées, Interdites) fait
+partie du référentiel et de ses révisions. Un ouvrage applique celle de sa révision de référence : publier une
+révision qui interdit une gamme ne change rien aux ouvrages rattachés à une révision antérieure. Après adoption de la
+nouvelle révision, l'ouvrage garde intégralement sa gamme et son matériel ; un écart est signalé par la recette
+(R-MAT-01, alerte) et seules les nouvelles affectations d'une gamme ou d'une référence interdite sont refusées.
+Détails : `docs/ARCHITECTURE_REFERENTIELS.md` § 15.
+
 ## Changer le client ou le référentiel d'un ouvrage (migration contrôlée)
 
 Ce n'est pas une adoption : c'est une **migration**, en deux temps (API session et serveur ; écran au lot 5).

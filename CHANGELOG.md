@@ -8,6 +8,21 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Référentiel par client, lot 3b (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 15, décision § 8.11 de la
+  note de conception) : politique de sélection des matériels par référentiel client (`genvar/politique_materiel.py`).
+  Quatre statuts par gamme et, facultativement, par référence de son catalogue (carte, processeur, alimentation,
+  communication) : Préférée (proposée en premier, carte préférée retenue par défaut dans la proposition de matériel),
+  Autorisée (statut par défaut de tout ce qui n'a pas d'entrée : toutes les gammes compatibles livrées restent
+  disponibles), Déconseillée (sélection possible, avertissement `avertissements_politique` rendu à l'API), Interdite
+  (refus pour une nouvelle affectation seulement). Politique versionnée avec le référentiel (clé facultative
+  `politique_materiel` du référentiel des modèles : brouillon, contrôles, publication, révisions immuables, empreintes,
+  packages ; un référentiel sans politique garde ses octets). Un ouvrage applique la politique de sa révision de
+  référence : les ouvrages existants sont conservés, rouverts, régénérés et exportés à l'identique ; un écart est
+  signalé par la nouvelle règle de cohérence R-MAT-01 (alerte, recette). Compatibilité technique distincte de
+  l'autorisation ; isolation entre clients. Masquage d'une gamme : préférence d'affichage locale au poste
+  (`preferences_affichage.json`), sans effet sur les statuts ni les générations. API de session et routes
+  `/api/materiel/gammes`, `/api/materiel/gamme`, `/api/referentiel/politique-materiel`,
+  `/api/referentiel/politique-materiel/action`, `/api/materiel/masquage`. Écran au lot 5.
 - **Référentiel par client, lot 4 (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 14) : packages d'échange
   entre postes (`genvar/packages.py`), architecture locale, sans réseau ni base partagée. Un package est une archive .zip
   avec un manifeste versionné (format `ogias-package` v1, identifiant, date, auteur, version d'OGIAS et version

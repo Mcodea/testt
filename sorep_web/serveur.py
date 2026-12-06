@@ -237,7 +237,8 @@ class Application:
     HISTORIQUE_MAX = 30
     # Migration de référentiel (lot 2) : sauvegarde et retour arrière propres, pas d'annulation Ctrl+Z.
     SANS_HISTORIQUE = {"nouveau", "ouvrir", "fermer", "annuler", "retablir", "supprimer_ouvrage", "migrer_referentiel",
-                       "annuler_migration", "export_package", "apercu_import_package", "appliquer_import_package"}
+                       "annuler_migration", "export_package", "apercu_import_package", "appliquer_import_package",
+                       "politique_materiel_action", "masquer_gamme_web"}
     LIBELLES_ANNULATION = {
         "ajouter_equipement": "ajout d'équipement", "ajouter_equipements_serie": "création en série d'équipements", "rapprochement_action": "rapprochement", "modifier_equipement": "modification d'équipement",
         "supprimer_equipements": "suppression d'équipements", "dupliquer_equipement": "duplication d'équipement", "definir_ordre_export": "ordre d'export", "deplacer": "déplacement d'équipements",
@@ -471,6 +472,26 @@ class Application:
             raise RegleMetier("Ouvrez d'abord un ouvrage.")
         return {"etapes": self.s.parcours()}
 
+    def _avec_avertissements(self, reponse):
+        """Lot 3b : ajoute à la réponse les avertissements « déconseillée » de la sélection (absents sinon : réponse
+        identique à celle d'avant)."""
+        avert = self.s.prendre_avertissements_selection()
+        return {**reponse, "avertissements_politique": avert} if avert else reponse
+
+    @contextlib.contextmanager
+    def _politique_differee_en_conception(self, conception=None):
+        """Ouvrage en création (pas encore de référentiel) : le choix de la gamme est contrôlé au rattachement, selon
+        la politique du référentiel du standard choisi, et non selon celle de l'Atelier."""
+        if conception is None:
+            conception = (self.creation_en_attente or self.s.ouvrage.statut == "Brouillon") \
+                and not self.s.ouvrage.referentiel
+        precedent = self.s.controle_politique_differe
+        self.s.controle_politique_differe = bool(conception)
+        try:
+            yield
+        finally:
+            self.s.controle_politique_differe = precedent
+
     def _perimetre(self):
         """Périmètre des bibliothèques (lot 3) : référentiel de l'ouvrage ouvert, l'Atelier sans ouvrage."""
         from genvar.perimetres import de_ouvrage
@@ -552,9 +573,11 @@ class Application:
         c = self._charte_cible()
         if champ == "numero_ouvrage" and valeur and not charte.conforme(charte.motif(c, "numero_ouvrage"), valeur):
             raise RegleMetier(f"Numéro d’ouvrage invalide : {charte.consigne(c, 'numero_ouvrage')}.")
-        self.s.definir(champ, valeur)
+        self.s.prendre_avertissements_selection()
+        with self._politique_differee_en_conception():
+            self.s.definir(champ, valeur)
         self._sauver()
-        return {"champ": champ, "valeur": valeur}
+        return self._avec_avertissements({"champ": champ, "valeur": valeur})
 
     def equipement(self, q):
         e = self._eq(q["ident"])
@@ -855,6 +878,7 @@ class Application:
 
     def materiel_action(self, d):
         a = d.get("action")
+        self.s.prendre_avertissements_selection()
         if a == "appliquer":
             self.s.appliquer_materiel(d.get("profil"))
         elif a == "profil":
@@ -884,10 +908,11 @@ class Application:
         else:
             raise RegleMetier("Action inconnue.")
         self._sauver()
-        return {}
+        return self._avec_avertissements({})
 
     def modules_action(self, d):
         a = d.get("action")
+        self.s.prendre_avertissements_selection()
         if a == "ajouter":
             self.s.ajouter_module(d["rack"], d["position"], d["nature"], d["voies"], d.get("reference", ""))
         elif a == "modifier":
@@ -910,7 +935,7 @@ class Application:
         else:
             raise RegleMetier("Action inconnue.")
         self._sauver()
-        return {}
+        return self._avec_avertissements({})
 
     def exporter(self, q):
         """(nom de fichier, octets) d'un export Excel. Le dossier de travail est toujours effacé, même sur refus."""
@@ -1706,6 +1731,43 @@ class Application:
             raise RegleMetier(str(exc)) from None
         raise RegleMetier("Action inconnue.")
 
+    # ------------------------------------------------------------------ politique de sélection des matériels (lot 3b)
+    def selection_gammes_web(self, _):
+        """Gammes avec compatibilité technique, statut (politique de la révision de référence de l'ouvrage ouvert,
+        l'Atelier sans ouvrage), préférence d'affichage et propositions classées ; sources d'acquisition de la fiche
+        annotées ; références du catalogue de la gamme de l'ouvrage. Lecture seule."""
+        automates = ref_ident.lire(self._perimetre())["automates"]
+        r = self.s.selection_gammes([a for a in automates if isinstance(a, str)])
+        r["references"] = self.s.selection_references() if self.ouvert else None
+        return r
+
+    def etat_gamme_web(self, q):
+        """État d'une gamme ou d'une référence de la gamme pour l'ouvrage ouvert : statut, motif, compatibilité."""
+        gamme = str(q.get("gamme") or "").strip()
+        if not gamme:
+            raise RegleMetier("Indiquez la gamme.")
+        return self.s.politique_gamme(gamme, str(q.get("reference") or ""))
+
+    def politique_materiel_web(self, q):
+        """Politique de sélection du référentiel de l'ouvrage ouvert (l'Atelier sans ouvrage) : « publie »,
+        « brouillon » ou « R<n> »."""
+        source = str(q.get("source") or "publie")
+        if source not in ("publie", "brouillon") and not re.fullmatch(r"R\d{1,6}", source):
+            raise RegleMetier("Source : publie, brouillon ou R<numéro>.")
+        return self.s.politique_referentiel(source)
+
+    def politique_materiel_action(self, d):
+        """Statut d'une gamme (ou d'une référence) dans le BROUILLON du référentiel ; publié avec sa révision."""
+        if d.get("action", "definir") != "definir":
+            raise RegleMetier("Action inconnue.")
+        r = self.s.definir_politique_materiel(str(d.get("gamme") or ""), d.get("statut"), d.get("motif") or "",
+                                              str(d.get("reference") or ""))
+        return {"regle": r, "politique": self.s.politique_referentiel("brouillon")}
+
+    def masquer_gamme_web(self, d):
+        """Préférence d'affichage locale : masquer ou réafficher une gamme (sans effet sur les statuts)."""
+        return {"masquees": self.s.masquer_gamme(str(d.get("gamme") or ""), d.get("masquer", True) is True)}
+
     def journal_web(self, _):
         """Journal technique, consultable depuis l'aide (V1-7-06)."""
         return {"lignes": lire_journal(), "dossier": chemins.dossier_donnees(), "taille_max": JOURNAL_TAILLE_MAX,
@@ -2008,6 +2070,8 @@ class Application:
                     getattr(a, "code", ""))
         for a in self.s.anomalies_homonymes():           # P8 / R9 : autres ouvrages du même programme automate
             ajouter(a.etape, a.niveau, f"{a.repere} : {a.message}", a.ident_eq, getattr(a, "code", ""))
+        for a in self.s.anomalies_politique():           # lot 3b : écarts au standard du référentiel (R-MAT-01)
+            ajouter(a.etape, a.niveau, f"{a.repere} : {a.message}", a.ident_eq, a.code)
         if o.mode == "Neuf":
             # Adresses de variables manquantes : déjà signalées par les contrôles (« pas d'adresse »).
             # Les E/S ne sont accessibles qu'après validation de l'inventaire.
@@ -2263,9 +2327,12 @@ class Application:
                        "communication": communication, "revision": revision}
         chemin_initial, modifie_initial, catalogue_initial = self.s.chemin, self.s.modifie, self.s.catalogue
         self.s.ouvrage = nouveau
+        self.s.prendre_avertissements_selection()
         try:
-            for champ, valeur in changements.items():
-                self.s.definir(champ, valeur)
+            # lot 3b : en création, la gamme est contrôlée au rattachement (politique du référentiel du standard)
+            with self._politique_differee_en_conception(conception and not nouveau.referentiel):
+                for champ, valeur in changements.items():
+                    self.s.definir(champ, valeur)
             if action == "brouillon":
                 self.s.definir("statut", "Brouillon")
             elif action == "creer":
@@ -2297,8 +2364,8 @@ class Application:
         # Conversion brouillon -> ouvrage : l'ancien fichier reste récupérable en corbeille.
         if action == "creer" and chemin_initial and chemin_initial != self.s.chemin:
             projets.supprimer(chemin_initial)
-        return {"chemin": self.s.chemin, "statut": self.s.ouvrage.statut,
-                "creation_confirmee": action == "creer"}
+        return self._avec_avertissements({"chemin": self.s.chemin, "statut": self.s.ouvrage.statut,
+                                          "creation_confirmee": action == "creer"})
 
     def definir(self, d):
         champ = d["champ"]
@@ -2316,9 +2383,11 @@ class Application:
             messages = {k: f"Selon la charte de l'ouvrage : {charte.consigne(c, k)}." for k in motifs}
         if champ in motifs and valeur and not charte.conforme(motifs[champ], valeur):
             raise RegleMetier(messages[champ])
-        self.s.definir(champ, valeur)
+        self.s.prendre_avertissements_selection()
+        with self._politique_differee_en_conception():
+            self.s.definir(champ, valeur)
         self._sauver()
-        return {}
+        return self._avec_avertissements({})
 
     def uf(self, d):
         a = d.get("action")
@@ -3018,7 +3087,9 @@ ROUTES_GET = {"/api/session-locale": "session_locale", "/api/referentiel/cycle":
               "/api/referentiel/synchronisation": "synchronisation_referentiel", "/api/ouvrage/copies": "copies_ouvrage",
               "/api/referentiel/impact": "rapport_impact", "/api/referentiel/propagation": "apercu_propagation",
               "/api/referentiel/apercu-modele": "apercu_modele",
-              "/api/referentiel/rattachement": "rattachement_web", "/api/packages": "packages_web"}
+              "/api/referentiel/rattachement": "rattachement_web", "/api/packages": "packages_web",
+              "/api/materiel/gammes": "selection_gammes_web", "/api/materiel/gamme": "etat_gamme_web",
+              "/api/referentiel/politique-materiel": "politique_materiel_web"}
 ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer": "fermer",
                "/api/supprimer_ouvrage": "supprimer_ouvrage", "/api/definir": "definir",
                "/api/fiche-ouvrage": "fiche_ouvrage",
@@ -3035,6 +3106,8 @@ ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer"
                "/api/referentiel/migration/annuler": "annuler_migration",
                "/api/packages/export": "export_package", "/api/packages/import/apercu": "apercu_import_package",
                "/api/packages/import/appliquer": "appliquer_import_package",
+               "/api/referentiel/politique-materiel/action": "politique_materiel_action",
+               "/api/materiel/masquage": "masquer_gamme_web",
                # Anciennes routes conservées en réponse d'erreur explicite : pas de contournement possible.
                "/api/inventaire/apercu": "import_inventaire_ancien_desactive",
                "/api/inventaire/appliquer": "import_inventaire_ancien_desactive",

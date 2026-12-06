@@ -148,6 +148,11 @@ REGLES: dict[str, Regle] = {r.code: r for r in [
     Regle("R-ES-09", "Réserve d'un module sous le seuil", _A, _ES,
           "Trop peu de voies libres pour les évolutions futures.",
           "Ajouter une carte ou répartir les E/S."),
+    Regle("R-MAT-01", "Gamme ou matériel déconseillé ou interdit par le standard du référentiel", _A, _ES,
+          "Le client a déconseillé ou interdit cette gamme ou cette référence dans la révision de son référentiel à "
+          "laquelle l'ouvrage est rattaché : l'ouvrage existant est conservé, mais il s'écarte du standard.",
+          "Examiner l'écart avec le client : le justifier, ou choisir une gamme ou une référence autorisée (toute "
+          "nouvelle affectation d'un matériel interdit est refusée)."),
     Regle("R-ES-10", "Voie d'E/S non renseignée", _E, _ES,
           "Une E/S de l'inventaire validé n'a pas de voie : elle ne sera pas câblée.",
           "Implanter l'E/S dans l'écran Matériel."),
