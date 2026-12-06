@@ -18,7 +18,7 @@ NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
 
 COLONNES_SIGNAUX = ["Type", "Information", "Famille", "Code", "Type logique", "Unité", "E/S", "Organe",
                     "Alarme", "Présence", "Option", "Statut", "Remarque", "Source physique", "Logique automate",
-                    "Suffixe ES"]
+                    "Suffixe ES", "Libellé court", "Unités possibles"]
 COLONNES_TYPES = ["Code", "Désignation", "Catégorie", "Famille de la bibliothèque", "Options prévues", "Remarque",
                   "Domaine"]
 COLONNES_REGLES = ["Identifiant", "Type", "Libellé", "Si (tous présents)", "Propose", "Mode", "Logique automate"]
@@ -143,6 +143,10 @@ def importer(chemin):
                         "logique": val(ligne, "Logique automate")})
         if val(ligne, "Suffixe ES"):                  # facultatif : seulement les collisions de clé (D4)
             signaux[-1]["suffixe_es"] = val(ligne, "Suffixe ES").upper()
+        if val(ligne, "Libellé court"):               # facultatifs (06/12/2026)
+            signaux[-1]["libelle_court"] = val(ligne, "Libellé court")
+        if val(ligne, "Unités possibles"):
+            signaux[-1]["unites_possibles"] = [x.strip() for x in val(ligne, "Unités possibles").split(";") if x.strip()]
     regles = []
     if "Règles" in onglets:
         col, donnees = _tableau(onglets["Règles"], ["Identifiant", "Type", "Si (tous présents)", "Propose"])
@@ -166,14 +170,15 @@ def importer(chemin):
 def exporter(catalogue, chemin):
     s_lig = [[s["type"], s["information"], s["famille"], s["code"], s["type_logique"], s.get("unite", ""), s.get("es", ""),
               s.get("organe", ""), "Oui" if s.get("alarme") else "", s["presence"], s.get("option", ""), s.get("statut", ""),
-              s.get("remarque", ""), s.get("source", ""), s.get("logique", ""), s.get("suffixe_es", "")]
+              s.get("remarque", ""), s.get("source", ""), s.get("logique", ""), s.get("suffixe_es", ""),
+              s.get("libelle_court", ""), " ; ".join(s.get("unites_possibles", []))]
              for s in catalogue.signaux]
     t_lig = [[t["code"], t["designation"], t["categorie"], t.get("famille_biblio", "") or "—", " ; ".join(t.get("options", [])),
               t.get("remarque", ""), t.get("domaine", "")] for t in catalogue.types]
     r_lig = [[r.get("id", ""), r.get("type", ""), r.get("libelle", ""), " ; ".join(r.get("si", [])),
               " ; ".join(r.get("propose", [])), r.get("mode", ""), r.get("logique", "")] for r in catalogue.regles]
     ecrire_xlsx(chemin, [
-        ("Catalogue", COLONNES_SIGNAUX, s_lig, [7, 30, 8, 10, 9, 9, 9, 8, 8, 12, 22, 11, 50, 14, 60, 12]),
+        ("Catalogue", COLONNES_SIGNAUX, s_lig, [7, 30, 8, 10, 9, 9, 9, 8, 8, 12, 22, 11, 50, 14, 60, 12, 24, 20]),
         ("Types", COLONNES_TYPES, t_lig, [8, 30, 18, 22, 44, 62, 24]),
         ("Règles", COLONNES_REGLES, r_lig, [10, 7, 44, 34, 40, 13, 90]),
     ])

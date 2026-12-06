@@ -87,8 +87,8 @@ class TestConfigurationDebitmetre(unittest.TestCase):
         s2.exporter_liste_es(dest)
         from genvar.catalogue_excel import lire_xlsx
         feuilles=lire_xlsx(dest)
-        self.assertIn('Échelle analogique',feuilles['Liste des E/S'][0])
-        self.assertTrue(any('300' in str(col) and 'm³/h' in str(col) for r in feuilles['Liste des E/S'][1:] for col in r))
+        self.assertIn('Échelle analogique',feuilles['Liste des ES'][0])
+        self.assertTrue(any('300' in str(col) and 'm³/h' in str(col) for r in feuilles['Liste des ES'][1:] for col in r))
     def test_export_html_inclut_echelle_analogique(self):
         from genvar.export_liste_es import html_liste_es
         self.session.definir_analogique(self.eq.ident,'ES_DEB',

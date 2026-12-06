@@ -79,6 +79,34 @@ PRESENCES = ["Obligatoire", "Par défaut", "Option", "Règle"]
 SENS_ES = {"ET": ("TS", "CP", "ES"), "EA": ("TM", "CP", "ES"), "ST": ("TC", "ES"), "SA": ("TR", "ES")}
 
 
+LONGUEUR_MAX_UNITE = 24          # même borne que l'unité d'une échelle analogique (session.definir_analogique)
+FAMILLES_MESURE = ("TM", "TR", "RTR", "CP")
+
+
+def anomalies_unites_libelle(s):
+    """Champs facultatifs du 06/12/2026 : `unites_possibles` (liste d'unités proposées pour une valeur numérique,
+    l'unité par défaut en fait partie ou est vide) et `libelle_court` (plus court que l'information, 40 caractères
+    au plus). Aucune unité n'est convertie : la liste ne fait que proposer."""
+    msg = []
+    if "unites_possibles" in s:
+        u = s["unites_possibles"]
+        if not isinstance(u, list) or not all(isinstance(x, str) and x.strip() and len(x) <= LONGUEUR_MAX_UNITE for x in u):
+            msg.append(f"unités possibles : liste d'unités non vides de {LONGUEUR_MAX_UNITE} caractères au plus attendue")
+        elif len(set(u)) != len(u):
+            msg.append("unités possibles : unité citée deux fois")
+        elif u and s.get("famille") not in FAMILLES_MESURE:
+            msg.append("unités possibles réservées à une valeur numérique (TM, TR, RTR, CP)")
+        elif u and s.get("unite") and s["unite"] not in u:
+            msg.append(f"unité par défaut « {s['unite']} » absente des unités possibles ({', '.join(u)})")
+    if "libelle_court" in s:
+        c = s["libelle_court"]
+        if not isinstance(c, str):
+            msg.append("libellé court : texte attendu")
+        elif c and (len(c) >= len(s.get("information") or "") or len(c) > 40):
+            msg.append(f"libellé court « {c} » : plus court que l'information et de 40 caractères au plus")
+    return msg
+
+
 def sens_incoherent(famille, es):
     """Message si le point d'E/S ne correspond pas au sens de la famille, sinon chaîne vide.
     Une variable interne déclarée n'a aucun point physique : voir ``anomalies_interne``."""
@@ -203,6 +231,7 @@ class Catalogue:
                                         or not re.match(r"^[A-Z0-9]+(_[A-Z0-9]+)*$", s["suffixe_es"])):
                 msg.append(f"Type {s['type']}, signal {s['famille']}_{s['code']} : suffixe ES « {s['suffixe_es']} » "
                            "réservé à une E/S physique, en majuscules et chiffres séparés par « _ ».")
+            msg.extend(f"Type {s['type']}, signal {s['famille']}_{s['code']} : {m}." for m in anomalies_unites_libelle(s))
             cle = (s["type"], s["famille"], s["code"])
             if cle in cles:
                 msg.append(f"Type {s['type']} : {s['famille']}_{s['code']} en double.")

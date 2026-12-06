@@ -10278,6 +10278,34 @@
    "type_nouveau": "XV",
    "nouvelle": "TS_DEF_CPL",
    "motif": "A1 approuvé le 23/11/2026 : renommage pour harmoniser le code de l'E/S avec la bibliothèque V1."
+  },
+  {
+   "type": "PM",
+   "ancienne": "TM_FREQ",
+   "type_nouveau": "PM",
+   "nouvelle": "TM_FRQ",
+   "motif": "Décision du 06/12/2026 : FREQ → FRQ et TEMP → TMP (abréviations harmonisées)."
+  },
+  {
+   "type": "PM",
+   "ancienne": "TR_FREQ",
+   "type_nouveau": "PM",
+   "nouvelle": "TR_FRQ",
+   "motif": "Décision du 06/12/2026 : FREQ → FRQ et TEMP → TMP (abréviations harmonisées)."
+  },
+  {
+   "type": "PM",
+   "ancienne": "RTR_FREQ",
+   "type_nouveau": "PM",
+   "nouvelle": "RTR_FRQ",
+   "motif": "Décision du 06/12/2026 : FREQ → FRQ et TEMP → TMP (abréviations harmonisées)."
+  },
+  {
+   "type": "TT",
+   "ancienne": "TM_TEMP",
+   "type_nouveau": "TT",
+   "nouvelle": "TM_TMP",
+   "motif": "Décision du 06/12/2026 : FREQ → FRQ et TEMP → TMP (abréviations harmonisées)."
   }
  ]
 }

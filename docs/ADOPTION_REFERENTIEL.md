@@ -28,6 +28,14 @@ l'annulation vers un autre projet. Les copies sur disque restent disponibles.
 Pour reprendre une copie après réouverture de l'application, conserver le fichier
 courant puis ouvrir la sauvegarde téléchargée au format JSON comme un ouvrage.
 
+## Renommages du 06/12/2026 (FREQ → FRQ, TEMP → TMP)
+
+PM.TM_FREQ, TR_FREQ, RTR_FREQ deviennent TM_FRQ, TR_FRQ, RTR_FRQ et TT.TM_TEMP devient TM_TMP
+(`validation/referentiel/decision_2026-12-06.json`). Les correspondances sont déclarées dans le
+référentiel : un ouvrage enregistré avec les anciennes clés s'ouvre inchangé, l'aperçu liste ces
+renommages et l'adoption ci-dessus reporte adresses %MW, voies, commentaires et unités choisies
+(`tests/test_decisions_0612.py`).
+
 ## Limites volontaires
 
 - Les signaux d'un **modèle figé** restent ceux de ce modèle : adopter le catalogue

@@ -23,7 +23,7 @@ from datetime import datetime
 from .catalogue import Catalogue
 from .modele import modele_fige, suffixe_physique
 
-CHAMPS_DICT = ("adresses", "adresses_es", "commentaires", "libelles", "motifs", "es_meta")
+CHAMPS_DICT = ("adresses", "adresses_es", "commentaires", "libelles", "motifs", "es_meta", "unites_mesure")
 CHAMPS_LISTE = ("exclus", "validees", "acceptes", "ordre_export")
 # Champs dont la présence d'une clé signifie « données à conserver » ; l'ordre d'export n'en fait pas partie
 # (il suit un renommage, mais une clé qui disparaît en sort sans perte).

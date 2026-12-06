@@ -128,7 +128,7 @@ class TestPompes(Base):
         n = self.noms(pm)
         for nom in ("TS_F999RV11PM01_MA", "TS_F999RV11PM01_DEFTH", "CP_F999RV11PM01_HF", "CP_F999RV11PM01_NDEM"):
             self.assertIn(nom, n)
-        self.assertNotIn("TM_F999RV11PM01_FREQ", n)
+        self.assertNotIn("TM_F999RV11PM01_FRQ", n)
         self.assertEqual(n["CP_F999RV11PM01_HF"].type_logique, "DINT")
         self.assertIn("retour de marche", n["CP_F999RV11PM01_HF"].logique)
         self.assertEqual(self.points(pm)["ET_F999RV11PM01_MA"].variable, "TS_F999RV11PM01_MA")
@@ -137,17 +137,17 @@ class TestPompes(Base):
     def test_5_pompe_sur_variateur(self):
         pm = self.eq("PM", options=["Variateur", "Télécommandée"])
         n = self.noms(pm)
-        for nom in ("TM_F999RV11PM01_FREQ", "TR_F999RV11PM01_FREQ", "RTR_F999RV11PM01_FREQ", "TS_F999RV11PM01_DEFVAR",
+        for nom in ("TM_F999RV11PM01_FRQ", "TR_F999RV11PM01_FRQ", "RTR_F999RV11PM01_FRQ", "TS_F999RV11PM01_DEFVAR",
                     "TC_F999RV11PM01_MA"):
             self.assertIn(nom, n)
-        self.assertEqual(n["TR_F999RV11PM01_FREQ"].nom_es, "SA_F999RV11PM01_CONS_FRQ")
-        self.assertEqual(n["TM_F999RV11PM01_FREQ"].type_logique, "REAL")
+        self.assertEqual(n["TR_F999RV11PM01_FRQ"].nom_es, "SA_F999RV11PM01_CONS_FRQ")
+        self.assertEqual(n["TM_F999RV11PM01_FRQ"].type_logique, "REAL")
         p = self.props(pm)
-        self.assertEqual(p["RTR_FREQ"].etat, "retenu")
-        self.assertIn("GEN-01", p["RTR_FREQ"].raison)
+        self.assertEqual(p["RTR_FRQ"].etat, "retenu")
+        self.assertIn("GEN-01", p["RTR_FRQ"].raison)
         self.assertEqual(p["TS_DEFDEM"].etat, "proposé")           # commande + retour → défaut démarrage proposé
         a = self.adresser()
-        tr, rtr = a["TR_F999RV11PM01_FREQ"], a["RTR_F999RV11PM01_FREQ"]
+        tr, rtr = a["TR_F999RV11PM01_FRQ"], a["RTR_F999RV11PM01_FRQ"]
         self.assertEqual(int(tr[3:]) % 2, 0)                       # REAL : adresse paire
         self.assertEqual(int(rtr[3:]) - 4000, int(tr[3:]) - 100)   # miroir TR / RTR
         self.sans_doublon()

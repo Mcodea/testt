@@ -23,6 +23,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from .export_xlsx import en_texte
 from .modele import unite_signal
 
 NATURE_FEUILLE = {"ET": "ETOR", "ST": "STOR", "EA": "EANA", "SA": "SANA"}
@@ -188,7 +189,7 @@ def _feuille_carte(wb, ouvrage, m, occupants, eqs, ufs, reserve_min):
             valeurs = [adresse, _echelle(p) if ana else (p.sens or "à définir"), _organe(ouvrage, p, eqs, ufs),
                        p.information or p.designation or p.commentaire, p.repere, "", p.nom, "", 0]
         for i, val in enumerate(valeurs, start=1):
-            c = ws.cell(r, i, val)
+            c = en_texte(ws.cell(r, i, val))                # valeur des données : jamais une formule
             c.border = BORD
             c.font = _f(i in (1, 7), 10, "1F2937")
             c.alignment = _centre(False) if i in (1, 5, 6) else _gauche()
@@ -242,7 +243,7 @@ def _feuille_architecture(ws, ouvrage, racks, cartes, feuilles, plateforme, rese
         r = 6 + k
         ws.cell(r, 2, lib).font = _f(True, 10, "526176")
         ws.merge_cells(start_row=r, start_column=3, end_row=r, end_column=7)
-        c = ws.cell(r, 3, val if connu else (val or "à renseigner"))
+        c = en_texte(ws.cell(r, 3, val if connu else (val or "à renseigner")))
         c.font = _f(connu, 10, "1F2937" if connu else "A84A00", italique=not connu)
         c.alignment = _gauche(False)
         for col in range(3, 8):
@@ -258,7 +259,7 @@ def _feuille_architecture(ws, ouvrage, racks, cartes, feuilles, plateforme, rese
         cpu = set(rack.get("cpu", []))
         ws.cell(r0, 2, f"Rack {n}").font = _f(True, 12, BLEU_NUIT)
         ws.merge_cells(start_row=r0, start_column=3, end_row=r0, end_column=3 + positions)
-        ws.cell(r0, 3, f"{rack.get('reference', '')} · {positions} emplacements").font = _f(False, 10, "526176")
+        en_texte(ws.cell(r0, 3, f"{rack.get('reference', '')} · {positions} emplacements")).font = _f(False, 10, "526176")
         r_res, r_pos, r_mod, r_nat = r0 + 1, r0 + 2, r0 + 3, r0 + 4
         ws.cell(r_res, 2, "Réserve de la carte").font = _f(False, 9, "526176")
         ws.cell(r_pos, 2, "Emplacement").font = _f(True, 9, "526176")
@@ -339,7 +340,7 @@ def _case(ws, r_pos, r_mod, r_nat, col, pos, texte, role, teinte, double=False, 
             ws.merge_cells(start_row=r, start_column=col, end_row=r, end_column=fin)
     p = ws.cell(r_pos, col, pos)
     p.font, p.alignment = _f(True, 9, "FFFFFF"), _centre(False)
-    m = ws.cell(r_mod, col, texte)
+    m = en_texte(ws.cell(r_mod, col, texte))
     m.font, m.alignment = _f(True, 10, couleur_texte), _centre(True, rotation=90)
     n = ws.cell(r_nat, col, role)
     n.font, n.alignment = _f(False, 8, "526176"), _centre(False)
@@ -368,7 +369,7 @@ def _feuille_hors_cartes(wb, ouvrage, points, eqs, ufs):
         situation = "Par communication (pas de voie)" if p.raccordement == "Communication" else "Sans voie : à implanter à l'étape Matériel"
         for i, val in enumerate([p.repere, p.point, _organe(ouvrage, p, eqs, ufs),
                                  p.information or p.designation or p.commentaire, p.nom, situation], start=1):
-            c = ws.cell(r, i, val)
+            c = en_texte(ws.cell(r, i, val))
             c.border, c.alignment, c.font = BORD, _gauche(), _f(False, 10)
         ws.row_dimensions[r].height = 30
         r += 1

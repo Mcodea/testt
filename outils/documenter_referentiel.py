@@ -1,4 +1,4 @@
-"""Génère REFERENTIEL.md : liste lisible des types, signaux et règles du référentiel livré.
+"""Génère docs/REFERENTIEL.md : liste lisible des types, signaux et règles du référentiel livré.
 
     py outils/documenter_referentiel.py
 """
@@ -32,13 +32,16 @@ def main():
         if t.get("remarque"):
             l += [t["remarque"], ""]
         if sig:
-            l += ["| Famille | Code | Information | Type | E/S | Présence | ⚙ |", "|---|---|---|---|---|---|---|"]
+            l += ["| Famille | Code | Information | Type | Unité | E/S | Présence | ⚙ |", "|---|---|---|---|---|---|---|---|"]
             calcules = {c for r in cat.regles if r.get("type") == t["code"] and r.get("mode") == "proposition"
                         for c in r.get("propose", [])}
             for s in sorted(sig, key=lambda s: 0 if s["famille"] == "ES" else 1):
                 es = f"← {s['source']}" if s.get("source") else (s.get("es") if s.get("es") != "Interne" else "")
                 pres = s["presence"] + (f" ({s['option']})" if s.get("option") else "")
-                l.append(f"| {s['famille']} | {s['code']} | {s['information']} | {s.get('type_logique', '')} | {es} | "
+                info = s["information"] + (f" *(court : {s['libelle_court']})*" if s.get("libelle_court") else "")
+                unite = s.get("unite") or ("à choisir" if s.get("unites_possibles") else "")
+                unite += f" ({', '.join(s['unites_possibles'])} ou autre)" if s.get("unites_possibles") else ""
+                l.append(f"| {s['famille']} | {s['code']} | {info} | {s.get('type_logique', '')} | {unite} | {es} | "
                          f"{pres} | {'⚙' if s.get('logique') or (s['famille'] + '_' + s['code']) in calcules else ''} |")
             l.append("")
         regles = [r for r in cat.regles if r.get("type") == t["code"]]
@@ -52,8 +55,8 @@ def main():
     if generiques:
         l += ["## Règles communes à tous les types", ""]
         l += [f"- `{r['id']}` *{r['mode']}* — {r['libelle']} : {r.get('logique', '')}" for r in generiques]
-    (RACINE / "REFERENTIEL.md").write_text("\n".join(l) + "\n", encoding="utf-8")
-    print("REFERENTIEL.md généré.")
+    (RACINE / "docs" / "REFERENTIEL.md").write_text("\n".join(l) + "\n", encoding="utf-8")
+    print("docs/REFERENTIEL.md généré.")
 
 
 if __name__ == "__main__":

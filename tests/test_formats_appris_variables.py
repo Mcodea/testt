@@ -19,10 +19,12 @@ SUPERVISION_MW = ("Tag;Address;DataType;Description;Alarm;Access\r\n"
                   "P1_RUN;%MW100.0;BOOL;Pompe 1 en marche;0;R\r\n"
                   "P1_FAULT;%MW100.1;BOOL;Pompe 1 défaut;1;R\r\n"
                   "V1_OPEN_CMD;%MW200.0;BOOL;Vanne 1 ouvrir;0;W\r\n"
-                  "LEVEL;%MW300;REAL;Niveau;0;R\r\n").encode("cp1252")
+                  "LEVEL;%MW300;REAL;Niveau;0;R\r\n"
+                  "COUNTER;%MW400;DINT;Compteur;0;R\r\n").encode("cp1252")
 IHM_REGISTRE = ("Name,Register,Type,Text,Unit\n"
                 "RUN,100.0,Bit,Marche,\n"
-                "LEVEL,300,Float,Niveau,m\n").encode("utf-8")
+                "LEVEL,300,Float,Niveau,m\n"
+                "HOURS,400,DInt,Heures,h\n").encode("utf-8")
 
 
 def b64(octets):
@@ -44,6 +46,10 @@ class Base(unittest.TestCase):
             i = app.ajouter_equipement({"type": t, "numero": n, "se": "00"})["ident"]
             if t == "MV":
                 app.s.ouvrage.equipement(i).options = ["Télécommandée"]
+            for pt in app.equipement({"ident": i}).get("signaux_es", []):   # unité de la télémesure : échelle de l'E/S
+                if pt["point"] in ("EA", "SA") and pt["retenu"]:
+                    app.configurer_equipement({"action": "analogique", "ident_eq": i, "cle": pt["cle"], "params": {
+                        "signal_min": 4, "signal_max": 20, "phys_min": 0, "phys_max": 6, "unite": "m"}})
             app.decider_proposition({"ident_eq": i, "decision": "retenir"})
         self.s = app.s
         self.s.ouvrage.supervision = "TOPKAPI"
@@ -72,7 +78,7 @@ class TestAnalyseVariables(Base):
         self.assertEqual(a["adresse"]["reconnue"], "%MW mot.bit")
         self.assertEqual(a["adresse"]["gabarits"]["TS"], "%MW{MOT}.{BIT}")
         self.assertEqual(a["adresse"]["gabarits"]["TM"], "%MW{MOT}")
-        self.assertEqual((a["types"]["TS"], a["types"]["TM"], a["types"]["CP"]), ("BOOL", "REAL", ""))
+        self.assertEqual((a["types"]["TS"], a["types"]["TM"], a["types"]["CP"]), ("BOOL", "REAL", "DINT"))
         self.assertEqual((a["sens"]["TS"], a["sens"]["TC"], a["sens"]["TR"]), ("R", "W", "W"))
         self.assertEqual(a["alarme"], {"oui": "1", "non": "0"})
 

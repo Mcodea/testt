@@ -4,7 +4,7 @@ Généré par `outils/brouillon_a1.py` : ne pas modifier à la main. **Publié l
 
 - Clés de signaux renommées dans le candidat : **39** (pour les 38 renommages approuvés sur 57 ; refusés : 19).
 - Ajouts : **48 appliqués** (« Ajouts : tous approuvés »), 1 refusé(s) (`TT.EA.TMP.2`, sonde PT100 : la température se mesure en 4-20 mA ou 0-10 V).
-- Contrôles du dépôt de référentiel : 0 erreur(s), 24 alerte(s) ; 0 clé(s) en double.
+- Contrôles du dépôt de référentiel : 0 erreur(s), 20 alerte(s) ; 0 clé(s) en double.
 
 ## Renommages appliqués
 
@@ -58,11 +58,11 @@ Chaque E/S est un signal physique (`ES_…`) avec son information de télétrans
 
 ## Revue de cohérence (06/12/2026)
 
-Version publiée : « 2026-11-11 référentiel V2 (noms physiques, CT consolidé dans FT, règles documentaires, profil VANNE_MV) + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts) ».
+Version publiée : « 2026-11-11 référentiel V2 (noms physiques, CT consolidé dans FT, règles documentaires, profil VANNE_MV) + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts) + décisions du 06/12/2026 ».
 
 - Chaque information de télétransmission ajoutée cite son E/S (`source`) : le point physique porte sa variable.
-- Informations de supervision raccourcies (32) ; une E/S dont « libellé (précision) » dépasse 40 caractères prend la précision seule.
-- Unités : AB.TM_PRE bar, FV.TM_POS %, FV.TR_POS %, FV.RTR_POS %, VV.TM_FRQ Hz, VV.TR_FRQ Hz, VV.RTR_FRQ Hz, VV.TM_INT A, CE.CP_ENER kWh ; FI.TM_PRE_DIF, UV.TM_INT_UV et DG.TM_VAL restent à renseigner (question à l'utilisateur).
+- Informations de supervision reformulées (32) ; une E/S dont « libellé (précision) » dépasse 40 caractères prend la précision seule (plus explicite ; aucun texte tronqué).
+- Unités : AB.TM_PRE bar, FV.TM_POS %, FV.TR_POS %, FV.RTR_POS %, VV.TM_FRQ Hz, VV.TR_FRQ Hz, VV.RTR_FRQ Hz, VV.TM_INT A, CE.CP_ENER kWh ; FI.TM_PRE_DIF, UV.TM_INT_UV et DG.TM_VAL : voir les décisions du 06/12/2026.
 - Suffixes d'E/S : UV.ES_CMD_MA `MA`, VV.ES_CMD_MA `MA`, PM.ES_CMD_ACQ `ACQ`, VV.ES_CMD_ACQ `ACQ`, FV.ES_FDC_FER `FER`, FV.ES_FDC_OUV `OUV`, FV.ES_CONS_POS `POS`.
 - Options : DG « Valeur de l'analyseur / détecteur » → « Mesure de concentration » ; AB « Niveau bas » → « Contacts de niveau », « Niveau haut » → « Contacts de niveau » ; VV « Fréquence » → « Retour de fréquence », « Intensité » → « Mesure d'intensité ».
 - AR.TS_DEF_PARAF : en alarme (catégorie sécurité/défaut).
@@ -73,6 +73,37 @@ Version publiée : « 2026-11-11 référentiel V2 (noms physiques, CT consolidé
 - AB.TS_DEF : défaut capteur proposé par ES_PRE (alarme).
 - FI.TS_DEF : défaut capteur proposé par ES_PRE_DIF (alarme).
 - UV.TS_DEF_CAPT : défaut capteur proposé par ES_INT_UV (alarme).
+
+## Décisions du 06/12/2026
+
+Source : `validation/referentiel/decision_2026-12-06.json` (`decision_a1.json` n'est pas modifiée).
+
+- Unités : Ne jamais convertir entre unités non équivalentes ; l'unité est une caractéristique de chaque mesure. Le référentiel propose une liste (unites_possibles) et une unité par défaut ; l'unité reste modifiable par équipement (liste proposée, saisie libre acceptée). Aucune valeur numérique n'est convertie.
+- Renommages : FREQ → FRQ et TEMP → TMP dans les clés du référentiel. Les ouvrages existants gardent leur référentiel figé ; la reprise passe par l'adoption contrôlée (correspondances ancienne → nouvelle : aperçu, confirmation, sauvegarde, retour arrière, adresses conservées). Jamais de renommage silencieux.
+- Défauts capteur : Défaut capteur d'une mesure analogique (pattern « Entrée analogique → défaut capteur ») étendu aux DG, VV et FV comme information OPTIONNELLE : proposée seulement si l'entrée analogique est retenue (instrumentation présente), jamais retenue d'office (règle en mode « proposition »). Clés distinctes du défaut équipement (TS_DEF) déjà en service.
+- Libellés : Rien n'est raccourci dans le référentiel central : l'information garde son libellé complet. Un champ optionnel « libelle_court » (catalogue contrôlé, éditable) sert aux sorties soumises à une contrainte de longueur ; à défaut, la sortie refuse ou signale explicitement : jamais de troncature silencieuse.
+
+Vocabulaire des défauts et alarmes :
+
+- **Défaut capteur** : la mesure analogique est invalide (hors plage, rupture) : TS_DEF (PT, LT, FT, AT, TT, AB, FI) ou TS_DEF_CAPT… quand TS_DEF désigne déjà le défaut de l'équipement.
+- **Défaut équipement** : défaut de l'appareil lui-même, remonté par son contact ou calculé : libellé « Défaut <équipement> » (Défaut détecteur, Défaut variateur, Défaut actionneur, Défaut réacteur).
+- **Défaut communication** : perte de liaison avec un appareil communicant : libellé « Défaut communication <équipement> » (aucun signal de ce type ajouté par cette décision).
+- **Alarme de seuil** : comparaison d'une mesure à un seuil : libellé de la grandeur et du seuil (Pression haute, Seuil 1 atteint…).
+
+Appliqué :
+
+- PM.TM_FREQ → PM.TM_FRQ (correspondance déclarée pour l'adoption contrôlée).
+- PM.TR_FREQ → PM.TR_FRQ (correspondance déclarée pour l'adoption contrôlée).
+- PM.RTR_FREQ → PM.RTR_FRQ (correspondance déclarée pour l'adoption contrôlée).
+- TT.TM_TEMP → TT.TM_TMP (correspondance déclarée pour l'adoption contrôlée).
+- FI.TM_PRE_DIF : unité « bar », possibles bar, mbar, Pa, kPa (saisie libre acceptée, aucune conversion).
+- UV.TM_INT_UV : unité « W/m² », possibles W/m², mW/cm², % (saisie libre acceptée, aucune conversion).
+- DG.TM_VAL : unité « à choisir par équipement », possibles ppm, % LIE, % vol (saisie libre acceptée, aucune conversion).
+- DG.TS_DEF_CAPT « Défaut capteur de concentration » : proposé (jamais retenu d'office) quand ES_VAL est retenue.
+- VV.TS_DEF_CAPT_FRQ « Défaut capteur de fréquence » : proposé (jamais retenu d'office) quand ES_FRQ est retenue.
+- VV.TS_DEF_CAPT_INT « Défaut capteur d'intensité » : proposé (jamais retenu d'office) quand ES_INT est retenue.
+- FV.TS_DEF_CAPT « Défaut capteur de position » : proposé (jamais retenu d'office) quand ES_POS est retenue.
+- MV.TS_DEFMNV : libellé court « Défaut de manœuvre » (information complète conservée).
 
 ## Renommages refusés (conservés tels quels)
 

@@ -8,6 +8,22 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Décisions du référentiel du 06/12/2026** (`validation/referentiel/decision_2026-12-06.json`, générées par
+  `outils/brouillon_a1.py` puis publiées) :
+  - **Unité au choix par équipement** : FI.TM_PRE_DIF en bar par défaut (bar, mbar, Pa, kPa), UV.TM_INT_UV en W/m²
+    (W/m², mW/cm², %), DG.TM_VAL sans défaut (ppm, % LIE, % vol). Le référentiel déclare `unites_possibles` (contrôlé) ;
+    la fiche de l'équipement propose la liste et accepte une saisie libre ; l'unité choisie alimente les variables et la
+    télétransmission. Aucune valeur n'est convertie : une échelle analogique déjà saisie dans une autre unité bloque le
+    changement ; une mesure sans unité prend celle de son échelle. Contrôle R-VAR-12 « unité de mesure à choisir ».
+  - **Renommages FREQ → FRQ et TEMP → TMP** : PM.TM_FREQ, TR_FREQ, RTR_FREQ → TM_FRQ, TR_FRQ, RTR_FRQ ; TT.TM_TEMP →
+    TM_TMP. Correspondances déclarées : un ouvrage existant s'ouvre inchangé et reprend les nouvelles clés par l'adoption
+    contrôlée (aperçu, confirmation, sauvegarde, retour arrière, adresses, voies et commentaires conservés).
+  - **Défauts capteur optionnels** des mesures DG (TS_DEF_CAPT), VV (TS_DEF_CAPT_FRQ, TS_DEF_CAPT_INT) et FV
+    (TS_DEF_CAPT) : proposés seulement si l'entrée analogique est retenue, jamais retenus d'office ; clés et libellés
+    distincts du défaut équipement (TS_DEF).
+  - **Libellé court** (`libelle_court`, facultatif, contrôlé, éditable, colonnes Excel du référentiel) : utilisé quand un
+    libellé de supervision dépasse la limite de l'outil. Le libellé TOPKAPI proposé n'est plus jamais tronqué : sans
+    libellé court, il reste complet et R-VAR-10 le signale.
 - **Annuler / rétablir** (Ctrl+Z, Ctrl+Y, menu Édition) : 30 dernières modifications de l'ouvrage, enregistrées dans
   le fichier ; un indice livré n'est jamais annulé.
 - **Copies de sauvegarde** consultables et restaurables : Fichier › Copies de sauvegarde.

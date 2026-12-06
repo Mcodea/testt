@@ -58,7 +58,9 @@ class TestControlExpert(Base):
         with self.assertRaises(ce.FormatInvalide):
             ce.xsy([ce.VariableCE("A", "%MW1", "INT", "x")], "P", commentaire="ouvrage\x0b")
         s, e = _neuf_adresse()
-        s.definir_textes(e.ident, s.variables()[0].cle, commentaire="Pompe\x01")
+        with self.assertRaises(RegleMetier):                 # refusé à la saisie…
+            s.definir_textes(e.ident, s.variables()[0].cle, commentaire="Pompe\x01")
+        e.commentaires[s.variables()[0].cle] = "Pompe\x01"   # …mais un ouvrage plus ancien peut le contenir
         chemin = os.path.join(self.d, "v.xsy")
         with self.assertRaises(RegleMetier):
             s.exporter_xsy(chemin)
@@ -113,7 +115,9 @@ class TestTopkapi(Base):
     def test_libelle_sur_deux_lignes_refuse_proprement(self):
         s, e = _neuf_adresse()
         s.declarer_protocole(True, 0)
-        s.definir_textes(e.ident, s.variables()[0].cle, libelle="ligne1\nligne2")
+        with self.assertRaises(RegleMetier):
+            s.definir_textes(e.ident, s.variables()[0].cle, libelle="ligne1\nligne2")
+        e.libelles[s.variables()[0].cle] = "ligne1\nligne2"   # ouvrage d'une version antérieure
         z = os.path.join(self.d, "t.zip")
         with self.assertRaises(RegleMetier):
             s.exporter_topkapi(z)
@@ -167,7 +171,7 @@ class TestExcel(Base):
 
     def test_export_variables_avec_commentaire_saisi_reste_lisible(self):
         s, e = _neuf_adresse()
-        s.definir_textes(e.ident, s.variables()[0].cle, commentaire="Pompe\x01 & <A>")
+        e.commentaires[s.variables()[0].cle] = "Pompe\x01 & <A>"   # ouvrage d'une version antérieure
         chemin = os.path.join(self.d, "v.xlsx")
         s.exporter_excel(chemin)
         self._xml_valides(chemin)

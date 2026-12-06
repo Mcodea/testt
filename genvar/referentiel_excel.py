@@ -52,10 +52,12 @@ C_TYPES = [("ID type", "code", 10, None, True), ("Désignation", "designation", 
 C_SIGNAUX = [("ID signal", "_id", 24, None, False), ("Ordre", "_ordre", 7, None, True),
              ("Type", "type", 8, "Type", True), ("Modèle (vide = tout le type)", "_portee", 22, None, True),
              ("Famille", "famille", 8, "Famille", True), ("Code", "code", 12, None, True),
-             ("Information", "information", 34, None, True), ("Nature E/S", "es", 10, "E/S", True),
+             ("Information", "information", 34, None, True),
+             ("Libellé court (facultatif)", "libelle_court", 24, None, True), ("Nature E/S", "es", 10, "E/S", True),
              ("Organe", "organe", 8, "Organe", True), ("Suffixe ES (facultatif)", "suffixe_es", 14, None, True),
              ("Type logique", "type_logique", 11, "Type logique", True),
-             ("Unité", "unite", 8, None, True), ("Alarme", "alarme", 8, "Oui/Non", True),
+             ("Unité", "unite", 8, None, True), ("Unités possibles (séparées par ;)", "unites_possibles", 20, None, True),
+             ("Alarme", "alarme", 8, "Oui/Non", True),
              ("Présence", "presence", 12, "Présence", True), ("Option", "option", 22, None, True),
              ("Statut", "statut", 11, "Statut", True), ("Source physique", "source", 14, None, True),
              ("Logique automate", "logique", 60, None, True), ("Remarque", "remarque", 30, None, True),
@@ -95,7 +97,9 @@ LISTES = {"Famille": FAMILLES_CATALOGUE, "Présence": PRESENCES, "E/S": POINTS_E
           "Nature lexique": list(_lexique.NATURES), "Gouvernance": list(GOUVERNANCES), "E/S physique": list(_dico.NATURES)}
 
 CHAMPS_SIGNAL = ("type", "information", "famille", "code", "type_logique", "unite", "es", "alarme", "presence",
-                 "option", "statut", "remarque", "organe", "source", "logique", "suffixe_es")
+                 "option", "statut", "remarque", "organe", "source", "logique", "suffixe_es", "libelle_court",
+                 "unites_possibles")
+CHAMPS_SIGNAL_FACULTATIFS = ("libelle_court", "unites_possibles")     # 06/12/2026 : absents du JSON s'ils sont vides
 CHAMPS_TYPE = ("code", "designation", "categorie", "famille_biblio", "options", "remarque", "domaine")
 CHAMPS_REGLE = ("id", "type", "libelle", "si", "propose", "mode", "logique", "gouvernance")
 CHAMPS_LIGNE = ("id", "role", "libelle", "suffixe", "format", "unite", "commentaire")
@@ -111,6 +115,7 @@ class ReferentielInvalide(ValueError):
 def _signal(s):
     d = {k: s.get(k, "") for k in CHAMPS_SIGNAL}
     d["alarme"] = bool(s.get("alarme"))
+    d["unites_possibles"] = list(s.get("unites_possibles") or [])
     return d
 
 
@@ -452,6 +457,7 @@ def lire(chemin):
              "alarme": oui(v.get("alarme", "")), "presence": v.get("presence", ""), "option": v.get("option", ""),
              "statut": v.get("statut", ""), "remarque": v.get("remarque", ""), "organe": v.get("organe", "").upper(),
              "suffixe_es": v.get("suffixe_es", "").upper(),
+             "libelle_court": v.get("libelle_court", ""), "unites_possibles": _liste(v.get("unites_possibles", "")),
              "source": v.get("source", "").upper(), "logique": v.get("logique", ""), "_portee": v.get("_portee", ""),
              "_r": r, "_o": _ordre(lect, "Signaux", r, v.get("_ordre", ""), 10 ** 9 + r), "_id_lu": v.get("_id", "")}
         if not (s["type"] and s["famille"] and s["code"]):
@@ -609,6 +615,9 @@ def controler(nouveau, actuel, lect):
         _dans(lect, "Signaux", r, "Organe", s["organe"], ORGANES)
         if not s["information"]:
             E("Signaux", r, "Information (libellé) vide.")
+        from .catalogue import anomalies_unites_libelle
+        for m in anomalies_unites_libelle({k: v for k, v in s.items() if k not in CHAMPS_SIGNAL_FACULTATIFS or v}):
+            E("Signaux", r, m + ".")
         if not s["code"].replace("_", "").isalnum():
             E("Signaux", r, f"code « {s['code']} » : lettres, chiffres et _ seulement.")
         if s["famille"] == "ES" and s["es"] not in ("ET", "ST", "EA", "SA"):
@@ -701,11 +710,16 @@ def controler(nouveau, actuel, lect):
 
 
 # ============================================================================ construction et différences
+def _signal_json(s):
+    """Signal du classeur → JSON : les champs facultatifs vides n'y figurent pas (comme dans le référentiel livré)."""
+    return {k: s[k] for k in CHAMPS_SIGNAL if k not in CHAMPS_SIGNAL_FACULTATIFS or s.get(k)}
+
+
 def construire(nouveau, actuel_catalogue, actuel_modeles):
     """(Catalogue, référentiel des modèles) issus du classeur contrôlé. Rien n'est écrit."""
     signaux_type = sorted([s for s in nouveau["signaux"] if not s["_portee"]], key=lambda s: s["_o"])
     cat = Catalogue([{k: t[k] for k in CHAMPS_TYPE} for t in nouveau["types"]],
-                    [{k: s[k] for k in CHAMPS_SIGNAL} for s in signaux_type], actuel_catalogue.version,
+                    [_signal_json(s) for s in signaux_type], actuel_catalogue.version,
                     [{k: g[k] for k in CHAMPS_REGLE} for g in sorted(nouveau["regles"], key=lambda g: g["_o"])])
     ref = {"version": actuel_modeles.get("version", ""), "origine": actuel_modeles.get("origine", ""),
            "types": {}, "modeles": {},
@@ -730,7 +744,7 @@ def construire(nouveau, actuel_catalogue, actuel_modeles):
         base.update({"nom": m["nom"], "type": m["type"], "statut": m["statut"], "lignes": []})
         propres = sorted([s for s in nouveau["signaux"] if s["_portee"] == m["nom"]], key=lambda s: s["_o"])
         if propres:
-            base["signaux"] = [{k: s[k] for k in CHAMPS_SIGNAL} for s in propres]
+            base["signaux"] = [_signal_json(s) for s in propres]
         elif "signaux" in base:
             base["signaux"] = []
         else:

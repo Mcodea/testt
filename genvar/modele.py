@@ -91,6 +91,9 @@ class Equipement:
     # Ordre des variables dans les EXPORTS (V1-5-02, option B du 23/11) : clés FAMILLE_CODE dans l'ordre voulu ;
     # vide = ordre du référentiel. N'influence jamais l'adressage.
     ordre_export: list = field(default_factory=list)
+    # Unité choisie par mesure (décision du 06/12/2026) : clé FAMILLE_CODE -> unité. Vide = unité du référentiel.
+    # Liste proposée par le référentiel (`unites_possibles`), saisie libre acceptée ; aucune valeur n'est convertie.
+    unites_mesure: dict = field(default_factory=dict)
 
     def code_court(self):
         from .modeles import repere_fin
@@ -543,16 +546,21 @@ def _point_de(s):
     return es, suffixe_physique(s)
 
 
-def libelle_propose(court, information, limite=None):
-    """Libellé de supervision proposé « <repère court> — <information> », tenu dans `limite` caractères :
-    sans la précision finale entre parenthèses d'abord, tronqué ensuite."""
+def libelle_propose(court, information, limite=None, libelle_court=""):
+    """Libellé de supervision proposé « <repère court> — <information> ». Au-delà de `limite` caractères, le libellé
+    court du référentiel (`libelle_court`) le remplace s'il tient ; sinon le texte complet est gardé tel quel et le
+    contrôle R-VAR-10 le signale : jamais de troncature silencieuse (décision du 06/12/2026)."""
     texte = f"{court} — {information}"
     if not limite or len(texte) <= limite:
         return texte
-    court_info = re.sub(r"\s*\([^()]*\)\s*$", "", information).strip()
-    if court_info and court_info != information:
-        texte = f"{court} — {court_info}"
-    return texte if len(texte) <= limite else texte[:limite].rstrip(" —-")
+    if libelle_court and len(f"{court} — {libelle_court}") <= limite:
+        return f"{court} — {libelle_court}"
+    return texte
+
+
+def unite_mesure(eq, s):
+    """Unité d'une valeur : celle choisie sur l'équipement (`unites_mesure`), sinon celle du référentiel."""
+    return (getattr(eq, "unites_mesure", None) or {}).get(f"{s['famille']}_{s['code']}") or s.get("unite", "")
 
 
 def generer(ouvrage, catalogue):
@@ -581,9 +589,10 @@ def generer(ouvrage, catalogue):
                 information=s["information"], famille=fam, code=code,
                 nom=f"{fam}_{rep_nom}_{code}",
                 type_logique=type_echange(fam, s.get("type_logique", "BOOL")),
-                unite=s.get("unite", ""), es=es, alarme=bool(s.get("alarme")),
+                unite=unite_mesure(eq, s), es=es, alarme=bool(s.get("alarme")),
                 commentaire=eq.commentaires.get(cle) or propose,
-                libelle_topkapi=eq.libelles.get(cle) or libelle_propose(court, s["information"], limite),
+                libelle_topkapi=eq.libelles.get(cle) or libelle_propose(court, s["information"], limite,
+                                                                         s.get("libelle_court", "")),
                 adresse=eq.adresses.get(cle, ""),
                 origine=origine,
                 commentaire_propose=propose,
@@ -1211,11 +1220,18 @@ def controler(ouvrage, catalogue, variables=None):
                     err(v.repere, f"{v.nom} / {tr.nom} : types TR/RTR différents sans conversion déclarée.", v.ident_eq, code="R-VAR-09")
         limite = libelle_max(ouvrage) or 0
         if limite and len(v.libelle_topkapi) > limite:
-            alerte(v.repere, f"Libellé Topkapi de {len(v.libelle_topkapi)} caractères ({limite} au plus) : {v.libelle_topkapi}", v.ident_eq, code="R-VAR-10")
+            alerte(v.repere, f"Libellé Topkapi de {len(v.libelle_topkapi)} caractères ({limite} au plus), non tronqué : "
+                             f"{v.libelle_topkapi}. Saisir un libellé ou renseigner un libellé court dans le référentiel.",
+                   v.ident_eq, code="R-VAR-10")
     non_validees = [v for v in variables if v.adresse and not v.adresse_validee]
     if non_validees:
         alerte("Adresses", f"{len(non_validees)} adresse(s) d'échange proposée(s), pas encore validée(s) "
                            f"par l'automaticien (ex. {non_validees[0].nom}).", "", "R-VAR-11")
+    for eq in ouvrage.equipements:          # unité selon le gaz, le capteur… : à choisir, jamais devinée (06/12/2026)
+        for sig, _ in signaux_retenus(catalogue_pour_equipement(ouvrage, catalogue, eq), eq):
+            if sig.get("unites_possibles") and not unite_mesure(eq, sig):
+                alerte(ouvrage.repere(eq), f"{sig['famille']}_{sig['code']} ({sig['information']}) : unité à choisir "
+                                           f"({', '.join(sig['unites_possibles'])} ou autre).", eq.ident, code="R-VAR-12")
     # --- chaîne de l'information : contrôles transversaux (orientation du 18/11)
     from .coherence import controler_chaine
     anomalies.extend(controler_chaine(ouvrage, variables, points))

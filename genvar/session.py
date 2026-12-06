@@ -1807,9 +1807,18 @@ class Session:
         eq = self.ouvrage.equipement(ident_eq)
         if eq is None:
             raise RegleMetier("Équipement introuvable.")
+        from .export_xlsx import commence_comme_formule
         from .modele import LONGUEUR_MAX_LIBELLE
         if libelle is not None and len(libelle.strip()) > LONGUEUR_MAX_LIBELLE:
             raise RegleMetier(f"Libellé de supervision : {LONGUEUR_MAX_LIBELLE} caractères au plus.")
+        for quoi, valeur in (("Commentaire automate", commentaire), ("Libellé de supervision", libelle)):
+            if valeur is None:
+                continue
+            # une ligne par variable dans les fichiers livrés (CSV, TXT, XSY) : ni retour à la ligne ni tabulation
+            if re.search(r"[\x00-\x1f\x7f\u2028\u2029]", valeur.strip()):
+                raise RegleMetier(f"{quoi} : retour à la ligne, tabulation ou caractère de contrôle interdit.")
+            if commence_comme_formule(valeur.strip()):
+                raise RegleMetier(f"{quoi} : ne doit pas commencer par = + - ou @ (formule dans un tableur).")
         for valeur, cible in ((commentaire, eq.commentaires), (libelle, eq.libelles)):
             if valeur is None:
                 continue
@@ -2358,6 +2367,44 @@ class Session:
                 eq.adresses_es.pop(cle, None)
         self._change()
 
+    # ------------------------------------------------------------------ unité des mesures (décision du 06/12/2026)
+    def unites_mesures(self, ident_eq):
+        """Mesures retenues dont le référentiel propose plusieurs unités : [{cle, information, defaut, possibles,
+        choisie, unite}]. `unite` est l'unité effective (choisie, sinon celle du référentiel, éventuellement vide)."""
+        from .modele import unite_mesure
+        eq = self.ouvrage.equipement(ident_eq)
+        if eq is None:
+            raise RegleMetier("Équipement introuvable.")
+        return [{"cle": f"{s['famille']}_{s['code']}", "information": s["information"], "defaut": s.get("unite", ""),
+                 "possibles": list(s["unites_possibles"]), "choisie": eq.unites_mesure.get(f"{s['famille']}_{s['code']}", ""),
+                 "unite": unite_mesure(eq, s), "source": s.get("source", "")}
+                for s, _ in signaux_retenus(self.catalogue_equipement(eq), eq) if s.get("unites_possibles")]
+
+    def choisir_unite(self, ident_eq, cle, unite):
+        """Unité d'une mesure de l'équipement : une unité de la liste du référentiel ou une saisie libre (24 caractères
+        au plus) ; vide = unité du référentiel. Aucune valeur n'est convertie : si l'échelle analogique de l'E/S source
+        est déjà exprimée dans une autre unité, le changement est refusé (modifier d'abord l'échelle)."""
+        from .catalogue import LONGUEUR_MAX_UNITE
+        eq = self.ouvrage.equipement(ident_eq)
+        mesure = next((m for m in self.unites_mesures(ident_eq) if m["cle"] == cle), None)
+        if mesure is None:
+            raise RegleMetier(f"{cle} : aucune unité au choix pour cette mesure dans le référentiel.")
+        unite = " ".join(str(unite or "").split())
+        if len(unite) > LONGUEUR_MAX_UNITE:
+            raise RegleMetier(f"Unité : {LONGUEUR_MAX_UNITE} caractères au plus.")
+        effective = unite or mesure["defaut"]
+        echelle = ((eq.es_meta.get(mesure["source"]) or {}).get("analogique") or {}) if mesure["source"] else {}
+        if echelle.get("unite") and effective and echelle["unite"] != effective:
+            raise RegleMetier(f"L'échelle analogique de {mesure['source']} est exprimée en {echelle['unite']} : modifiez "
+                              "d'abord l'échelle (aucune valeur n'est convertie).")
+        if eq.unites_mesure.get(cle, "") != unite:
+            if unite:
+                eq.unites_mesure[cle] = unite
+            else:
+                eq.unites_mesure.pop(cle, None)
+            self._change()
+        return dict(mesure, choisie=unite, unite=effective, hors_liste=bool(unite) and unite not in mesure["possibles"])
+
     def definir_analogique(self, ident_eq, cle, params, *, devalider_equipement=True):
         """Enregistre la correspondance linéaire d'une EA/SA, sans inventer le brut du module.
 
@@ -2392,6 +2439,15 @@ class Session:
         if not unite or len(unite)>24:
             raise RegleMetier('L’unité physique est obligatoire (24 caractères au maximum).')
         d['unite'] = unite
+        # 06/12/2026 : l'échelle s'exprime dans l'unité de la mesure ; une mesure sans unité (ex. détecteur de gaz) prend
+        # celle de son échelle, saisie par l'automaticien. Jamais de conversion.
+        mesures_sans_unite = []
+        for m in self.unites_mesures(ident_eq):
+            if m['source'] == cle and m['unite'] and m['unite'] != unite:
+                raise RegleMetier(f"{m['cle']} est en {m['unite']} : choisissez d'abord cette unité pour la mesure "
+                                  "(aucune valeur n'est convertie).")
+            if m['source'] == cle and not m['unite']:
+                mesures_sans_unite.append(m['cle'])
         brut_min = params.get('brut_min', '')
         brut_max = params.get('brut_max', '')
         if (brut_min in ('', None)) != (brut_max in ('', None)):
@@ -2403,6 +2459,9 @@ class Session:
                 raise RegleMetier('Les valeurs brutes doivent être numériques.')
             if not all(math.isfinite(d[k]) for k in ('brut_min', 'brut_max')) or d['brut_min']==d['brut_max']:
                 raise RegleMetier('Les valeurs brutes doivent être finies et distinctes.')
+        for m in mesures_sans_unite:
+            eq.unites_mesure[m] = unite
+            self._change()
         meta = dict(eq.es_meta.get(cle, {}))
         if meta.get('analogique') != d:
             meta['analogique'] = d
@@ -2866,6 +2925,9 @@ class Session:
 
     def exporter_cartes_es(self, chemin):
         from .export_cartes_es import exporter
+        erreurs = self.erreurs_materiel()      # deux E/S sur une même voie : l'une disparaîtrait du classeur
+        if erreurs:
+            raise RegleMetier(f"Export refusé : {len(erreurs)} erreur(s) de cartes ou de voies (ex. {erreurs[0]})")
         return self._marquer_exporte(exporter(chemin, self.ouvrage, self.points()))
 
     def _verifier_adresse_es(self, p, adresse):
@@ -2918,8 +2980,15 @@ class Session:
             raise RegleMetier("Code de l'E/S : lettres majuscules et chiffres, « _ » permis (ex. FDC_OUV).")
         if not (designation or "").strip():
             raise RegleMetier("Désignation obligatoire.")
+        from .export_xlsx import commence_comme_formule
+        from .modele import LONGUEUR_MAX_NOM
+        if commence_comme_formule(designation.strip()) or re.search(r"[\x00-\x1f\x7f]", designation):
+            raise RegleMetier("Désignation : ni = + - @ en tête (formule dans un tableur), ni retour à la ligne.")
         cle = f"ES_{code}"
         nom = f"{point}_{self.ouvrage.repere_nom(eq)}_{code}"
+        if len(nom) > LONGUEUR_MAX_NOM:
+            raise RegleMetier(f"Nom de l'E/S {nom} : {len(nom)} caractères, {LONGUEUR_MAX_NOM} au plus : "
+                              "raccourcissez le code.")
         if any(p.nom == nom for p in self.points()) or any(f"{a.famille}_{a.code}" == cle for a in eq.ajouts):
             raise RegleMetier(f"L'E/S {nom} existe déjà pour cet équipement.")
         if any(f"{x['famille']}_{x['code']}" == cle

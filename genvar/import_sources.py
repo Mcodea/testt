@@ -25,8 +25,25 @@ def _normaliser(s):
     return re.sub(r'[^a-z0-9]', '', s)
 
 
+def _utf16_probable(data):
+    """'utf-16' (BOM), 'utf-16-le' / 'utf-16-be' (un octet sur deux nul) ou '' : sans ces indices, un CSV
+    Windows-1252 de longueur paire se « décode » aussi en UTF-16 (idéogrammes imprimables) et serait mal lu."""
+    if data[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return 'utf-16'
+    echantillon = data[:4096]
+    pairs, impairs = echantillon[0::2], echantillon[1::2]
+    if len(echantillon) < 4:
+        return ''
+    if impairs.count(0) >= len(impairs) * 0.6 and not pairs.count(0):
+        return 'utf-16-le'
+    if pairs.count(0) >= len(pairs) * 0.6 and not impairs.count(0):
+        return 'utf-16-be'
+    return ''
+
+
 def _decodage(data):
-    for enc in ('utf-8-sig', 'utf-16', 'cp1252'):
+    utf16 = _utf16_probable(data)
+    for enc in ('utf-8-sig', *((utf16,) if utf16 else ()), 'cp1252'):
         try:
             s = data.decode(enc)
         except UnicodeError:

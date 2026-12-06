@@ -36,7 +36,7 @@ class TestCoeur(unittest.TestCase):
         noms = [x.nom for x in v]
         self.assertIn("TS_XT25RV11MV03_FER", noms)
         self.assertIn("TC_XT25RV11MV03_OUV", noms)
-        self.assertIn("TR_XT25RV11PM01_FREQ", noms)
+        self.assertIn("TR_XT25RV11PM01_FRQ", noms)
         self.assertNotIn("TC_XT25RV11PM01_MA", noms)          # pompe non télécommandée
         self.assertEqual(len(noms), len(set(noms)))
         x = next(x for x in v if x.nom == "TS_XT25RV11MV03_FER")
@@ -51,8 +51,8 @@ class TestCoeur(unittest.TestCase):
         self.assertIn("EA_XT25RV11LT01_NIV", pts)
         self.assertEqual(pts["ET_XT25RV11MV03_FER"].commentaire, "Vanne motorisée MV03 – ET Fin de course fermée")
         # sens fonctionnel : la mesure remonte par une EA, la consigne descend par une SA
-        self.assertEqual(pts["EA_XT25RV11PM01_FRQ"].variable, "TM_XT25RV11PM01_FREQ")
-        self.assertEqual(pts["SA_XT25RV11PM01_CONS_FRQ"].variable, "TR_XT25RV11PM01_FREQ")   # E/S distincte de la TR (référentiel V1)
+        self.assertEqual(pts["EA_XT25RV11PM01_FRQ"].variable, "TM_XT25RV11PM01_FRQ")
+        self.assertEqual(pts["SA_XT25RV11PM01_CONS_FRQ"].variable, "TR_XT25RV11PM01_FRQ")   # E/S distincte de la TR (référentiel V1)
 
     def test_sens_fonctionnel(self):
         from genvar.catalogue import sens_incoherent
@@ -84,7 +84,7 @@ class TestCoeur(unittest.TestCase):
         v1 = {x.nom: x.adresse for x in generer(self.o, self.cat)}
         self.assertEqual(n, len(v1))
         self.assertEqual(v1["TS_XT25RV11MV03_OUV"], "%MW1000.0")
-        reals = [a for nom, a in v1.items() if nom.startswith(("TM_", "TR_", "RTR_")) and "FREQ" in nom]
+        reals = [a for nom, a in v1.items() if nom.startswith(("TM_", "TR_", "RTR_")) and "FRQ" in nom]
         for a in reals:
             self.assertEqual(int(a[3:]) % 2, 0)
         # ajout d'un équipement : les adresses existantes ne bougent pas
@@ -171,8 +171,8 @@ class TestPlanMemoire(unittest.TestCase):
     def test_tr_rtr_en_miroir(self):
         attribuer_adresses(self.o, self.cat)
         a = self.adresses()
-        self.assertEqual(a["TR_XT25RV11PM01_FREQ"], "%MW100")           # REAL : 2 mots
-        self.assertEqual(a["RTR_XT25RV11PM01_FREQ"], "%MW4000")
+        self.assertEqual(a["TR_XT25RV11PM01_FRQ"], "%MW100")           # REAL : 2 mots
+        self.assertEqual(a["RTR_XT25RV11PM01_FRQ"], "%MW4000")
         self.assertEqual(a["TR_XT25RV11LT01_SH"], "%MW102")
         self.assertEqual(a["RTR_XT25RV11LT01_SH"], "%MW4002")
         self.assertEqual(a["TS_XT25RV11PM01_MA"], "%MW1000.0")
@@ -186,15 +186,15 @@ class TestPlanMemoire(unittest.TestCase):
         apres = self.adresses()
         for nom, adr in avant.items():
             self.assertEqual(apres[nom], adr)
-        self.assertEqual(apres["TR_XT25RV11PM02_FREQ"], "%MW106")
-        self.assertEqual(apres["RTR_XT25RV11PM02_FREQ"], "%MW4006")
+        self.assertEqual(apres["TR_XT25RV11PM02_FRQ"], "%MW106")
+        self.assertEqual(apres["RTR_XT25RV11PM02_FRQ"], "%MW4006")
         # suppression de la première pompe : sa place est reprise par le prochain équipement
         self.o.equipements = [e for e in self.o.equipements if not (e.type == "PM" and e.numero == "01")]
         self.o.equipements.append(Equipement("11", "PM", "03", options=["Variateur"]))
         attribuer_adresses(self.o, self.cat)
         a = self.adresses()
-        self.assertEqual(a["TR_XT25RV11PM03_FREQ"], "%MW100")
-        self.assertEqual(a["RTR_XT25RV11PM03_FREQ"], "%MW4000")
+        self.assertEqual(a["TR_XT25RV11PM03_FRQ"], "%MW100")
+        self.assertEqual(a["RTR_XT25RV11PM03_FRQ"], "%MW4000")
 
     def test_plage_pleine_sans_hors_zone(self):
         self.o.zones_fin["TR"] = 101                       # place pour un seul REAL
@@ -210,7 +210,7 @@ class TestPlanMemoire(unittest.TestCase):
     def test_chevauchement_bit_et_mot(self):
         attribuer_adresses(self.o, self.cat)
         eq = self.o.equipements[0]
-        eq.adresses["TM_FREQ"] = "%MW1000"                 # mots déjà utilisés par des bits de TS
+        eq.adresses["TM_FRQ"] = "%MW1000"                 # mots déjà utilisés par des bits de TS
         msgs = [x.message for x in controler(self.o, self.cat) if x.niveau == "Erreur"]
         self.assertTrue(any("chevauche" in m for m in msgs))
 

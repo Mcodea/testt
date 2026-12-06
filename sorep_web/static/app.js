@@ -2282,6 +2282,7 @@ function detailEquipement(e) {
       Ajoutez les lignes ici (« + Ajouter une ligne ») ou choisissez un modèle (« Modifier… »). Les modèles se créent dans « Référentiel ».</div>`}</div>`;
   // Configuration des E/S physiques : partie intégrante de la fiche du modèle d'équipement.
   const choixES = e.signaux_es || [], extrasES = e.es_personnalisees || [], optionsES = e.options_es || [], portees = e.es_portees || [];
+  const unitesM = e.unites_mesures || [];        // unités au choix (décision du 06/12/2026)
   const pointsAnal = choixES.filter(x => x.retenu && ['EA','SA'].includes(x.point))
     .concat(extrasES.filter(x => ['EA','SA'].includes(x.point))).concat(portees.filter(x => ['EA','SA'].includes(x.point)));
   c.insertAdjacentHTML('beforeend', `<div class="bloc" id="configuration-es">
@@ -2299,6 +2300,12 @@ function detailEquipement(e) {
        <td>${['EA','SA'].includes(x.point) ? `<button class="lien e-analogique" data-cle="${esc(x.cle)}">${x.analogique ? 'Modifier l’échelle' : 'Définir l’échelle 4–20 mA'}</button>` : '<span class="aide">Signal retenu</span>'}</td></tr>`).join('')}</tbody></table>`
       : '<div class="avert">Aucune E/S prédéfinie pour ce type dans le catalogue : créez une E/S personnalisée si nécessaire.</div>'}
     ${extrasES.length ? `<div style="padding:12px 14px"><b>E/S personnalisées</b><table><tbody>${extrasES.map(x => `<tr><td><span class="tag">${esc(x.point)}</span></td><td>${esc(x.nom)}</td><td>${['EA','SA'].includes(x.point) ? `<button class="lien e-analogique" data-cle="${esc(x.cle)}">${x.analogique ? 'Modifier l’échelle' : 'Définir l’échelle'}</button>` : ''}</td><td><button class="lien e-sup-es" data-cle="${esc(x.cle)}">Retirer</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${unitesM.length ? `<div class="unites-mesures" id="unites-mesures" style="padding:12px 14px"><b>Unité des mesures</b>
+      <span class="aide">liste proposée par le référentiel ou saisie libre ; aucune valeur n'est convertie</span>
+      <table><tbody>${unitesM.map(u => `<tr><td class="mono">${esc(u.cle)}</td><td>${esc(u.information)}</td>
+        <td><input class="e-unite" data-cle="${esc(u.cle)}" list="dl-unite-${esc(u.cle)}" value="${esc(u.unite)}" placeholder="à choisir" maxlength="24" aria-label="Unité : ${esc(u.information)}">
+        <datalist id="dl-unite-${esc(u.cle)}">${u.possibles.map(x => `<option value="${esc(x)}"></option>`).join('')}</datalist></td>
+        <td>${u.unite ? (u.choisie ? '<span class="aide">choisie</span>' : '<span class="aide">par défaut</span>') : '<span class="badge b-al">à choisir</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${pointsAnal.length ? `<div class="avert">${pointsAnal.filter(x => !x.analogique).length} échelle(s) analogique(s) restent à configurer avant de valider cet équipement.</div>` : ''}
     <div class="bloc-tete"><span class="aide">E/S physiques sélectionnées : ${choixES.filter(x => x.retenu).length + extrasES.length + portees.length}. Les TS, TM, TC et CP du modèle restent des informations fonctionnelles distinctes ; aucune ST pour initialiser le compteur d’un débitmètre.</span>
       <div class="droite"><button class="prim" id="e-fin-config" ${e.valide ? 'disabled' : ''}>${e.valide ? 'Paramétrage validé' : 'Valider le paramétrage'}</button></div></div>
@@ -2315,6 +2322,11 @@ function detailEquipement(e) {
   c.querySelectorAll('.e-es-choix').forEach(x => x.onchange = async () => {
     try { await api('/api/equipement/configurer', {action:'selection_es',ident_eq:e.ident,cle:x.dataset.cle,retenu:x.checked}); await recharger(); }
     catch(err){toast(err.message,true); x.checked=!x.checked;}
+  });
+  c.querySelectorAll('.e-unite').forEach(x => x.onchange = async () => {
+    try { const r = await api('/api/equipement/configurer', {action:'unite',ident_eq:e.ident,cle:x.dataset.cle,unite:x.value});
+      toast(r.unite ? `${x.dataset.cle} : unité ${r.unite}${r.hors_liste ? ' (hors liste proposée)' : ''}.` : `${x.dataset.cle} : unité à choisir.`); await recharger(); }
+    catch(err){toast(err.message,true);}
   });
   c.querySelectorAll('.e-analogique').forEach(x => x.onclick = () => {
     const pt = [...choixES, ...extrasES, ...portees].find(z => z.cle === x.dataset.cle);

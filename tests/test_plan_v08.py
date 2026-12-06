@@ -24,7 +24,7 @@ class TestPlanV08(unittest.TestCase):
         self.assertTrue(any('Chevauchement existant' in x for x in e))
         self.assertEqual(self.eq.adresses['TS_MA'],'%MW1000.0')
     def test_mauvaise_adresse_existante_bloque(self):
-        self.eq.adresses['TR_FREQ']='%MW101'
+        self.eq.adresses['TR_FRQ']='%MW101'
         p,e=plan_adresses(self.o,self.cat)
         self.assertEqual(p,[])
         self.assertTrue(any('impaire' in x for x in e))

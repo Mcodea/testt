@@ -56,7 +56,11 @@ class PointTopkapi:
 
 
 def lire_octets(octets, nom="fichier"):
-    texte = octets.decode(ENCODAGE)
+    try:
+        texte = octets.decode(ENCODAGE)
+    except UnicodeDecodeError as exc:
+        raise FormatTopkapiInvalide(f"{nom} : octet {octets[exc.start:exc.end].hex()} illisible en Windows-1252 "
+                                    f"(position {exc.start}).") from None
     if "\r\n" not in texte:
         raise FormatTopkapiInvalide(f"{nom} : fins de ligne CRLF attendues.")
     lignes = texte.split("\r\n")

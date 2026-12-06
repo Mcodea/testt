@@ -202,9 +202,10 @@ def test_renommer_suit_ordre_export_et_essais(s):
 def test_libelle_propose_tient_dans_la_limite():
     assert libelle_propose("GA01", "Intrusion", 40) == "GA01 — Intrusion"
     long = "Défaut thermique du moteur principal (relais de protection)"
-    assert libelle_propose("PM01", long, 40) == "PM01 — Défaut thermique du moteur principal"[:40].rstrip(" —-")
-    assert len(libelle_propose("PM01", long, 40)) <= 40
-    assert len(libelle_propose("PM01", "X" * 80, 40)) == 40
+    # Décision du 06/12/2026 : jamais de troncature silencieuse ; libellé court du référentiel, sinon texte complet (R-VAR-10)
+    assert libelle_propose("PM01", long, 40) == f"PM01 — {long}"
+    assert libelle_propose("PM01", long, 40, "Défaut thermique") == "PM01 — Défaut thermique"
+    assert libelle_propose("PM01", "X" * 80, 40) == "PM01 — " + "X" * 80
     assert libelle_propose("PM01", long, None) == f"PM01 — {long}"
 
 

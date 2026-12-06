@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -22,6 +23,7 @@ import apercu_a1  # noqa: E402
 from genvar.modele import suffixe_physique  # noqa: E402
 
 DECISION = RACINE / "validation" / "referentiel" / "decision_a1.json"
+DECISION_0612 = RACINE / "validation" / "referentiel" / "decision_2026-12-06.json"
 SORTIE = RACINE / "validation" / "referentiel" / "brouillon_a1"
 MOTIF = "A1 approuvé le 23/11/2026 : renommage pour harmoniser le code de l'E/S avec la bibliothèque V1."
 
@@ -33,6 +35,7 @@ def code_nouveau_de(cle):
 # --- Revue de cohérence du référentiel publié (06/12/2026) -------------------------------------------------------------
 # Corrections décidées sur rapport de revue : la source de vérité est ce générateur, jamais l'édition des JSON publiés.
 LONGUEUR_MAX_INFORMATION = 40                     # libellé + précision d'une E/S ajoutée
+LONGUEUR_MAX_SUPERVISION = 31                     # information de supervision : au-delà, libellé court s'il se déduit
 INFORMATIONS_SUPERVISION = {                      # (type, clé) → information de supervision (≤ 31 caractères)
     ("AL", "TS_DEF_SEC"): "Défaut alimentation secours",
     ("AR", "TS_PORTE"): "Porte d'armoire ouverte",
@@ -57,7 +60,7 @@ ALARMES_SECURITE = {                              # catégories sécurité / dé
 }
 UNITES = {("AB", "TM_PRE"): "bar", ("FV", "TM_POS"): "%", ("FV", "TR_POS"): "%", ("FV", "RTR_POS"): "%",
           ("VV", "TM_FRQ"): "Hz", ("VV", "TR_FRQ"): "Hz", ("VV", "RTR_FRQ"): "Hz", ("VV", "TM_INT"): "A", ("CE", "CP_ENER"): "kWh"}
-# Unités laissées vides (question à l'utilisateur) : FI.TM_PRE_DIF, UV.TM_INT_UV, DG.TM_VAL.
+# FI.TM_PRE_DIF, UV.TM_INT_UV, DG.TM_VAL : unités au choix, décision du 06/12/2026 (decision_2026-12-06.json).
 SUFFIXES_ES = {                                   # noms physiques alignés sur les refus ST → CMD_xx et sur MV
     ("UV", "ES_CMD_MA"): "MA", ("VV", "ES_CMD_MA"): "MA", ("PM", "ES_CMD_ACQ"): "ACQ", ("VV", "ES_CMD_ACQ"): "ACQ",
     ("FV", "ES_FDC_FER"): "FER", ("FV", "ES_FDC_OUV"): "OUV", ("FV", "ES_CONS_POS"): "POS",
@@ -181,6 +184,71 @@ def appliquer_revue(candidat) -> list:
     return journal
 
 
+# --- Décisions de l'utilisateur du 06/12/2026 (validation/referentiel/decision_2026-12-06.json) -------------------------
+MOTIF_0612 = "Décision du 06/12/2026 : FREQ → FRQ et TEMP → TMP (abréviations harmonisées)."
+REMARQUE_0612 = "Ajouté par la décision du 06/12/2026 (défaut capteur optionnel de la mesure analogique)."
+
+
+def _sans_precision(information: str) -> str:
+    return re.sub(r"\s*\([^()]*\)\s*$", "", information).strip()
+
+
+def appliquer_decisions_0612(candidat, decision) -> tuple[list, list]:
+    """Unités au choix, renommages FREQ/TEMP (avec correspondances pour l'adoption contrôlée), défauts capteur
+    optionnels et libellés courts. Renvoie (journal, renommages appliqués)."""
+    cat = candidat["catalogue"]
+    signaux, regles = cat["signaux"], cat["regles"]
+    journal, renommes = [], []
+    for r in decision["renommages"]["cles"]:
+        t, ancienne, nouvelle = r["type"], r["ancienne"], r["nouvelle"]
+        s = next((x for x in signaux if x["type"] == t and f"{x['famille']}_{x['code']}" == ancienne), None)
+        if s is None or any(x["type"] == t and f"{x['famille']}_{x['code']}" == nouvelle for x in signaux):
+            journal.append(f"{t}.{ancienne} → {nouvelle} : non appliqué (clé absente ou nouvelle clé déjà prise).")
+            continue
+        s["code"] = nouvelle.split("_", 1)[1]
+        for x in signaux:
+            if x["type"] == t and x.get("source") == ancienne:
+                x["source"] = nouvelle
+        for g in regles:
+            if g["type"] == t:
+                for champ in ("si", "propose"):
+                    g[champ] = [nouvelle if k == ancienne else k for k in g.get(champ, [])]
+        candidat["modeles"].setdefault("correspondances", []).append(
+            {"type": t, "ancienne": ancienne, "type_nouveau": t, "nouvelle": nouvelle, "motif": MOTIF_0612})
+        renommes.append({"type": t, "ancienne": ancienne, "nouvelle": nouvelle})
+        journal.append(f"{t}.{ancienne} → {t}.{nouvelle} (correspondance déclarée pour l'adoption contrôlée).")
+    for ident, u in decision["unites"]["mesures"].items():
+        t, cle = ident.split(".", 1)
+        s = next(x for x in signaux if x["type"] == t and f"{x['famille']}_{x['code']}" == cle)
+        s["unite"], s["unites_possibles"] = u["defaut"], list(u["possibles"])
+        journal.append(f"{ident} : unité « {u['defaut'] or 'à choisir par équipement'} », possibles "
+                       + ", ".join(u["possibles"]) + " (saisie libre acceptée, aucune conversion).")
+    modele = next((s for s in signaux if (s["type"], s["famille"], s["code"]) == ("PT", "TS", "DEF")), {})
+    for a in decision["defauts_capteur"]["ajouts"]:
+        t, entree, defaut = a["type"], a["entree"], a["cle"]
+        cles = {f"{s['famille']}_{s['code']}" for s in signaux if s["type"] == t}
+        if entree not in cles or defaut in cles:
+            journal.append(f"{t}.{defaut} : non ajouté ({entree} absente ou clé déjà prise).")
+            continue
+        famille, code = defaut.split("_", 1)
+        rang = max(i for i, s in enumerate(signaux) if s["type"] == t) + 1
+        signaux.insert(rang, {"type": t, "information": a["information"], "famille": famille, "code": code,
+                              "type_logique": "BOOL", "unite": "", "es": "Interne", "alarme": True, "presence": "Règle",
+                              "option": "", "statut": "À valider", "remarque": REMARQUE_0612, "organe": "", "source": "",
+                              "logique": modele.get("logique", "")})
+        regles.append({"id": _id_regle(regles, t), "type": t, "libelle": f"Entrée analogique {entree} → défaut capteur (optionnel)",
+                       "si": [entree], "propose": [defaut], "mode": "proposition", "logique": "",
+                       "gouvernance": "suggestion optionnelle"})
+        journal.append(f"{t}.{defaut} « {a['information']} » : proposé (jamais retenu d'office) quand {entree} est retenue.")
+    for s in signaux:                       # libellé court déduit, jamais de troncature : l'information reste complète
+        if s["famille"] != "ES" and len(s["information"]) > LONGUEUR_MAX_SUPERVISION and not s.get("libelle_court"):
+            court = _sans_precision(s["information"])
+            if court and court != s["information"]:
+                s["libelle_court"] = court
+                journal.append(f"{s['type']}.{s['famille']}_{s['code']} : libellé court « {court} » (information complète conservée).")
+    return journal, renommes
+
+
 def construire():
     """(donnees du candidat, rapport) : renommages approuvés appliqués à une COPIE du référentiel livré."""
     decision = json.loads(DECISION.read_text(encoding="utf-8"))
@@ -237,9 +305,11 @@ def construire():
     for a in appliques:
         candidat["modeles"].setdefault("correspondances", []).append(
             {"type": a["type"], "ancienne": a["ancienne"], "type_nouveau": a["type"], "nouvelle": a["nouvelle"], "motif": MOTIF})
+    decision_0612 = json.loads(DECISION_0612.read_text(encoding="utf-8"))
+    journal_0612, renommes_0612 = appliquer_decisions_0612(candidat, decision_0612)
     approuves = len({a["ident"] for a in appliques})
     candidat["catalogue"]["version"] = (f"{catalogue['version']} + A1 ({approuves} renommages approuvés, {len(appliques)} clés renommées"
-                                        + (f", {len(ajoutes)} ajouts)" if ajoutes else ")"))
+                                        + (f", {len(ajoutes)} ajouts)" if ajoutes else ")") + " + décisions du 06/12/2026")
     physiques_divergents = []
     for a in appliques:
         if a["physique_propose"] == "—" or a["nouvelle"].split("_", 1)[0] == "RTR":
@@ -250,7 +320,8 @@ def construire():
             physiques_divergents.append({"ident": a["ident"], "candidat": suffixe_physique(signal), "bibliotheque": attendu,
                                          "cause": "suffixe_es explicite (décision D4)" if signal.get("suffixe_es") else "autre"})
     return candidat, {"appliques": appliques, "ecarts": ecarts, "exceptions_d4": exceptions_d4, "physiques_divergents": physiques_divergents, "refuses": sorted(refuses), "decision": decision,
-                      "ajoutes": ajoutes, "ajouts_non_appliques": len(apercu["ajouts"]) - len(ajoutes), "revue": revue}
+                      "ajoutes": ajoutes, "ajouts_non_appliques": len(apercu["ajouts"]) - len(ajoutes), "revue": revue,
+                      "decision_0612": decision_0612, "journal_0612": journal_0612, "renommes_0612": renommes_0612}
 
 
 def controler(candidat) -> dict:
@@ -289,13 +360,21 @@ def _rapport(candidat, rapport, c) -> str:
     l += ["", "## Revue de cohérence (06/12/2026)", "",
           f"Version publiée : « {candidat['catalogue']['version']} ».", "",
           "- Chaque information de télétransmission ajoutée cite son E/S (`source`) : le point physique porte sa variable.",
-          f"- Informations de supervision raccourcies ({len(INFORMATIONS_SUPERVISION)}) ; une E/S dont « libellé (précision) » dépasse "
-          f"{LONGUEUR_MAX_INFORMATION} caractères prend la précision seule.",
-          "- Unités : " + ", ".join(f"{t}.{k} {u}" for (t, k), u in UNITES.items()) + " ; FI.TM_PRE_DIF, UV.TM_INT_UV et DG.TM_VAL restent "
-          "à renseigner (question à l'utilisateur).",
+          f"- Informations de supervision reformulées ({len(INFORMATIONS_SUPERVISION)}) ; une E/S dont « libellé (précision) » dépasse "
+          f"{LONGUEUR_MAX_INFORMATION} caractères prend la précision seule (plus explicite ; aucun texte tronqué).",
+          "- Unités : " + ", ".join(f"{t}.{k} {u}" for (t, k), u in UNITES.items()) + " ; FI.TM_PRE_DIF, UV.TM_INT_UV et DG.TM_VAL : "
+          "voir les décisions du 06/12/2026.",
           "- Suffixes d'E/S : " + ", ".join(f"{t}.{k} `{v}`" for (t, k), v in SUFFIXES_ES.items()) + ".",
           "- Options : " + " ; ".join(f"{t} " + ", ".join(f"« {a} » → « {b} »" for a, b in m.items()) for t, m in OPTIONS_RENOMMEES.items()) + "."]
     l += [f"- {x}" for x in rapport.get("revue", [])]
+    d = rapport["decision_0612"]
+    l += ["", "## Décisions du 06/12/2026", "", "Source : `validation/referentiel/decision_2026-12-06.json` "
+          "(`decision_a1.json` n'est pas modifiée).", "",
+          f"- Unités : {d['unites']['principe']}", f"- Renommages : {d['renommages']['principe']}",
+          f"- Défauts capteur : {d['defauts_capteur']['principe']}", f"- Libellés : {d['libelles']['principe']}", "",
+          "Vocabulaire des défauts et alarmes :", ""]
+    l += [f"- **{k}** : {v}." for k, v in d["defauts_capteur"]["vocabulaire"].items()]
+    l += ["", "Appliqué :", ""] + [f"- {x}" for x in rapport["journal_0612"]]
     l += ["", "## Renommages refusés (conservés tels quels)", "", ", ".join(f"`{x}`" for x in rapport["refuses"]), ""]
     if rapport["exceptions_d4"]:
         l += ["## Exceptions D4 décidées le 23/11/2026", "",

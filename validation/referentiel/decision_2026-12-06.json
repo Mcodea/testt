@@ -1,0 +1,43 @@
+{
+  "decision": "Revue du référentiel du 06/12/2026 : unités au choix, renommages FREQ → FRQ et TEMP → TMP, défauts capteur optionnels, libellés courts",
+  "date": "2026-12-06",
+  "source": "Réponses de l'utilisateur au rapport de revue de cohérence (06/12/2026), dont la correction de l'unité par défaut de FI.TM_PRE_DIF (bar)",
+  "complete": "validation/referentiel/decision_a1.json (non modifiée : les décisions A1 du 23/11/2026 restent telles quelles)",
+  "unites": {
+    "principe": "Ne jamais convertir entre unités non équivalentes ; l'unité est une caractéristique de chaque mesure. Le référentiel propose une liste (unites_possibles) et une unité par défaut ; l'unité reste modifiable par équipement (liste proposée, saisie libre acceptée). Aucune valeur numérique n'est convertie.",
+    "mesures": {
+      "FI.TM_PRE_DIF": {"defaut": "bar", "possibles": ["bar", "mbar", "Pa", "kPa"]},
+      "UV.TM_INT_UV": {"defaut": "W/m²", "possibles": ["W/m²", "mW/cm²", "%"]},
+      "DG.TM_VAL": {"defaut": "", "possibles": ["ppm", "% LIE", "% vol"],
+                    "remarque": "Unité selon le gaz et le détecteur : aucune unité par défaut, à choisir par équipement."}
+    }
+  },
+  "renommages": {
+    "principe": "FREQ → FRQ et TEMP → TMP dans les clés du référentiel. Les ouvrages existants gardent leur référentiel figé ; la reprise passe par l'adoption contrôlée (correspondances ancienne → nouvelle : aperçu, confirmation, sauvegarde, retour arrière, adresses conservées). Jamais de renommage silencieux.",
+    "cles": [
+      {"type": "PM", "ancienne": "TM_FREQ", "nouvelle": "TM_FRQ"},
+      {"type": "PM", "ancienne": "TR_FREQ", "nouvelle": "TR_FRQ"},
+      {"type": "PM", "ancienne": "RTR_FREQ", "nouvelle": "RTR_FRQ"},
+      {"type": "TT", "ancienne": "TM_TEMP", "nouvelle": "TM_TMP"}
+    ]
+  },
+  "defauts_capteur": {
+    "principe": "Défaut capteur d'une mesure analogique (pattern « Entrée analogique → défaut capteur ») étendu aux DG, VV et FV comme information OPTIONNELLE : proposée seulement si l'entrée analogique est retenue (instrumentation présente), jamais retenue d'office (règle en mode « proposition »). Clés distinctes du défaut équipement (TS_DEF) déjà en service.",
+    "vocabulaire": {
+      "Défaut capteur": "la mesure analogique est invalide (hors plage, rupture) : TS_DEF (PT, LT, FT, AT, TT, AB, FI) ou TS_DEF_CAPT… quand TS_DEF désigne déjà le défaut de l'équipement",
+      "Défaut équipement": "défaut de l'appareil lui-même, remonté par son contact ou calculé : libellé « Défaut <équipement> » (Défaut détecteur, Défaut variateur, Défaut actionneur, Défaut réacteur)",
+      "Défaut communication": "perte de liaison avec un appareil communicant : libellé « Défaut communication <équipement> » (aucun signal de ce type ajouté par cette décision)",
+      "Alarme de seuil": "comparaison d'une mesure à un seuil : libellé de la grandeur et du seuil (Pression haute, Seuil 1 atteint…)"
+    },
+    "ajouts": [
+      {"type": "DG", "entree": "ES_VAL", "cle": "TS_DEF_CAPT", "information": "Défaut capteur de concentration"},
+      {"type": "VV", "entree": "ES_FRQ", "cle": "TS_DEF_CAPT_FRQ", "information": "Défaut capteur de fréquence"},
+      {"type": "VV", "entree": "ES_INT", "cle": "TS_DEF_CAPT_INT", "information": "Défaut capteur d'intensité"},
+      {"type": "FV", "entree": "ES_POS", "cle": "TS_DEF_CAPT", "information": "Défaut capteur de position"}
+    ]
+  },
+  "libelles": {
+    "principe": "Rien n'est raccourci dans le référentiel central : l'information garde son libellé complet. Un champ optionnel « libelle_court » (catalogue contrôlé, éditable) sert aux sorties soumises à une contrainte de longueur ; à défaut, la sortie refuse ou signale explicitement : jamais de troncature silencieuse.",
+    "exemples_conserves": ["FT.ES_IMP", "FT.ES_DEF", "FT.ES_SENS"]
+  }
+}

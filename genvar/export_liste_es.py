@@ -75,7 +75,7 @@ def exporter_liste_es(chemin, ouvrage, points):
                                                           ("validation", p.validee)) if not ok)]
                for p in points if not p.validee or (not p.adresse and p.raccordement != "Communication")]
     ecrire_xlsx(chemin, [
-        ("Liste des E/S", ENTETES, lignes(ouvrage, points), [16, 18, 7, 28, 40, 8, 13, 8, 6, 14, 22, 26, 14, 37, 26, 35, 42]),
+        ("Liste des ES", ENTETES, lignes(ouvrage, points), [16, 18, 7, 28, 40, 8, 13, 8, 6, 14, 22, 26, 14, 37, 26, 35, 42]),
         ("Bilan matériel", ["Rubrique", "Nombre"], b_lig, [34, 10]),
         ("À compléter", ["Repère", "E/S", "Manque"], manques, [16, 28, 40]),
         ("Ouvrage", ["Rubrique", "Valeur"], [["Ouvrage", f"{ouvrage.prefixe()} {ouvrage.libelle}"],

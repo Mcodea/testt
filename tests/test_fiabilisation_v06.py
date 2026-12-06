@@ -97,8 +97,8 @@ class TestAdressageSecurise(unittest.TestCase):
         self.assertFalse(erreur)
         self.s.appliquer(prop)
         adresses = {v.nom: v.adresse for v in self.s.variables()}
-        self.assertEqual(adresses[self.trouve("TR_FREQ").nom], "%MW100")
-        self.assertEqual(adresses[self.trouve("RTR_FREQ").nom], "%MW4000")
+        self.assertEqual(adresses[self.trouve("TR_FRQ").nom], "%MW100")
+        self.assertEqual(adresses[self.trouve("RTR_FRQ").nom], "%MW4000")
 
     def test_collision_refusee_et_transaction_atomique(self):
         a = self.trouve("TS_MA")

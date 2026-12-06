@@ -120,11 +120,16 @@ def reserve(adresse, type_):
 
 
 # ---------------------------------------------------------------------------- lecture
-def _texte(chemin):
+def _octets(chemin):
     with open(chemin, "rb") as f:
         data = f.read(TAILLE_MAX + 1)
     if len(data) > TAILLE_MAX:
         raise FormatInvalide("Fichier trop volumineux (plus de 20 Mo).")
+    return data
+
+
+def _texte(chemin):
+    data = _octets(chemin)
     for enc in ("utf-8-sig", "cp1252"):
         try:
             return data.decode(enc)
@@ -135,7 +140,8 @@ def _texte(chemin):
 
 def lire_xsy(chemin):
     try:
-        racine = ET.fromstring(_texte(chemin).encode("utf-8"))
+        # octets bruts : l'analyseur XML applique l'encodage déclaré (ISO-8859-1, UTF-8…), sans double décodage
+        racine = ET.fromstring(_octets(chemin))
     except ET.ParseError as exc:
         raise FormatInvalide(f"XSY illisible : {exc}.") from exc
     if racine.tag != "VariablesExchangeFile":

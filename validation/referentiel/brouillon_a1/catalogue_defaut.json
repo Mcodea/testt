@@ -1,5 +1,5 @@
 {
- "version": "2026-11-11 référentiel V2 (noms physiques, CT consolidé dans FT, règles documentaires, profil VANNE_MV) + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts)",
+ "version": "2026-11-11 référentiel V2 (noms physiques, CT consolidé dans FT, règles documentaires, profil VANNE_MV) + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts) + décisions du 06/12/2026",
  "types": [
   {
    "code": "AP",
@@ -3871,7 +3871,8 @@
    "remarque": "",
    "organe": "",
    "source": "",
-   "logique": ""
+   "logique": "",
+   "libelle_court": "Défaut de manœuvre"
   },
   {
    "type": "MV",
@@ -4882,7 +4883,7 @@
    "type": "PM",
    "information": "Fréquence moteur",
    "famille": "TM",
-   "code": "FREQ",
+   "code": "FRQ",
    "type_logique": "REAL",
    "unite": "Hz",
    "es": "Interne",
@@ -4899,7 +4900,7 @@
    "type": "PM",
    "information": "Consigne de fréquence",
    "famille": "TR",
-   "code": "FREQ",
+   "code": "FRQ",
    "type_logique": "REAL",
    "unite": "Hz",
    "es": "Interne",
@@ -4916,7 +4917,7 @@
    "type": "PM",
    "information": "Retour de consigne de fréquence",
    "famille": "RTR",
-   "code": "FREQ",
+   "code": "FRQ",
    "type_logique": "REAL",
    "unite": "Hz",
    "es": "Interne",
@@ -5681,7 +5682,7 @@
    "type": "TT",
    "information": "Température mesurée",
    "famille": "TM",
-   "code": "TEMP",
+   "code": "TMP",
    "type_logique": "REAL",
    "unite": "°C",
    "es": "Interne",
@@ -7358,7 +7359,12 @@
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
    "source": "ES_VAL",
-   "logique": ""
+   "logique": "",
+   "unites_possibles": [
+    "ppm",
+    "% LIE",
+    "% vol"
+   ]
   },
   {
    "type": "DG",
@@ -7463,6 +7469,23 @@
    "logique": ""
   },
   {
+   "type": "DG",
+   "information": "Défaut capteur de concentration",
+   "famille": "TS",
+   "code": "DEF_CAPT",
+   "type_logique": "BOOL",
+   "unite": "",
+   "es": "Interne",
+   "alarme": true,
+   "presence": "Règle",
+   "option": "",
+   "statut": "À valider",
+   "remarque": "Ajouté par la décision du 06/12/2026 (défaut capteur optionnel de la mesure analogique).",
+   "organe": "",
+   "source": "",
+   "logique": "Mesure hors plage (< 3,8 mA ou > 20,5 mA) ou défaut transmis par le capteur, temporisé."
+  },
+  {
    "type": "FI",
    "information": "Pression différentielle",
    "famille": "ES",
@@ -7485,7 +7508,7 @@
    "famille": "TM",
    "code": "PRE_DIF",
    "type_logique": "REAL",
-   "unite": "",
+   "unite": "bar",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -7494,7 +7517,13 @@
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
    "source": "ES_PRE_DIF",
-   "logique": ""
+   "logique": "",
+   "unites_possibles": [
+    "bar",
+    "mbar",
+    "Pa",
+    "kPa"
+   ]
   },
   {
    "type": "FI",
@@ -7804,6 +7833,23 @@
    "organe": "",
    "source": "",
    "logique": ""
+  },
+  {
+   "type": "FV",
+   "information": "Défaut capteur de position",
+   "famille": "TS",
+   "code": "DEF_CAPT",
+   "type_logique": "BOOL",
+   "unite": "",
+   "es": "Interne",
+   "alarme": true,
+   "presence": "Règle",
+   "option": "",
+   "statut": "À valider",
+   "remarque": "Ajouté par la décision du 06/12/2026 (défaut capteur optionnel de la mesure analogique).",
+   "organe": "",
+   "source": "",
+   "logique": "Mesure hors plage (< 3,8 mA ou > 20,5 mA) ou défaut transmis par le capteur, temporisé."
   },
   {
    "type": "LT",
@@ -8169,7 +8215,7 @@
    "famille": "TM",
    "code": "INT_UV",
    "type_logique": "REAL",
-   "unite": "",
+   "unite": "W/m²",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -8178,7 +8224,12 @@
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
    "source": "ES_INT_UV",
-   "logique": ""
+   "logique": "",
+   "unites_possibles": [
+    "W/m²",
+    "mW/cm²",
+    "%"
+   ]
   },
   {
    "type": "UV",
@@ -8624,6 +8675,40 @@
    "organe": "",
    "source": "ES_CMD_MA",
    "logique": ""
+  },
+  {
+   "type": "VV",
+   "information": "Défaut capteur de fréquence",
+   "famille": "TS",
+   "code": "DEF_CAPT_FRQ",
+   "type_logique": "BOOL",
+   "unite": "",
+   "es": "Interne",
+   "alarme": true,
+   "presence": "Règle",
+   "option": "",
+   "statut": "À valider",
+   "remarque": "Ajouté par la décision du 06/12/2026 (défaut capteur optionnel de la mesure analogique).",
+   "organe": "",
+   "source": "",
+   "logique": "Mesure hors plage (< 3,8 mA ou > 20,5 mA) ou défaut transmis par le capteur, temporisé."
+  },
+  {
+   "type": "VV",
+   "information": "Défaut capteur d'intensité",
+   "famille": "TS",
+   "code": "DEF_CAPT_INT",
+   "type_logique": "BOOL",
+   "unite": "",
+   "es": "Interne",
+   "alarme": true,
+   "presence": "Règle",
+   "option": "",
+   "statut": "À valider",
+   "remarque": "Ajouté par la décision du 06/12/2026 (défaut capteur optionnel de la mesure analogique).",
+   "organe": "",
+   "source": "",
+   "logique": "Mesure hors plage (< 3,8 mA ou > 20,5 mA) ou défaut transmis par le capteur, temporisé."
   }
  ],
  "regles": [
@@ -8987,7 +9072,7 @@
     "ES_FRQ"
    ],
    "propose": [
-    "TM_FREQ"
+    "TM_FRQ"
    ],
    "mode": "auto",
    "logique": "",
@@ -9001,7 +9086,7 @@
     "ES_CONS_FRQ"
    ],
    "propose": [
-    "TR_FREQ"
+    "TR_FRQ"
    ],
    "mode": "auto",
    "logique": "",
@@ -9230,7 +9315,7 @@
     "ES_TMP"
    ],
    "propose": [
-    "TM_TEMP"
+    "TM_TMP"
    ],
    "mode": "auto",
    "logique": "",
@@ -10270,6 +10355,62 @@
     "TS_DEF_CAPT"
    ],
    "mode": "auto",
+   "logique": "",
+   "gouvernance": "suggestion optionnelle"
+  },
+  {
+   "id": "DG-05",
+   "type": "DG",
+   "libelle": "Entrée analogique ES_VAL → défaut capteur (optionnel)",
+   "si": [
+    "ES_VAL"
+   ],
+   "propose": [
+    "TS_DEF_CAPT"
+   ],
+   "mode": "proposition",
+   "logique": "",
+   "gouvernance": "suggestion optionnelle"
+  },
+  {
+   "id": "VV-09",
+   "type": "VV",
+   "libelle": "Entrée analogique ES_FRQ → défaut capteur (optionnel)",
+   "si": [
+    "ES_FRQ"
+   ],
+   "propose": [
+    "TS_DEF_CAPT_FRQ"
+   ],
+   "mode": "proposition",
+   "logique": "",
+   "gouvernance": "suggestion optionnelle"
+  },
+  {
+   "id": "VV-10",
+   "type": "VV",
+   "libelle": "Entrée analogique ES_INT → défaut capteur (optionnel)",
+   "si": [
+    "ES_INT"
+   ],
+   "propose": [
+    "TS_DEF_CAPT_INT"
+   ],
+   "mode": "proposition",
+   "logique": "",
+   "gouvernance": "suggestion optionnelle"
+  },
+  {
+   "id": "FV-07",
+   "type": "FV",
+   "libelle": "Entrée analogique ES_POS → défaut capteur (optionnel)",
+   "si": [
+    "ES_POS"
+   ],
+   "propose": [
+    "TS_DEF_CAPT"
+   ],
+   "mode": "proposition",
    "logique": "",
    "gouvernance": "suggestion optionnelle"
   }

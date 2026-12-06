@@ -180,11 +180,15 @@ REGLES: dict[str, Regle] = {r.code: r for r in [
           "La consigne et son retour n'ont pas le même type : la supervision comparera des valeurs incompatibles.",
           "Aligner les types dans le référentiel ou déclarer la conversion."),
     Regle("R-VAR-10", "Libellé TOPKAPI trop long", _A, _VAR,
-          "TOPKAPI tronque les libellés au-delà de 40 caractères.",
-          "Raccourcir le libellé."),
+          "TOPKAPI tronque les libellés au-delà de 40 caractères ; OGIAS ne tronque jamais : le libellé reste complet.",
+          "Saisir un libellé ou renseigner un libellé court (libelle_court) dans le référentiel."),
     Regle("R-VAR-11", "Adresses proposées non validées", _A, _VAR,
           "Des adresses sont proposées mais pas validées par l'automaticien : elles peuvent encore bouger.",
           "Valider les adresses dans l'écran Variables."),
+    Regle("R-VAR-12", "Unité de mesure à choisir", _A, _VAR,
+          "La mesure dépend de l'instrument (ex. ppm, % LIE ou % vol pour un détecteur de gaz) : le référentiel ne "
+          "fixe pas d'unité par défaut et OGIAS n'en devine aucune.",
+          "Choisir l'unité de la mesure dans la fiche de l'équipement (liste proposée ou saisie libre)."),
     # --- Chaîne de l'information (contrôles transversaux, 18/11)
     Regle("R-CHA-01", "Variable liée à une E/S introuvable", _E, _VAR,
           "L'E/S indiquée comme source de la variable n'existe pas dans la liste des E/S : le fil est rompu, la "

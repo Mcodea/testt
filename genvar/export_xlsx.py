@@ -12,12 +12,39 @@ from xml.sax.saxutils import escape
 # Caractères interdits en XML 1.0 : écrits tels quels, ils rendent le classeur illisible par Excel.
 # Ils sont remplacés par U+FFFD (caractère de remplacement, visible) plutôt que supprimés en silence.
 _INTERDITS_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+# Caractères interdits par Excel dans un nom de feuille : le classeur serait déclaré corrompu à l'ouverture.
+_INTERDITS_FEUILLE = re.compile(r"[\\/?*\[\]:]")
+# Premier caractère qui fait d'un texte une formule dans un tableur (injection de formule).
+PREFIXES_FORMULE = ("=", "+", "-", "@")
 # Date fixe des membres de l'archive : même contenu → mêmes octets (empreintes SHA-256 reproductibles).
 DATE_ZIP = (1980, 1, 1, 0, 0, 0)
 
 
 def _texte_xml(valeur):
     return escape(_INTERDITS_XML.sub("\ufffd", str(valeur)))
+
+
+def commence_comme_formule(valeur) -> bool:
+    """Texte qu'un tableur prendrait pour une formule (= + - @)."""
+    return isinstance(valeur, str) and valeur.startswith(PREFIXES_FORMULE)
+
+
+def en_texte(cellule):
+    """Cellule openpyxl dont la valeur vient des données : toujours écrite en texte, jamais en formule.
+
+    Une désignation « =HYPERLINK(...) » saisie dans l'atelier resterait sinon une formule active dans le livrable.
+    Le préfixe d'apostrophe (quotePrefix) garde la valeur en texte même si l'utilisateur rouvre la cellule."""
+    if commence_comme_formule(cellule.value):
+        cellule.data_type = "s"
+        cellule.quotePrefix = True
+    return cellule
+
+
+def controler_nom_feuille(nom):
+    """Refuse un nom de feuille qu'Excel ne sait pas ouvrir (\\ / ? * [ ] :, vide ou plus de 31 caractères)."""
+    if not nom or _INTERDITS_FEUILLE.search(nom) or len(nom) > 31:
+        raise ValueError(f"Nom de feuille Excel invalide : « {nom} » (31 caractères au plus, sans \\ / ? * [ ] :).")
+    return nom
 
 
 def ecrire_membre(z, nom, contenu):
@@ -91,6 +118,8 @@ STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 def ecrire_xlsx(chemin, feuilles):
     """feuilles : liste de (nom, entêtes, lignes, largeurs)."""
+    for nom, *_ in feuilles:
+        controler_nom_feuille(nom[:31])
     n = len(feuilles)
     types = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
              '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',

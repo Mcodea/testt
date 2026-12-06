@@ -60,7 +60,8 @@ class TestBrouillonA1(unittest.TestCase):
         self.assertGreaterEqual(len(ajoutes), 48)
         for s in ajoutes:
             self.assertEqual(s["statut"], "À valider", s)
-            self.assertEqual(s["unite"], self.outil.UNITES.get((s["type"], f"{s['famille']}_{s['code']}"), ""), s)
+            attendue = self.outil.UNITES.get((s["type"], f"{s['famille']}_{s['code']}"), "")
+            self.assertEqual(s["unite"], s.get("unites_possibles", [attendue])[0] if s["unite"] else attendue, s)
 
     def test_les_refus_gardent_leur_code_et_les_approbations_changent(self):
         actuels = {(s["type"], s["es"], s["code"]) for s in self.candidat["catalogue"]["signaux"]}
@@ -116,7 +117,7 @@ class TestRevueDeCoherence(unittest.TestCase):
 
     def test_version(self):
         self.assertTrue(self.candidat["catalogue"]["version"].endswith(
-            " + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts)"))
+            " + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts) + décisions du 06/12/2026"))
 
     def test_chaque_information_ajoutee_cite_son_entree(self):
         exemples = {("FV", "TS_FER"): "ES_FDC_FER", ("FV", "TS_OUV"): "ES_FDC_OUV", ("CE", "CP_ENER"): "ES_IMP",
@@ -157,7 +158,8 @@ class TestRevueDeCoherence(unittest.TestCase):
     def test_unites(self):
         for cle, unite in {("AB", "TM_PRE"): "bar", ("FV", "TM_POS"): "%", ("FV", "TR_POS"): "%", ("FV", "RTR_POS"): "%",
                            ("VV", "TM_FRQ"): "Hz", ("VV", "TR_FRQ"): "Hz", ("VV", "RTR_FRQ"): "Hz", ("VV", "TM_INT"): "A",
-                           ("CE", "CP_ENER"): "kWh", ("FI", "TM_PRE_DIF"): "", ("UV", "TM_INT_UV"): "", ("DG", "TM_VAL"): ""}.items():
+                           ("CE", "CP_ENER"): "kWh", ("FI", "TM_PRE_DIF"): "bar", ("UV", "TM_INT_UV"): "W/m²",
+                           ("DG", "TM_VAL"): ""}.items():                 # décisions du 06/12/2026 pour les trois dernières
             self.assertEqual(self.signaux[cle]["unite"], unite, cle)
 
     def test_noms_physiques_et_options(self):

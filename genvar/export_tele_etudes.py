@@ -17,6 +17,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from .export_xlsx import en_texte
+
 BLEU_NUIT = "14243B"
 BANDE = "F6F8FB"
 FIN = Side(style="thin", color="9AA5B4")
@@ -40,8 +42,35 @@ def _remplir(c, couleur):
     c.fill = PatternFill("solid", fgColor=couleur)
 
 
+UNITE_A_DEFINIR = "à définir"
+
+
+def unites_mesures(session, variables=None) -> dict:
+    """{(ident_eq, clé): (unité, motif)} des variables d'échange.
+
+    L'unité d'une variable acquise ou commandée par une E/S analogique est celle de l'échelle de cette E/S (ce que
+    mesure réellement l'appareil), pas celle du référentiel. Une E/S analogique sans unité d'échelle donne une unité
+    vide et un motif d'anomalie : l'unité n'est jamais devinée."""
+    points = {p.nom: p for p in session.points()}
+    sortie = {}
+    for v in session.variables() if variables is None else variables:
+        p = points.get(v.nom_es) if v.nom_es else None
+        unite, motif = v.unite, ""
+        if p is not None and p.point in ("EA", "SA"):
+            echelle = str((p.analogique or {}).get("unite") or "").strip()
+            if echelle:
+                unite = echelle
+            else:
+                unite, motif = "", (f"{v.nom} : unité inconnue, l'échelle analogique de {p.nom} n'a pas d'unité "
+                                    "(étape Liste des E/S).")
+        sortie[(v.ident_eq, v.cle)] = (unite, motif)
+    return sortie
+
+
 def lignes(session):
-    """Lignes de la table, dans l'ordre de l'ouvrage (équipement puis famille puis adresse)."""
+    """Lignes de la table, rangées par équipement (ordre de la liste des équipements), puis selon l'ordre d'export
+    choisi pour l'équipement s'il en a un (V1-5-02), sinon par famille (TS, TM, TC, TR, RTR, CP) puis nom de variable.
+    L'unité est celle de l'échelle de l'E/S analogique liée ; inconnue, elle est écrite « à définir »."""
     o = session.ouvrage
     plan = session.plan_adressage()
     auto = {(a.ident_eq, a.cle): a for a in plan.affectations if a.niveau == "automate"}
@@ -50,6 +79,7 @@ def lignes(session):
     rang = {e.ident: i for i, e in enumerate(session.equipements_tries())}
     ordre = list(FAMILLES)
     sortie = []
+    unites = unites_mesures(session)
     def cle_tri(v):
         r = session.rang_export(v)                      # ordre d'export choisi pour l'équipement (V1-5-02)
         if r is not None:
@@ -64,7 +94,8 @@ def lignes(session):
         sortie.append({"repere": v.repere, "uf": v.uf, "se": eq.sous_ensemble if eq else "",
                        "equipement": v.designation, "information": v.information, "famille": v.famille,
                        "nom": v.nom, "type": v.type_logique, "adresse": adresse, "validee": etat,
-                       "registre": registre, "unite": v.unite, "alarme": "Oui" if v.alarme else "",
+                       "registre": registre,
+                       "unite": unites[(v.ident_eq, v.cle)][0] or (UNITE_A_DEFINIR if unites[(v.ident_eq, v.cle)][1] else ""), "alarme": "Oui" if v.alarme else "",
                        "priorite": "", "commentaire": v.commentaire, "libelle": v.libelle_topkapi})
     return sortie
 
@@ -108,7 +139,7 @@ def exporter(chemin, session):
         if d["repere"] != precedent:                  # une bande de fond par équipement : lecture par blocs
             bande, precedent = not bande, d["repere"]
         for i, cle in enumerate(cles, start=1):
-            c = ws.cell(r, i, d[cle])
+            c = en_texte(ws.cell(r, i, d[cle]))            # valeur des données : jamais une formule
             c.border = BORD
             c.font = _f(cle in ("nom",), 10, "1F2937", police="Consolas" if cle in mono else POLICE)
             c.alignment = Alignment(horizontal="center" if cle in centre else "left", vertical="center",

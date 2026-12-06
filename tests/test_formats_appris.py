@@ -6,6 +6,7 @@ garanti) : rack.emplacement.voie, octet.bit avec guillemets et lignes avant l'en
 import base64
 import csv
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -153,16 +154,22 @@ class TestProduction(Base):
             fa.exporter(f, self.s)
         self.assertIn("même adresse", str(ctx.exception))
 
-    def test_valeur_contenant_le_separateur_reste_relue_exactement(self):
-        f = self.apprendre(EXEMPLE_RACK, "Control Expert", "E/S rack fictif")
+    def test_valeur_contenant_le_separateur(self):
         p = self.points[0]
         eq = self.s.ouvrage.equipement(p.ident_eq)
         meta = dict(eq.es_meta.get(p.cle, {}))
         meta["designation"] = 'Marche; "pompe" 1'
         eq.es_meta[p.cle] = meta
-        texte = fa.exporter(f, self.s)[1].decode("cp1252")
+        # format appris sans guillemets : la valeur partirait entre guillemets que l'outil ne lit pas -> refus
+        f = self.apprendre(EXEMPLE_RACK, "Control Expert", "E/S rack fictif")
+        with self.assertRaises(fa.FormatRefuse) as ctx:
+            fa.exporter(f, self.s)
+        self.assertIn("entre guillemets", str(ctx.exception))
+        # format appris avec guillemets : la même valeur est relue exactement
+        g = self.apprendre(EXEMPLE_OCTET, "TIA Portal", "E/S guillemets fictif")
+        texte = fa.exporter(g, self.s)[1].decode("utf-8")
         self.assertIn('"Marche; ""pompe"" 1"', texte)
-        self.assertEqual(fa.relire(f["definition"], texte, self.s), [])
+        self.assertEqual(fa.relire(g["definition"], texte, self.s), [])
 
     def test_relecture_detecte_un_fichier_altere(self):
         f = self.apprendre(EXEMPLE_RACK, "Control Expert", "E/S rack fictif")
@@ -242,14 +249,20 @@ class TestApi(Base):
         with self.assertRaises(RegleMetier):
             self.app.exporter({"quoi": "format_appris", "ident": f["ident"]})
 
-    def test_ouvrage_inchange(self):
+    def test_ouvrage_inchange_sauf_la_marque_d_export(self):
         chemin = os.path.join(self.donnees.name, "essai.ouvrage.json")
         self.s.enregistrer(chemin)
-        avant = open(chemin, "rb").read()
+        avant = json.load(open(chemin, encoding="utf-8"))["ouvrage"]
         f = self.apprendre(EXEMPLE_RACK, "Control Expert", "E/S rack fictif")
         self.app.formats_appris_web({})
         self.app.exporter({"quoi": "format_appris", "ident": f["ident"]})
-        self.assertEqual(open(chemin, "rb").read(), avant)
+        apres = json.load(open(chemin, encoding="utf-8"))["ouvrage"]
+        # R6 : l'export vers le logiciel du constructeur est mémorisé comme les autres exports, rien d'autre ne change
+        self.assertFalse(avant.pop("deja_exporte", False))
+        self.assertTrue(apres.pop("deja_exporte"))
+        avant.pop("modifie_le", None)                       # date d'enregistrement
+        apres.pop("modifie_le", None)
+        self.assertEqual(apres, avant)
 
 
 if __name__ == "__main__":

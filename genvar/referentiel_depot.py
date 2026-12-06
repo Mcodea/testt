@@ -499,7 +499,8 @@ def classeur_sain(chemin):
 
 # ============================================================================ édition du brouillon (écran)
 CHAMPS_SIGNAL_EDITABLES = ("information", "type_logique", "unite", "es", "alarme", "presence", "option", "statut",
-                           "remarque", "organe", "source", "logique", "suffixe_es")
+                           "remarque", "organe", "source", "logique", "suffixe_es", "libelle_court", "unites_possibles")
+CHAMPS_SIGNAL_FACULTATIFS = ("libelle_court", "unites_possibles")   # absents plutôt que vides (06/12/2026)
 CHAMPS_REGLE_EDITABLES = ("libelle", "si", "propose", "mode", "logique", "gouvernance")
 CHAMPS_TYPE_EDITABLES = ("designation", "categorie", "famille_biblio", "domaine", "options", "remarque")
 
@@ -524,9 +525,9 @@ def _nettoyer(champs, autorises):
                           "renomment pas : supprimez puis recréez.")
     sortie = {}
     for k, v in champs.items():
-        if k in ("si", "propose", "options"):
-            v = [x.strip() for x in (v.split(";") if isinstance(v, str) else v) if str(x).strip()]
-            if k != "options":
+        if k in ("si", "propose", "options", "unites_possibles"):
+            v = [str(x).strip() for x in (v.split(";") if isinstance(v, str) else v) if str(x).strip()]
+            if k not in ("options", "unites_possibles"):
                 v = [x.upper() for x in v]
         elif k == "alarme":
             v = bool(v) and str(v).lower() not in ("non", "false", "0")
@@ -538,6 +539,12 @@ def _nettoyer(champs, autorises):
     return sortie
 
 
+def _sans_facultatif_vide(s):
+    for k in CHAMPS_SIGNAL_FACULTATIFS:
+        if k in s and not s[k]:
+            del s[k]
+
+
 def editer(donnees, action, cible="", champs=None):
     """Applique une modification élémentaire à une COPIE des données du brouillon et la renvoie avec un libellé
     de journal. Les contrôles complets sont faits à la validation ; ici, seulement l'intégrité des identifiants."""
@@ -547,6 +554,7 @@ def editer(donnees, action, cible="", champs=None):
     if action == "modifier_signal":
         i, s = _signal_par_id(d, cible)
         s.update(_nettoyer(champs, CHAMPS_SIGNAL_EDITABLES))
+        _sans_facultatif_vide(s)
         return d, f"signal {cible} modifié"
     if action == "ajouter_signal":
         t, fam, code = (str(champs.pop(k, "")).strip().upper() for k in ("type", "famille", "code"))
@@ -562,6 +570,7 @@ def editer(donnees, action, cible="", champs=None):
              "es": "Interne", "alarme": False, "presence": "Option", "option": "", "statut": "Validé", "remarque": "",
              "organe": "", "source": "", "logique": ""}
         s.update(_nettoyer(champs, CHAMPS_SIGNAL_EDITABLES))
+        _sans_facultatif_vide(s)
         rang = max([i for i, x in enumerate(cat["signaux"]) if x["type"] == t] + [len(cat["signaux"]) - 1])
         cat["signaux"].insert(rang + 1, s)
         return d, f"signal {t}.{fam}_{code} ajouté"

@@ -551,6 +551,7 @@ class Application:
         fiche["attributs"] = [{**a, "valeur": (e.attributs or {}).get(a["code"], "")} for a in applicables] + [
             {"code": k, "nom": k, "type": "texte", "valeur": v, "archive": True} for k, v in (e.attributs or {}).items()
             if k not in codes]
+        fiche["unites_mesures"] = self.s.unites_mesures(e.ident)     # unités au choix (06/12/2026)
         fiche["options_es"] = [{"nom": o, "active": o in e.options}
                                 for o in self.s.options_equipement(e)]
         presents = {(p.ident_eq, p.cle): p for p in self.s.points()}
@@ -732,6 +733,10 @@ class Application:
             self.s.definir_analogique(ident, d.get('cle', ''), d.get('params', {}))
         elif a == 'impulsion':
             self.s.definir_impulsion(ident, d.get('cle', ''), d.get('params', {}))
+        elif a == 'unite':                        # unité d'une mesure (décision du 06/12/2026), jamais convertie
+            r = self.s.choisir_unite(ident, d.get('cle', ''), d.get('unite', ''))
+            self._sauver()
+            return r
         else:
             raise RegleMetier('Action de configuration inconnue.')
         self._sauver()
@@ -912,7 +917,11 @@ class Application:
         if quoi == "format_appris":               # formats appris (22/11) : export dans le format d'un constructeur
             if not self.ouvert or self.creation_en_attente:
                 raise RegleMetier("Ouvrez d'abord un ouvrage.")
-            return self._exporter_ouvrage("format_appris:" + str(q.get("ident") or ""), None, None)
+            deja = self.s.ouvrage.deja_exporte
+            resultat = self._exporter_ouvrage("format_appris:" + str(q.get("ident") or ""), None, None)
+            if self.s.ouvrage.deja_exporte is True and deja is not True:
+                self._sauver()                   # R6 : l'export est mémorisé dans le fichier de l'ouvrage
+            return resultat
         if quoi == "modele_livrable":             # lot 1 (19/11) : modèle à variables rempli pour l'ouvrage ouvert
             if not self.ouvert or self.creation_en_attente:
                 raise RegleMetier("Ouvrez d'abord un ouvrage.")
@@ -978,6 +987,7 @@ class Application:
                 nom, octets, self.dernier_statut_format = fa.exporter(fmt, self.s)
             except fa.FormatRefuse as exc:
                 raise RegleMetier(str(exc)) from None
+            self.s._marquer_exporte()                    # R6 : livré au logiciel du constructeur
             return nom, octets
         if quoi in ("essais_fat", "essais_sat"):         # cahiers d'essais (lot 3, 19/11)
             from genvar import essais
@@ -1008,6 +1018,7 @@ class Application:
             nom = f"{base}_teletransmission_etudes.xlsx"
             from genvar.export_tele_etudes import exporter as exporter_tele
             exporter_tele(os.path.join(dossier, nom), self.s)
+            self.s._marquer_exporte()                    # R6 : table remise aux autres entreprises
         elif quoi == "es_cartes":
             nom = f"{base}_ES_par_carte.xlsx"
             self.s.exporter_es_cartes(os.path.join(dossier, nom))

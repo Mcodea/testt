@@ -291,6 +291,9 @@ def verifier_signaux_modele(signaux, code_type):
             erreurs.append(f"{cle} : sens d'un contact TOR seulement sur ET.")
         for m in anomalies_interne(s):
             erreurs.append(f"{cle} : {m}.")
+        from .catalogue import anomalies_unites_libelle
+        for m in anomalies_unites_libelle(s):
+            erreurs.append(f"{cle} : {m}.")
         if s.get("suffixe_es") and (s.get("es") not in ("ET", "ST", "EA", "SA")
                                     or not RE_SUFFIXE.fullmatch(s["suffixe_es"])):
             erreurs.append(f"{cle} : suffixe ES « {s['suffixe_es']} » réservé à une E/S physique, en majuscules "
@@ -331,6 +334,12 @@ def verifier_signal_saisi(champs, code_type):
     s["statut"] = s["statut"] or "À valider"
     if not s["suffixe_es"]:
         del s["suffixe_es"]                             # absent : suffixe déduit du code (pas de clé vide)
+    if str(champs.get("libelle_court") or "").strip():  # facultatifs (06/12/2026) : absents s'ils sont vides
+        s["libelle_court"] = str(champs["libelle_court"]).strip()
+    possibles = champs.get("unites_possibles") or []
+    possibles = [str(x).strip() for x in (possibles.split(";") if isinstance(possibles, str) else possibles) if str(x).strip()]
+    if possibles:
+        s["unites_possibles"] = possibles
     problemes = verifier_signaux_modele([s], code_type)
     if problemes and not (len(problemes) == 1 and "source physique" in problemes[0]):
         raise ValueError(problemes[0])

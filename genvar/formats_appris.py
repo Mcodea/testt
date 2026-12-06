@@ -72,6 +72,9 @@ JETONS = JETONS_ES
 LIBELLE_SENS = {"es_physiques": "Sens", "teletransmission": "Accès", "ihm": "Accès"}
 ECRITURE = ("TC", "TR")                                   # familles écrites par la supervision (commande, consigne)
 TAILLE_MAX = 2 * 1024 * 1024
+ENCODAGES = {"utf-8": "UTF-8", "utf-8-sig": "UTF-8 avec BOM", "cp1252": "Windows-1252"}
+# Début de cellule qu'un tableur interprète (formule, ou saut de champ) : refusé dans un fichier texte livré.
+DEBUTS_INTERDITS = ("=", "+", "-", "@", "\t", "\r")
 RE_JETON = re.compile(r"\{([A-Z]+)\}")
 RE_MW = re.compile(r"^%MW(\d+)(?:\.(\d+))?$", re.I)
 
@@ -248,8 +251,14 @@ def _structure_texte(octets: bytes, entete_index: int | None) -> dict:
         raise FormatRefuse("Les lignes de données n'ont pas toutes le même nombre de colonnes que l'en-tête : "
                            "choisissez une autre ligne d'en-tête.")
     brutes = [x for x in lignes[entete_index + 1:] if x.strip()]
+    guillemets = sum(x.count('"') for x in brutes)
+    complets = guillemets >= len(brutes) * len(titres) * 2
+    if encodage == "utf-8" and octets.startswith(b"\xef\xbb\xbf"):
+        encodage = "utf-8-sig"                     # le BOM de l'exemple est réécrit à l'export
     return {"type_fichier": "texte", "encodage": encodage, "fin_ligne": fin_ligne, "fin_fichier": fin_fichier,
-            "separateur": meilleur, "guillemets": sum(x.count('"') for x in brutes) >= len(brutes) * len(titres) * 2,
+            # un exemple sans aucun caractère accentué ne dit pas si l'outil lit l'UTF-8 ou le Windows-1252
+            "encodage_certain": not octets.isascii(),
+            "separateur": meilleur, "guillemets": complets, "guillemets_partiels": bool(guillemets) and not complets,
             "preambule": lignes[:entete_index], "entete": lignes[entete_index], "entete_index": entete_index,
             "titres": titres, "donnees": donnees, "types_premiere": [None] * len(titres),
             "lignes_exemple": brutes[:8], "lignes_total": len(brutes), "feuille": "", "feuilles": [],
@@ -302,8 +311,8 @@ def _structure_xlsx(octets: bytes, entete_index: int | None, feuille: str | None
     if not typees:
         raise FormatRefuse("Aucune ligne de données sous l'en-tête choisi.")
     donnees = [[_cellule(v) for v in r] for r in typees]
-    return {"type_fichier": "xlsx", "encodage": "", "fin_ligne": "", "fin_fichier": False, "separateur": "",
-            "guillemets": False, "preambule": [[_cellule(v) for v in r] for r in lignes[:entete_index]],
+    return {"type_fichier": "xlsx", "encodage": "", "encodage_certain": True, "fin_ligne": "", "fin_fichier": False,
+            "separateur": "", "guillemets": False, "guillemets_partiels": False, "preambule": [[_cellule(v) for v in r] for r in lignes[:entete_index]],
             "entete": titres, "entete_index": entete_index, "titres": titres, "donnees": donnees,
             "types_premiere": [v if isinstance(v, (bool, int, float)) else None for v in typees[0]],
             "lignes_exemple": [" | ".join(r) for r in donnees[:8]], "lignes_total": len(donnees),
@@ -331,6 +340,9 @@ def analyser(octets: bytes, nom_fichier: str = "", entete_index: int | None = No
         colonnes.append({"titre": titre, "exemples": list(dict.fromkeys(v for v in valeurs if v))[:3],
                          "champ": champ, "valeur": valeur if champ == "fixe" else "", "valeurs": valeurs,
                          "valeur_exemple": valeur})
+        premiere = s["types_premiere"][k]
+        if isinstance(premiere, (int, float)) and not isinstance(premiere, bool):
+            colonnes[-1]["numerique"] = True       # cellule nombre dans le classeur d'exemple : réécrite en nombre
     col_adr = next((c for c in colonnes if c["champ"] == "adresse"), None)
     adresse = _proposer_adresse(col_adr["exemples"][0] if col_adr and col_adr["exemples"] else "", nature)
     adresse.update({"decalage": 0, "taille": 4})
@@ -348,6 +360,15 @@ def analyser(octets: bytes, nom_fichier: str = "", entete_index: int | None = No
     if nature != "es_physiques" and col_adr and adresse["reconnue"] == "%MW mot.bit" \
             and not any(re.search(r"\.\d+$", v) for v in col_adr["exemples"]):
         alertes.append("Les adresses de l'exemple n'ont pas de bit : vérifiez la règle des variables TOR (TS, TC).")
+    if not s["encodage_certain"]:
+        alertes.append("Encodage indéterminé : l'exemple ne contient aucun caractère accentué. OGIAS écrira en UTF-8 ; "
+                       "si l'outil attend du Windows-1252 (ANSI), choisissez-le, sinon les accents seront altérés.")
+    if s["guillemets_partiels"]:
+        alertes.append("Guillemets sur une partie des valeurs seulement : OGIAS n'en écrira que là où ils sont "
+                       "indispensables. Vérifiez à l'import que l'outil accepte des valeurs sans guillemets.")
+    if any(x if isinstance(x, str) else any(v not in (None, "") for v in x) for x in s["preambule"]):
+        alertes.append(f"{len(s['preambule'])} ligne(s) avant l'en-tête recopiée(s) telles quelles à chaque export : "
+                       "constantes à confirmer (elles ne doivent contenir ni nom de projet ni date de l'exemple).")
     for c in colonnes:
         if c["champ"] == "vide" and any(v.strip() for v in c["valeurs"]):
             alertes.append(f"Colonne « {c['titre']} » non reconnue : elle restera vide (choisissez sinon son contenu).")
@@ -360,6 +381,7 @@ def analyser(octets: bytes, nom_fichier: str = "", entete_index: int | None = No
         c.pop("valeurs")
     sortie = {k: v for k, v in s.items() if k not in ("titres", "donnees", "types_premiere")}
     sortie.update({"nature": nature, "fichier": os.path.basename(nom_fichier or "")[:120], "colonnes": colonnes,
+                   "preambule_a_confirmer": bool(s["preambule"]),
                    "adresse": adresse, "types": types, "sens": sens, "alarme": alarme, "alertes": alertes})
     return sortie
 
@@ -383,6 +405,8 @@ def definir(analyse: dict, reglages: dict) -> dict:
             raise FormatRefuse(f"Contenu inconnu pour la colonne « {c['titre']} ».")
         valeur = c.get("valeur_exemple", c["exemples"][0] if c["exemples"] else "") if champ == "fixe" else ""
         colonnes.append({"titre": c["titre"], "champ": champ, "valeur": valeur})
+        if c.get("numerique") and analyse.get("type_fichier") == "xlsx":
+            colonnes[-1]["numerique"] = True
     for unique in ("nom", "adresse"):
         if sum(c["champ"] == unique for c in colonnes) != 1:
             raise FormatRefuse(f"Choisissez exactement une colonne « {champs[unique]} ».")
@@ -411,9 +435,16 @@ def definir(analyse: dict, reglages: dict) -> dict:
         raise FormatRefuse("Autres feuilles du classeur : « vider » ou « conserver ».")
     tables["autres_feuilles"] = autres if analyse.get("type_fichier") == "xlsx" else ""
     tables["alarme"] = {k: _texte_court(alarme.get(k, ""), 40) for k in ("oui", "non")}
+    encodage, suppose = analyse["encodage"], not analyse.get("encodage_certain", True)
+    if reglages.get("encodage") and analyse.get("type_fichier", "texte") == "texte":
+        if reglages["encodage"] not in ENCODAGES:
+            raise FormatRefuse("Encodage : UTF-8, UTF-8 avec BOM ou Windows-1252.")
+        encodage, suppose = reglages["encodage"], False
     return {"nature": nature, "type_fichier": analyse.get("type_fichier", "texte"), "feuille": analyse.get("feuille", ""),
-            "encodage": analyse["encodage"], "fin_ligne": analyse["fin_ligne"], "fin_fichier": analyse["fin_fichier"],
+            "encodage": encodage, "encodage_suppose": suppose,
+            "fin_ligne": analyse["fin_ligne"], "fin_fichier": analyse["fin_fichier"],
             "separateur": analyse["separateur"], "guillemets": bool(analyse["guillemets"]),
+            "guillemets_partiels": bool(analyse.get("guillemets_partiels")),
             "preambule": analyse["preambule"], "entete": analyse["entete"], "colonnes": colonnes,
             "adresse": {"gabarits": gabarits, "decalage": decalage, "taille": taille}, **tables}
 
@@ -461,7 +492,18 @@ def adresse_de(x, definition: dict, session=None) -> str:
     return RE_JETON.sub(lambda m: j.get(m.group(1), ""), gabarit)
 
 
-def _valeur(champ: str, col: dict, x, session, definition: dict) -> str:
+def _unites(definition: dict, session, items) -> dict:
+    """Unités des variables (celle de l'échelle de l'E/S analogique liée), seulement si le format a une colonne
+    d'unité : {(ident_eq, clé): (unité, motif d'anomalie)}."""
+    if _nature(definition) == "es_physiques" or not any(c["champ"] == "unite" for c in definition["colonnes"]):
+        return {}
+    from .export_tele_etudes import unites_mesures
+    return unites_mesures(session, items)
+
+
+def _valeur(champ: str, col: dict, x, session, definition: dict, unites: dict | None = None) -> str:
+    """Valeur d'une colonne. Les tables type / sens ne sont jamais complétées par une valeur inventée : une table vide
+    pour la nature de l'élément est refusée avant export (controler_ouvrage)."""
     nature = _nature(definition)
     cle = cle_de(x, nature)
     if champ == "nom":
@@ -473,10 +515,8 @@ def _valeur(champ: str, col: dict, x, session, definition: dict) -> str:
     if champ == "repere":
         return x.repere
     if nature == "es_physiques":
-        if champ == "type":
-            return definition["types"].get(cle) or x.type_logique
-        if champ == "sens":
-            return definition["sens"].get(cle) or ("Entrée" if cle in ("ET", "EA") else "Sortie")
+        if champ in ("type", "sens"):
+            return definition["types" if champ == "type" else "sens"].get(cle) or ""
         if champ == "libelle":
             return x.designation or x.commentaire
         if champ == "module":
@@ -486,16 +526,14 @@ def _valeur(champ: str, col: dict, x, session, definition: dict) -> str:
         if champ == "variable":
             return x.variable
         return ""
-    if champ == "type":
-        return definition["types"].get(cle) or x.type_logique
-    if champ == "sens":
-        return definition["sens"].get(cle) or ("Écriture" if cle in ECRITURE else "Lecture")
+    if champ in ("type", "sens"):
+        return definition["types" if champ == "type" else "sens"].get(cle) or ""
     if champ == "libelle":
         return x.libelle_topkapi
     if champ == "commentaire":
         return x.commentaire
     if champ == "unite":
-        return x.unite
+        return (unites or {}).get((x.ident_eq, x.cle), (x.unite, ""))[0]
     if champ == "alarme":
         a = definition.get("alarme") or {}
         oui, non = str(a.get("oui") or ""), str(a.get("non") or "")
@@ -517,13 +555,36 @@ def elements(session, nature: str) -> list:
     return points_exportes(session) if nature == "es_physiques" else list(session.variables_export())
 
 
+def _injections(definition: dict, session, items, unites=None) -> list[str]:
+    """Valeurs issues des données qui commencent par = + - @, une tabulation ou un retour chariot : un tableur qui
+    ouvre le fichier texte les prendrait pour une formule (injection CSV). Les valeurs fixes viennent de l'exemple."""
+    unites = _unites(definition, session, items) if unites is None else unites
+    motifs = []
+    for x in items:
+        for c in definition["colonnes"]:
+            if c["champ"] in ("fixe", "vide"):
+                continue
+            v = str(_valeur(c["champ"], c, x, session, definition, unites))
+            if v.startswith(DEBUTS_INTERDITS):
+                debut = {"\t": "une tabulation", "\r": "un retour chariot"}.get(v[0], f"« {v[0]} »")
+                motifs.append(f"{x.nom} : la colonne « {c['titre']} » commence par {debut} (formule possible dans un "
+                              "tableur) ; corrigez ce texte dans OGIAS.")
+                if len(motifs) >= 5:
+                    return motifs
+    return motifs
+
+
 def produire_texte(definition: dict, session, items=None) -> str:
     items = elements(session, _nature(definition)) if items is None else items
+    unites = _unites(definition, session, items)
+    injections = _injections(definition, session, items, unites)
+    if injections:
+        raise FormatRefuse("Export refusé : " + " ; ".join(injections))
     sortie = io.StringIO()
     w = csv.writer(sortie, delimiter=definition["separateur"], quotechar='"', lineterminator=definition["fin_ligne"],
                    quoting=csv.QUOTE_ALL if definition["guillemets"] else csv.QUOTE_MINIMAL)
     for x in items:
-        w.writerow([_valeur(c["champ"], c, x, session, definition) for c in definition["colonnes"]])
+        w.writerow([_valeur(c["champ"], c, x, session, definition, unites) for c in definition["colonnes"]])
     fl = definition["fin_ligne"]
     tete = fl.join([*definition["preambule"], definition["entete"]]) + fl
     corps = sortie.getvalue()
@@ -544,14 +605,22 @@ def relire(definition: dict, texte: str, session, items=None) -> list[str]:
     if lignes[:n_tete] != [*definition["preambule"], definition["entete"]]:
         ecarts.append("Les lignes d'en-tête ne sont pas celles du format appris.")
     corps = [x for x in lignes[n_tete:] if x != ""]
-    lues = list(csv.reader(io.StringIO(fl.join(corps)), delimiter=definition["separateur"], quotechar='"'))
     quoi = "E/S" if _nature(definition) == "es_physiques" else "variable(s)"
-    if len(lues) != len(items):
-        ecarts.append(f"{len(lues)} ligne(s) relue(s) pour {len(items)} {quoi}.")
+    # Une ligne PHYSIQUE par élément : l'outil cible lit ligne à ligne, un champ sur deux lignes le désaligne.
+    if len(corps) != len(items):
+        ecarts.append(f"{len(corps)} ligne(s) relue(s) pour {len(items)} {quoi} (retour à la ligne dans une valeur ?).")
+    sans_guillemets = not definition["guillemets"] and not definition.get("guillemets_partiels")
     i_nom = next(k for k, c in enumerate(definition["colonnes"]) if c["champ"] == "nom")
     i_adr = next(k for k, c in enumerate(definition["colonnes"]) if c["champ"] == "adresse")
-    for r, x in zip(lues, items):
-        if len(r) != len(definition["colonnes"]):
+    for ligne, x in zip(corps, items):
+        lue = _lire(ligne, definition["separateur"])
+        r = lue[0] if lue else []
+        if "\r" in ligne or "\n" in ligne or len(lue) > 1:
+            ecarts.append(f"{x.nom} : retour à la ligne dans une valeur.")
+        elif sans_guillemets and '"' in ligne:
+            ecarts.append(f"{x.nom} : valeur entre guillemets alors que le format appris n'en a pas (séparateur ou "
+                          "guillemet dans une valeur).")
+        elif len(r) != len(definition["colonnes"]):
             ecarts.append(f"{x.nom} : {len(r)} colonne(s) relue(s) au lieu de {len(definition['colonnes'])}.")
         elif r[i_nom] != x.nom or r[i_adr] != adresse_de(x, definition, session):
             ecarts.append(f"{x.nom} : nom ou adresse relus différents ({r[i_nom]} / {r[i_adr]}).")
@@ -560,9 +629,19 @@ def relire(definition: dict, texte: str, session, items=None) -> list[str]:
     return ecarts
 
 
-def _valeur_cellule(champ: str, col: dict, x, session, definition: dict):
-    v = col["valeur"] if champ == "fixe" else _valeur(champ, col, x, session, definition)
-    return None if v == "" else v
+def _nombre(v):
+    """Texte numérique d'une colonne de nombres de l'exemple : écrit en nombre s'il se relit à l'identique."""
+    if not isinstance(v, str) or not re.fullmatch(r"-?\d+(\.\d+)?", v):
+        return v
+    n = float(v) if "." in v else int(v)
+    return n if _cellule(n) == v else v
+
+
+def _valeur_cellule(champ: str, col: dict, x, session, definition: dict, unites=None):
+    v = col["valeur"] if champ == "fixe" else _valeur(champ, col, x, session, definition, unites)
+    if v == "":
+        return None
+    return _nombre(v) if col.get("numerique") else v
 
 
 def produire_xlsx(definition: dict, session, gabarit: bytes, items=None) -> bytes:
@@ -577,9 +656,12 @@ def produire_xlsx(definition: dict, session, gabarit: bytes, items=None) -> byte
     tete = len(definition["preambule"]) + 1
     if ws.max_row > tete:
         ws.delete_rows(tete + 1, ws.max_row - tete)
+    from .export_xlsx import en_texte
+    unites = _unites(definition, session, items)
     for i, x in enumerate(items):
         for j, col in enumerate(definition["colonnes"]):
-            ws.cell(row=tete + 1 + i, column=j + 1, value=_valeur_cellule(col["champ"], col, x, session, definition))
+            en_texte(ws.cell(row=tete + 1 + i, column=j + 1,    # jamais une formule : texte des données
+                             value=_valeur_cellule(col["champ"], col, x, session, definition, unites)))
     if definition.get("autres_feuilles", "vider") == "vider":
         for autre in wb.worksheets:
             if autre.title != definition["feuille"] and autre.max_row > 1:
@@ -642,11 +724,49 @@ def apercu_lignes(definition: dict, octets: bytes, maxi: int = 9) -> list[str]:
     return texte.split(definition["fin_ligne"])[:len(definition["preambule"]) + maxi]
 
 
+def _controler_noms(items) -> list[str]:
+    """Mêmes refus que la recette (R-NOM-01 à 03) : un nom trop long, mal formé ou en double n'est jamais livré."""
+    from .modele import LONGUEUR_MAX_NOM, RE_NOM
+    refus, vus = [], set()
+    for x in items:
+        nom = x.nom
+        if len(nom) > LONGUEUR_MAX_NOM:
+            refus.append(f"R-NOM-01 {nom} : {len(nom)} caractères, {LONGUEUR_MAX_NOM} au plus.")
+        if not RE_NOM.match(nom) or "__" in nom or nom.endswith("_"):
+            refus.append(f"R-NOM-02 {nom} : caractères non autorisés (lettres, chiffres, _ simple).")
+        if nom in vus:
+            refus.append(f"R-NOM-03 {nom} : nom en double.")
+        vus.add(nom)
+    return refus
+
+
+def _controler_tables(definition: dict, items) -> list[str]:
+    """Une colonne type / sens dont la table n'a pas de valeur pour une nature présente : refus (jamais « INT » ou
+    « Entrée » inventé à la place de la valeur attendue par l'outil)."""
+    nature = _nature(definition)
+    refus = []
+    for champ, table in (("type", "types"), ("sens", "sens")):
+        if not any(c["champ"] == champ for c in definition["colonnes"]):
+            continue
+        for cle in dict.fromkeys(cle_de(x, nature) for x in items):
+            if not str((definition.get(table) or {}).get(cle) or "").strip():
+                ex = next(x.nom for x in items if cle_de(x, nature) == cle)
+                libelle = "Type" if champ == "type" else LIBELLE_SENS[nature]
+                refus.append(f"Table « {libelle} » sans valeur pour {cle} (ex. {ex}) : apprenez de nouveau le format "
+                             "en renseignant la table.")
+    return refus
+
+
 def controler_ouvrage(definition: dict, session) -> list[str]:
-    """Refus avant export : donnée manquante, adresse impossible à construire, adresses en double après conversion."""
+    """Refus avant export : donnée manquante, adresse impossible à construire, adresses en double après conversion,
+    nom non conforme, table de correspondance incomplète, unité inconnue, texte pris pour une formule."""
     nature = _nature(definition)
     items = elements(session, nature)
-    refus = []
+    refus = _controler_noms(items)[:5] + _controler_tables(definition, items)
+    unites = _unites(definition, session, items)
+    refus += [motif for _u, motif in unites.values() if motif][:5]
+    if definition.get("type_fichier", "texte") == "texte":
+        refus += _injections(definition, session, items, unites)
     if nature != "es_physiques":
         sans = [x.nom for x in items if not x.adresse]
         if sans:
@@ -809,6 +929,9 @@ def exporter(f: dict, session) -> tuple[str, bytes, str]:
     statut = (f"Conforme au format qualifié ({f['logiciel']} {f['qualification']['version']}) : contrôle automatique "
               "réussi." if qualifie(f) else
               f"Conforme au format appris, NON QUALIFIÉ : à importer une fois dans {f['logiciel']} puis confirmer.")
+    if d.get("encodage_suppose"):
+        statut += (f" Encodage supposé {ENCODAGES.get(d['encodage'], d['encodage'])} (exemple sans accent) : "
+                   "vérifiez les accents à l'import.")
     slug = re.sub(r"[^A-Za-z0-9]+", "_", unicodedata.normalize("NFKD", f["nom"]).encode("ascii", "ignore").decode())
     ext = os.path.splitext(f.get("fichier_origine") or "")[1].lstrip(".").lower()
     ext = "xlsx" if d.get("type_fichier") == "xlsx" else ext if re.fullmatch(r"[a-z0-9$]{1,5}", ext or "") else "csv"
