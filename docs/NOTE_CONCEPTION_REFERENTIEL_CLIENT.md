@@ -1,6 +1,6 @@
 # Note de conception : un référentiel par client
 
-Statut : **à valider**. Rien n'est développé. Date : 06/12/2026.
+Statut : **validée le 06/12/2026** (décisions au § 8). Développement par lots (§ 9).
 
 ## 1. Besoin
 
@@ -137,3 +137,45 @@ Chaque lot est livré avec des tests et laisse l'outil utilisable.
 5. **Changement de client d'un ouvrage existant** : autorisé (avec aperçu, comme une adoption) ou interdit ?
 6. **Partage entre postes** : échange par fichier (export et import) suffisant, ou dossier réseau commun nécessaire ?
 7. **Héritage** (option C) : à prévoir dès maintenant dans le format de stockage, ou plus tard ?
+
+## 8. Décisions de l'utilisateur (06/12/2026)
+
+1. **Option B validée** : référentiels complets par client, versionnés, rattachés aux standards d'ingénierie. Le référentiel
+   livré reste en lecture seule (socle). Moteurs communs, aucune règle propre à un client codée en dur.
+2. **Plusieurs référentiels et standards par client possibles**, un seul par défaut. Chaque projet est explicitement associé
+   à un référentiel et à une version publiée. Pas de référentiel imposé par site quand le standard est le même.
+3. **Listes** : deux niveaux, socle universel et listes personnalisables par client ou standard. Lieux physiques et données
+   d'ouvrage restent rattachés à leur périmètre. Aucune propagation implicite entre clients.
+4. **Bibliothèques** : bibliothèques universelles de matériels et constructeurs ; gammes autorisées ou préférées, formats
+   d'import et d'export, modèles de livrables, conventions de nommage et règles d'ingénierie : par client. Réutilisation d'un
+   modèle commun **explicite**. Les formats appris d'un client ne sont jamais accessibles aux autres automatiquement.
+5. **Changement de client d'un ouvrage** : seulement par migration contrôlée (écarts, incompatibilités, aperçu, confirmation,
+   historique, sauvegarde). Duplication privilégiée si l'ouvrage a des livrables publiés ou des essais validés. Aucune
+   modification silencieuse de repères, variables, adresses, équipements ou essais.
+6. **Échanges** : architecture locale, import et export de **packages** structurés et versionnés (référentiels, standards,
+   projets, modèles), intégrité et compatibilité contrôlées, conflits de versions détectés, aucun écrasement silencieux.
+   Pas de client-serveur ni de base partagée pour l'instant ; abstractions de stockage préparées.
+7. **Héritage** : modèle de données préparé (identifiants stables, provenance, versions sources, dérivation), moteur d'héritage
+   **non** implémenté. Une évolution du socle ne modifie jamais un référentiel client ni un projet.
+8. **Cycle de vie** : brouillon, validation, publication, révision, archivage. Version publiée **immuable**. Projet figé sur sa
+   version ; adoption volontaire, avec analyse d'impact et historique. Traçabilité des modifications et publications. Limites de
+   sécurité liées à l'absence de droits utilisateurs documentées.
+9. **FAT** : le cycle de vie des fichiers FAT (génération depuis une version identifiée, identifiants stables des essais,
+   document de référence conservé, export, réimport, comparaison à la version de référence initiale, rapport de conformité
+   documentaire) doit rester possible avec cette architecture. La conformité documentaire n'est jamais une preuve de
+   conformité fonctionnelle.
+10. **Exigences** : migration sans perte, isolation des clients, identifiants techniques stables, générations reproductibles,
+    exports existants compatibles, aucune régression, interface simple, tests des cas nominaux et d'erreur. Pas de refonte
+    générale. Lots cohérents, CI vérifiée, arbitrage demandé seulement pour les décisions métier structurantes, les
+    incompatibilités majeures et les opérations destructives. Aucun lot déclaré terminé sans preuves.
+
+## 9. Lots
+
+| Lot | Contenu |
+| --- | --- |
+| L1 | Stockage par référentiel, migration de l'existant, modèle de données (identifiants stables, provenance, dérivation), cycle de vie complet y compris archivage et immutabilité, abstraction de stockage |
+| L2 | Lien standard, référentiel et ouvrage (référence explicite, révision figée), adoption par référentiel, changement de client par migration contrôlée ou duplication |
+| L3 | Listes, gammes, formats appris, modèles de livrables par client ; réutilisation explicite d'un modèle commun |
+| L4 | Packages d'échange (export, import, intégrité, compatibilité, conflits) |
+| L5 | Interface : sélection, création, copie, archivage, migration |
+| L6 | Documentation d'architecture, modèle de données, préparation FAT (identifiants stables, référence de version), recette |
