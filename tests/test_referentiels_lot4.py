@@ -374,7 +374,8 @@ class TestPackageAltere(Base):
         for nom in ("../evasion.json", "/absolu.json", "C:/lecteur.json", "a\\b.json", "dossier/../x.json",
                     ".cache/x.json", "a//b.json"):
             with self.subTest(nom=nom):
-                self.refuse(reecrire(self.archive, ajouter={nom: b"x"}), "dangereux|invalide")
+                # Sous Windows, zipfile range « a\\b.json » sous « a/b.json » : le refus vient alors de l'entrée non déclarée.
+                self.refuse(reecrire(self.archive, ajouter={nom: b"x"}), "dangereux|invalide|non déclarée")
 
     def test_dossier_et_lien_symbolique_refuses(self):
         tampon = io.BytesIO()

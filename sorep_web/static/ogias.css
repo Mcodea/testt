@@ -917,6 +917,40 @@ html[data-theme] body[aria-busy="true"] { cursor: progress; }
 /* Message d'erreur dans une note (remplace un style en ligne : suit le thème) */
 .note.note-erreur { color: var(--o-erreur); }
 
+/* ---------------------------------------------------------------- référentiels par client (lot 5) */
+html[data-theme] .rc-barre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-e-2); margin-top: var(--o-e-1); font-size: var(--o-t-s); }
+html[data-theme] .rc-barre:not(:has(select, span, button)) { display: none; }
+html[data-theme] .rc-barre .rc-choix { color: var(--o-texte-2); }
+html[data-theme] .rc-barre select { max-width: 280px; }
+html[data-theme] .rcl-liste td { vertical-align: top; }
+html[data-theme] .rc-actions { display: flex; flex-wrap: wrap; gap: var(--o-e-1); justify-content: flex-end; }
+html[data-theme] .rc-etapes { list-style: none; display: flex; flex-wrap: wrap; gap: var(--o-e-3); margin: var(--o-e-2) 0 0; padding: 0; font-size: var(--o-t-s); color: var(--o-texte-3); }
+html[data-theme] .rc-etapes li { display: flex; align-items: center; gap: var(--o-e-1); }
+html[data-theme] .rc-etapes li.on { color: var(--o-texte); font-weight: 600; }
+html[data-theme] .rc-etapes li.faite { color: var(--o-ok); }
+html[data-theme] .rc-num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--o-ligne-forte); font-size: var(--o-t-xs); }
+html[data-theme] .rc-etapes li.on .rc-num { background: var(--o-action-plein); border-color: var(--o-action-plein); color: var(--o-sur-action); }
+html[data-theme] .rc-reference { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--o-e-2); margin: var(--o-e-2) 0; font-size: var(--o-t-s); color: var(--o-texte-2); }
+html[data-theme] .rc-reference-creation { display: block; color: var(--o-texte-2); }
+html[data-theme] .rc-bloc-err { border: 1px solid var(--o-erreur-filet); border-left-width: 3px; background: var(--o-erreur-fond); color: var(--o-erreur); border-radius: var(--o-r-m); padding: var(--o-e-2) var(--o-e-3); margin-bottom: var(--o-e-3); }
+html[data-theme] .rc-bloc-err .liste-controles li { color: var(--o-erreur); }
+html[data-theme] .rc-modes { border: 1px solid var(--o-ligne); border-radius: var(--o-r-m); padding: var(--o-e-2) var(--o-e-3); margin: 0 0 var(--o-e-3); display: grid; gap: var(--o-e-1); }
+html[data-theme] .rc-modes legend { font-weight: 600; padding: 0 var(--o-e-1); }
+html[data-theme] .boite-corps label.case { display: flex; gap: var(--o-e-2); align-items: flex-start; margin: var(--o-e-2) 0; }
+html[data-theme] .boite-corps label.case[hidden] { display: none; }
+html[data-theme] .rc-renforcee { border-left: 3px solid var(--o-erreur-filet); padding-left: var(--o-e-2); color: var(--o-erreur); }
+html[data-theme] .rc-onglets { display: flex; gap: var(--o-e-1); margin-top: var(--o-e-2); }
+html[data-theme] .rc-onglets [role="tab"][aria-selected="true"] { background: var(--o-action-fond); color: var(--o-action); border-color: var(--o-action); }
+html[data-theme] .rc-ouvrages { border: 1px solid var(--o-ligne); border-radius: var(--o-r-m); padding: var(--o-e-2) var(--o-e-3); margin: var(--o-e-3) 0; max-height: 180px; overflow: auto; }
+html[data-theme] .rc-explication { padding: 0 var(--o-e-4); color: var(--o-texte-2); font-size: var(--o-t-s); }
+html[data-theme] .rc-sous-titre { padding: 0 var(--o-e-4); font-size: var(--o-t-m); }
+html[data-theme] .rc-politique .rcl-liste { margin: 0 var(--o-e-4) var(--o-e-3); width: calc(100% - 2 * var(--o-e-4)); }
+html[data-theme] .rc-politique input[data-pol-motif] { width: 100%; min-width: 160px; }
+html[data-theme] .rc-masquees { display: block; margin-top: var(--o-e-1); }
+html[data-theme] .rc-resume { display: flex; flex-wrap: wrap; gap: var(--o-e-1); }
+html[data-theme] .cat-item .badge { margin-left: var(--o-e-1); }
+html[data-theme] .toasts .toast.alerte { background: var(--o-alerte-fond); color: var(--o-alerte); border-left: 4px solid var(--o-alerte-filet); }
+
 /* ---------------------------------------------------------------- écran étroit (<= 700 px)
    L'explorateur est masqué par défaut (voir ogias-coque.js) ; les menus défilent au lieu de déborder. */
 @media (max-width: 700px) {

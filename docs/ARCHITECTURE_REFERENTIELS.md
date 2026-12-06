@@ -302,7 +302,7 @@ annulé reste la trace.
 
 ## 12. Hors lots 1 à 4
 
-Interface (lot 5) ; recette et préparation FAT (lot 6). Les packages d'échange sont traités au § 14. Aucune suppression de référentiel
+Interface : lot 5 (§ 16) ; recette et préparation FAT (lot 6). Les packages d'échange sont traités au § 14. Aucune suppression de référentiel
 n'est proposée : l'archivage la remplace.
 
 ## 13. Lot 3 : bibliothèques et listes à deux niveaux
@@ -786,8 +786,61 @@ peut publier le référentiel peut changer la politique ; la traçabilité est c
 - Une révision qui ne change que la politique (catalogue identique) ne s'adopte pas par l'adoption type par type
   (aucun écart de type à adopter) : l'ouvrage reste sur sa révision de référence et continue d'appliquer sa politique.
   Il prend la nouvelle politique en adoptant une révision qui comporte aussi des écarts de catalogue, ou à sa
-  création. À trancher avec l'interface (lot 5) : adoption « de révision » sans écart de catalogue.
+  création. **Levée au lot 5** (§ 16.3) : adoption « de révision » quand aucun type utilisé ne change.
 - La suppression d'une gamme déclarée (lot 3) reste possible ; une entrée de politique sur une gamme supprimée devient
   sans effet (alerte au contrôle du brouillon). Pour écarter une gamme sans toucher aux ouvrages, l'interdire.
 - Les références autres que celles du catalogue de la gamme (racks, embases, saisies libres) ne portent pas de statut.
-- Pas d'écran : édition de la politique, affichage des statuts et masquage viennent avec l'interface (lot 5).
+- Écrans livrés au lot 5 (§ 16) : édition de la politique, affichage des statuts et masquage.
+
+## 16. Lot 5 : interface
+
+Aucun écran imposé ni étape ajoutée tant qu'il n'existe que l'Atelier : le sélecteur de référentiel n'apparaît
+qu'à partir de deux référentiels ; seuls le bouton « Gérer les référentiels » (ruban du Référentiel métier), l'onglet
+« Gammes de matériel » et « Échanger des packages… » (menus Fichier et Outils) s'ajoutent. Script :
+`sorep_web/static/referentiels-client.js` ; tests : `tests/test_referentiels_lot5.py`,
+`tests_web/test_referentiels_interface.py`.
+
+### 16.1 Référentiel affiché
+
+`Session.consulter_referentiel(ident)` : sans ouvrage (ni fichier, ni équipement, ni référence), la session lit le
+référentiel choisi, archivé compris ; refusé dès qu'un ouvrage est en cours (un ouvrage ne lit que le sien).
+`nouveau()` et la fermeture reviennent à l'Atelier. `Application._perimetre()` rend le référentiel de l'ouvrage
+ouvert, sinon le référentiel affiché : bibliothèques, listes et standards créés suivent donc l'écran. Un standard
+créé sans brique « référentiel » explicite reçoit le référentiel affiché.
+
+### 16.2 Gestion des référentiels
+
+| Route | Méthode | Rôle |
+| --- | --- | --- |
+| `GET /api/referentiels` | `referentiels_web` | Liste (archivés compris) : nom, client, statut, dernière révision publiée, empreinte courte, provenance ; référentiel affiché ; consultation possible |
+| `GET /api/referentiels/journal?ident=` | `journal_referentiel_web` | Journal (200 dernières entrées, la plus récente d'abord) et contrôle du chaînage |
+| `POST /api/referentiels/action` | `referentiels_action` | `creer` (copie du socle ou d'un référentiel), `renommer`, `archiver` / `desarchiver` (confirmation `confirmer: true` et motif de 5 caractères au moins), `choisir` (ouvrage fermé) |
+
+Le référentiel de l'ouvrage ouvert ne peut pas être archivé. Rien n'est supprimé.
+
+### 16.3 Adoption d'une révision sans écart de type
+
+`Session.apercu_adoption_revision()` : adoptable si l'ouvrage a une révision de référence identifiée, si une révision
+plus récente est publiée et si aucun type utilisé (type, signaux, règles) ni aucune règle commune ne change ; sinon,
+la raison renvoie à l'adoption type par type. L'aperçu donne les changements de politique (`differences`), les types
+non utilisés modifiés, les modèles figés conservés, les alertes R-MAT-01 avant et après (calculées avec la politique
+de la révision cible) et une empreinte. `adopter_revision(empreinte, confirmer, motif)` exige l'empreinte de
+l'aperçu, la confirmation et un fichier enregistré ; sauvegarde du fichier, catalogue figé fusionné sur les seuls
+types utilisés (inchangés), référence mise à jour (révision, empreinte), entrée « adoption de révision » au journal
+de l'ouvrage ; retour arrière par `annuler_adoption`. Routes : `GET /api/referentiel/adoption-revision`,
+`POST /api/referentiel/adopter-revision` (le serveur enregistre avant et après). Le matériel existant n'est jamais
+modifié : un écart reste signalé par R-MAT-01.
+
+### 16.4 Écrans
+
+- Fiche de l'ouvrage : référence figée (nom, révision, empreinte courte), bandeau « version plus récente de votre
+  référentiel », assistant de migration en quatre étapes (cible, analyse, confirmation, compte rendu ; duplication
+  recommandée pour un ouvrage protégé, confirmation renforcée du changement en place).
+- Création d'un ouvrage : référentiel déterminé par le standard, en lecture seule.
+- Packages : export au choix du contenu ; import en deux temps (aperçu avec décision par élément, confirmation,
+  compte rendu) ; jamais d'option d'écrasement pour un conflit.
+- Gammes de matériel : compatibilité, statut et motif (brouillon), règles par référence, masquage local distinct ;
+  source d'acquisition de la fiche annotée (préférée en tête de sa famille, interdite marquée, masquées retirées de
+  la liste) ; avertissement « Déconseillée » affiché en notification d'alerte.
+- Fenêtres : `role="dialog"`, `aria-modal`, focus piégé, Échap ; couleurs par jetons `--o-*` seulement, thèmes
+  clair et sombre, 1366 × 768.

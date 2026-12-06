@@ -76,6 +76,23 @@ Si aucun ouvrage V0.30 n'est disponible, notez « non réalisé : pas d'ouvrage 
 | R52 | Menu Outils, « Apprentissage des formats » | L'onglet s'ouvre ; importer un petit fichier CSV fictif propose de reconnaître son format | ☐ | ☐ |
 | R53 | Regarder le dossier d'installation après usage | Aucun fichier de données réelles ; les ouvrages sont dans le dossier Projets | ☐ | ☐ |
 
+## 6. Référentiels par client
+
+Tout se fait avec des noms de clients fictifs. Faites R60 **avant** toute création de référentiel.
+
+| N° | Action | Résultat attendu | OK | KO |
+| --- | --- | --- | --- | --- |
+| R60 | Sans ouvrage ouvert, menu Outils, « Référentiel métier » | Aucun sélecteur de référentiel : l'écran est celui d'avant ; seul le bouton « Gérer les référentiels » est ajouté au ruban | ☐ | ☐ |
+| R61 | « Gérer les référentiels », « Créer par copie… » : nom « Client Alpha », source « Socle livré avec OGIAS » | Le référentiel apparaît en R0001 ; un sélecteur « Référentiel affiché » apparaît dans le bandeau | ☐ | ☐ |
+| R62 | Renommer « Client Alpha » ; l'archiver sans motif, puis avec un motif et la case de confirmation ; ouvrir son journal ; le désarchiver | Sans motif ni confirmation, rien ne change ; archivé, il reste dans la liste et lisible ; le journal liste chaque geste | ☐ | ☐ |
+| R63 | Afficher « Client Alpha », Standards d'ingénierie : créer un standard ; fermer, puis créer un ouvrage avec ce standard | La fiche de création indique « Référentiel : Client Alpha » en lecture seule ; la fiche de l'ouvrage affiche la référence figée (révision, empreinte courte) | ☐ | ☐ |
+| R64 | Ouvrage fermé, Référentiel métier de « Client Alpha », onglet « Gammes de matériel » : brouillon, M340 « Préférée », M580 « Interdite » avec un motif, S7-1500 « Déconseillée », cocher « masquer » sur STB ; contrôler et publier | Les statuts s'affichent dans la table (préférée en tête) ; le masquage est signalé comme préférence locale ; R0002 est publiée | ☐ | ☐ |
+| R65 | Rouvrir l'ouvrage de R63 | Bandeau « Une version plus récente de votre référentiel… » ; « Examiner la révision… » montre les changements de politique ; l'adoption demande la case « J'ai lu » puis passe l'ouvrage en R0002 avec une copie de sauvegarde | ☐ | ☐ |
+| R66 | Dans la fiche de l'ouvrage, choisir l'automate M580 puis S7-1500 | M580 refusé avec un message lisible ; S7-1500 accepté avec un avertissement ; M340 est en tête de sa famille, marqué « (préférée) » | ☐ | ☐ |
+| R67 | Fiche de l'ouvrage, « Changer de référentiel ou de client… » vers un second référentiel fictif | Quatre étapes ; blocages en rouge, avertissements ; duplication recommandée pour un ouvrage exporté ; le changement en place demande une confirmation renforcée ; un compte rendu final permet l'annulation | ☐ | ☐ |
+| R68 | Fichier, « Échanger des packages… » : exporter « Client Alpha », puis importer ce fichier | L'aperçu indique « Identique » sans rien écrire ; un élément en conflit ne propose jamais l'écrasement ; le compte rendu liste chaque décision | ☐ | ☐ |
+| R69 | Thème sombre, fenêtre 1366 × 768, sur les fenêtres de R61 à R68 | Textes lisibles, aucun débordement ; Tab et Maj+Tab restent dans la fenêtre ouverte ; Échap la ferme | ☐ | ☐ |
+
 ## Retour
 
 Renvoyez-moi ce fichier rempli (ou la liste des numéros **KO** avec leur message) et les captures. Pour chaque KO, je

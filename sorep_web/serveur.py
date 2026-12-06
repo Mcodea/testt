@@ -493,9 +493,10 @@ class Application:
             self.s.controle_politique_differe = precedent
 
     def _perimetre(self):
-        """Périmètre des bibliothèques (lot 3) : référentiel de l'ouvrage ouvert, l'Atelier sans ouvrage."""
+        """Périmètre des bibliothèques (lot 3) : référentiel de l'ouvrage ouvert ; sans ouvrage, le référentiel lu par
+        la session (l'Atelier, ou celui choisi à l'écran Référentiel, lot 5)."""
         from genvar.perimetres import de_ouvrage
-        return de_ouvrage(self.s.ouvrage)
+        return de_ouvrage(self.s.ouvrage) if self.ouvert else self.s.referentiel_courant()
 
     def _perimetre_fiche(self, d=None):
         """Périmètre des listes de la fiche ouvrage : celui de l'ouvrage ; pour un ouvrage en création encore sans
@@ -1558,7 +1559,10 @@ class Application:
                         raise RegleMetier(f"{nom} absente du référentiel : ajoutez-la d'abord par « Gérer les listes ».")
             _, alertes = standards.creer_brique(famille, str(d.get("nom") or ""), contenu, self._perimetre())
         elif action == "creer":
-            d["ident"] = standards.creer_standard(str(d.get("nom") or ""), str(d.get("description") or ""), d.get("choix") or {})["ident"]
+            choix = d.get("choix") or {}
+            if isinstance(choix, dict) and not choix.get("referentiel"):   # lot 5 : référentiel lu (ouvrage, écran)
+                choix = {**choix, "referentiel": self._perimetre()}
+            d["ident"] = standards.creer_standard(str(d.get("nom") or ""), str(d.get("description") or ""), choix)["ident"]
         elif action == "reviser":
             standards.reviser_standard(str(d.get("ident") or ""), d.get("choix") or {}, d.get("description"), str(d.get("motif") or ""))
         elif action == "statut":
@@ -2523,6 +2527,97 @@ class Application:
         evenement("Migration de référentiel annulée (fichier restauré).")
         return r
 
+    # ------------------------------------------------------------------ gestion des référentiels (lot 5)
+    def referentiels_web(self, _):
+        """Référentiels du poste (archivés compris) : nom, client, statut, dernière révision publiée, provenance ;
+        référentiel lu par la session et possibilité d'en consulter un autre (sans ouvrage ouvert seulement)."""
+        from genvar import rattachement as ra
+        from genvar.referentiels import ORIGINES, Registre
+        reg = Registre()
+        sortie = []
+        for r in reg.lister(inclure_archives=True):
+            try:
+                h = ra.depot(r["ident"]).head() or {}
+            except Exception:                           # noqa: BLE001 — la liste reste lisible
+                h = {}
+            p = r.get("provenance") or {}
+            libelle = ORIGINES.get(p.get("origine", ""), p.get("origine", ""))
+            if p.get("source_nom") and p.get("origine") != "socle":
+                libelle += f" : « {p['source_nom']} »" + (f" R{p['source_revision']:04d}"
+                                                          if isinstance(p.get("source_revision"), int) else "")
+            sortie.append({k: r.get(k, "") for k in ("ident", "nom", "client", "statut", "cree_le", "cree_par",
+                                                      "archive_le", "motif_archivage")}
+                          | {"revision": h.get("revision"), "publie_le": h.get("date", ""),
+                             "empreinte": str(h.get("empreinte", ""))[:12], "provenance": libelle,
+                             "origine": p.get("origine", ""), "defaut": r["ident"] == reg.par_defaut()})
+        return {"referentiels": sortie, "courant": self.s.referentiel_courant(),
+                "ouvrage_ouvert": bool(self.ouvert), "consultation_possible": not self.ouvert}
+
+    def journal_referentiel_web(self, q):
+        """Journal de traçabilité d'un référentiel (lecture seule) et contrôle de son chaînage."""
+        from genvar import rattachement as ra
+        ident = str((q or {}).get("ident") or self.s.referentiel_courant())
+        dep = ra.depot(ident)
+        return {"ident": ident, "nom": ra.entree(ident)["nom"], "entrees": list(reversed(dep.journal()))[:200],
+                "controle": dep.verifier_journal()}
+
+    def referentiels_action(self, d):
+        """Créer par copie (socle ou référentiel), renommer, archiver, désarchiver (motif obligatoire), choisir le
+        référentiel affiché (sans ouvrage ouvert). Aucun ouvrage n'est modifié."""
+        from genvar.referentiels import Registre, RegistreRefuse
+        d = d or {}
+        action, ident = d.get("action"), str(d.get("ident") or "")
+        reg = Registre()
+        try:
+            if action == "creer":
+                motif = " ".join(str(d.get("motif") or "").split())
+                r = reg.creer_par_copie(str(d.get("nom") or ""), str(d.get("source") or "socle"),
+                                        client=str(d.get("client") or ""), motif=motif)
+                evenement("Référentiel créé par copie.")
+                return {"referentiel": r, **self.referentiels_web({})}
+            if action == "renommer":
+                r = reg.renommer(ident, nom=d.get("nom"), client=d.get("client"))
+                return {"referentiel": r, **self.referentiels_web({})}
+            if action in ("archiver", "desarchiver"):
+                if d.get("confirmer") is not True:
+                    raise RegleMetier("Confirmation explicite requise : rien n'a été modifié.")
+                motif = " ".join(str(d.get("motif") or "").split())
+                if len(motif) < 5:
+                    raise RegleMetier("Indiquez le motif (5 caractères au moins) : il est inscrit au journal.")
+                if action == "archiver" and ident == self.s.referentiel_courant() and self.ouvert:
+                    raise RegleMetier("Ce référentiel est celui de l'ouvrage ouvert : fermez l'ouvrage avant de "
+                                      "l'archiver.")
+                r = (reg.archiver if action == "archiver" else reg.desarchiver)(ident, motif)
+                evenement(f"Référentiel {'archivé' if action == 'archiver' else 'désarchivé'}.")
+                return {"referentiel": r, **self.referentiels_web({})}
+            if action == "choisir":
+                if self.ouvert:
+                    raise RegleMetier("Fermez l'ouvrage pour travailler sur un autre référentiel : un ouvrage ne lit "
+                                      "que le sien.")
+                self.s.consulter_referentiel(ident)
+                return self.referentiels_web({})
+        except RegistreRefuse as exc:
+            raise RegleMetier(str(exc)) from None
+        raise RegleMetier("Action inconnue sur les référentiels.")
+
+    # ------------------------------------------------------------------ adoption d'une révision sans écart de type (lot 5)
+    def apercu_adoption_revision(self, _):
+        if not self.ouvert or self.creation_en_attente:
+            raise RegleMetier("Ouvrez d'abord un ouvrage.")
+        return self.s.apercu_adoption_revision()
+
+    def adopter_revision(self, d):
+        d = d or {}
+        if not self.ouvert or self.creation_en_attente:
+            raise RegleMetier("Ouvrez d'abord un ouvrage.")
+        if self.s.modifie and self.s.chemin:
+            self._sauver()
+        r = self.s.adopter_revision(str(d.get("empreinte") or ""), confirmer=d.get("confirmer") is True,
+                                    motif=str(d.get("motif") or ""))
+        self._sauver()
+        evenement(f"Révision R{r['revision_apres']:04d} du référentiel adoptée par l'ouvrage.")
+        return {**r, "sauvegarde": os.path.basename(r["sauvegarde"]), "rattachement": self.s.etat_rattachement()}
+
     def referentiel_cycle(self, _):
         """État de la révision publiée et du brouillon, avec ses contrôles et ses différences."""
         from genvar.referentiel_depot import DepotRefuse
@@ -3089,7 +3184,9 @@ ROUTES_GET = {"/api/session-locale": "session_locale", "/api/referentiel/cycle":
               "/api/referentiel/apercu-modele": "apercu_modele",
               "/api/referentiel/rattachement": "rattachement_web", "/api/packages": "packages_web",
               "/api/materiel/gammes": "selection_gammes_web", "/api/materiel/gamme": "etat_gamme_web",
-              "/api/referentiel/politique-materiel": "politique_materiel_web"}
+              "/api/referentiel/politique-materiel": "politique_materiel_web",
+              "/api/referentiels": "referentiels_web", "/api/referentiels/journal": "journal_referentiel_web",
+              "/api/referentiel/adoption-revision": "apercu_adoption_revision"}
 ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer": "fermer",
                "/api/supprimer_ouvrage": "supprimer_ouvrage", "/api/definir": "definir",
                "/api/fiche-ouvrage": "fiche_ouvrage",
@@ -3108,6 +3205,8 @@ ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer"
                "/api/packages/import/appliquer": "appliquer_import_package",
                "/api/referentiel/politique-materiel/action": "politique_materiel_action",
                "/api/materiel/masquage": "masquer_gamme_web",
+               "/api/referentiels/action": "referentiels_action",
+               "/api/referentiel/adopter-revision": "adopter_revision",
                # Anciennes routes conservées en réponse d'erreur explicite : pas de contournement possible.
                "/api/inventaire/apercu": "import_inventaire_ancien_desactive",
                "/api/inventaire/appliquer": "import_inventaire_ancien_desactive",

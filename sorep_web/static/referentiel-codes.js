@@ -2,7 +2,7 @@
 /* Les objets appartiennent au dépôt commun. Seule son API de brouillon écrit. */
 function navigationObjetsReferentiel() {
  return `<nav class="ref-objets" aria-label="Objets du référentiel">${[
-  ["types","Types et modèles"], ["lexique","Lexique"], ["dictionnaire_es","Dictionnaire des E/S"], ["correspondances","Correspondances"]
+  ["types","Types et modèles"], ["lexique","Lexique"], ["dictionnaire_es","Dictionnaire des E/S"], ["correspondances","Correspondances"], ["gammes","Gammes de matériel"]
  ].map(([cle,nom])=>`<button type="button" data-ref-objet="${cle}" aria-pressed="${(E.refObjet||'types')===cle}">${nom}</button>`).join('')}</nav>`;
 }
 function brancherNavigationReferentiel() {

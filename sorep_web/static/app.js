@@ -34,6 +34,8 @@ async function api(chemin, donnees) {
     catch (_) { throw new Error("OGIAS ne répond plus : vérifiez que la fenêtre du serveur est ouverte, puis recommencez."); }
     const j = await r.json().catch(() => ({erreur: "Réponse illisible du serveur."}));
     if (!r.ok) { const e = new Error(j.erreur || messageRefus(r.status)); e.donnees = j; throw e; }
+    // Lot 3b / 5 : une sélection déconseillée par le standard du référentiel est acceptée, avec un avertissement visible.
+    if (j && Array.isArray(j.avertissements_politique)) j.avertissements_politique.forEach(t => toast("Avertissement : " + t, false, true));
     return j;
   } finally { indicateurEncours(-1); }
 }
@@ -105,16 +107,16 @@ async function apiOuvrir(chemin) {
       () => ko(new Error("Ouverture annulée."))));
   }
 }
-function toast(texte, err) {
+function toast(texte, err, alerte) {
   if (typeof Coque !== "undefined") Coque.journal(texte, err);     // lot 2b : chaque message reste au journal
   const t = document.createElement("div");
-  t.className = "toast" + (err ? " err" : "");
+  t.className = "toast" + (err ? " err" : alerte ? " alerte" : "");
   t.textContent = texte;
-  if (err) t.setAttribute("role", "alert");
+  if (err || alerte) t.setAttribute("role", "alert");
   const pile = $("#toasts");
   while (pile.children.length >= 3) pile.firstChild.remove();
   pile.appendChild(t);
-  setTimeout(() => t.remove(), err ? 10000 : 3200);
+  setTimeout(() => t.remove(), err || alerte ? 10000 : 3200);
 }
 async function agir(promesse, succes) {
   try { const r = await promesse; if (succes) toast(succes); return r; }
@@ -196,11 +198,12 @@ async function _materiel(j) {
   try { es = await api("/api/es"); }
   catch (e) { if (!perime(j)) toast(e.message, true); return _ouvrage(j); }          // équipements non validés : retour à l'étape 1
   const mat = await api("/api/materiel");
+  await chargerPolitiqueMateriel();                  // lot 5 : statuts de la politique de sélection
   if (perime(j)) return;
   E.es = es; E.mat = mat; E.vue = "materiel"; rendre();
 }
 async function rechargerMateriel() {
-  [E.es, E.mat, E.ouvrage] = await Promise.all([api("/api/es"), api("/api/materiel"), api("/api/ouvrage")]); rendre();
+  [E.es, E.mat, E.ouvrage] = await Promise.all([api("/api/es"), api("/api/materiel"), api("/api/ouvrage"), chargerPolitiqueMateriel()]); rendre();
 }
 async function _aVenir(etape, j) {
   E.ouvrage = await api("/api/ouvrage");
@@ -259,6 +262,7 @@ async function _referentiel(j) {
   rendre();
 }
 async function chargerReferentiel() {
+  await chargerListeReferentiels();                  // lot 5 : référentiel affiché et sélecteur discret
   E.cycle = await api("/api/referentiel/cycle");
   const source = E.cycle.brouillon && E.refSource !== "publie" ? "brouillon" : "publie";
   E.ref = await api("/api/referentiel/vue?source=" + source);
@@ -1846,6 +1850,11 @@ async function choixStandard(c) {
   E.standardsListe = actifs; E.standardCreation = garde;
   // La charte du standard choisi règle la saisie du lieu, du type et du numéro, et l'aperçu du repère (19/11).
   s.onchange = () => { E.standardCreation = s.value; if (E.ficheDraft) E.ficheDraft.numero_ouvrage = ""; detailOuvrage(c); };
+  // Lot 5 : le standard choisi détermine le référentiel de l'ouvrage (lecture seule).
+  const ref = c.querySelector("#standard-referentiel"), choisi = actifs.find(x => x.ident === garde);
+  const lie = E.ouvrage?.referentiel?.rattachement;
+  if (ref) ref.textContent = lie && !lie.implicite ? `Référentiel de l'ouvrage : ${lie.nom} (déjà rattaché).`
+    : choisi ? `Référentiel de l'ouvrage : ${referentielDuStandard(choisi)} (déterminé par le standard).` : "";
   if (premiere && charteCourante().charte) detailOuvrage(c);
 }
 /* Appliquer un standard à un ouvrage existant (19/11) : seulement à la demande, après aperçu de ce qui change. */
@@ -1978,6 +1987,7 @@ function detailOuvrage(c) {
      L'outil propose ${esc(o.referentiel.version_outil)}, qui modifie ${o.referentiel.ecarts.length} type(s) utilisé(s) ici
      (${o.referentiel.ecarts.map(x => `<b>${esc(x.type)}</b>${x.ajoutees.length ? " +" + esc(x.ajoutees.join(", +")) : ""}${x.regles.length ? " · règles " + esc(x.regles.join(", ")) : ""}`).join(" ; ")}).
      Rien n'est appliqué sans votre accord. <button class="lien" id="ref-adopter">Examiner et appliquer…</button></div>` : ""}
+   ${bandeauRevisionOuvrage(o)}
    ${o.referentiel?.sauvegarde_adoption ? `<div class="note adoption-retour"><b>Sauvegarde avant adoption</b>
      <a id="ref-sauvegarde" href="/api/export?quoi=sauvegarde_adoption" download>Télécharger la sauvegarde du projet</a>
      ${o.referentiel.adoption_annulable ? `<button id="ref-annuler-adoption">Annuler l'adoption</button>` : ""}
@@ -2002,7 +2012,8 @@ function detailOuvrage(c) {
         </div>
        </details>
        <div class="creation-champ creation-standard"><label for="standard-choix">Standard d'ingénierie</label><select id="standard-choix"><option value="">Chargement…</option></select>
-         <small>Réglages du client copiés dans l'ouvrage à sa création. <a href="#/standards">Voir les standards</a></small></div>
+         <small>Réglages du client copiés dans l'ouvrage à sa création. <a href="#/standards">Voir les standards</a></small>
+         <small class="rc-reference-creation" id="standard-referentiel" aria-live="polite"></small></div>
       </div>` : `<div class="formulaire formulaire-ouvrage">
        ${selectListe("lieu", "Lieu", i.lieu, l.lieux, "— Sélectionner un lieu —")}
        <label for="type_ouvrage">Type d'ouvrage</label><select id="type_ouvrage"><option value="">— Sélectionner un type —</option>${l.types_ouvrage.map(t => `<option value="${esc(t.code)}" ${t.code === i.code_ouvrage ? "selected" : ""}>${esc(t.libelle)} (${esc(t.code)})</option>`).join("")}${ancienType}</select>
@@ -2025,6 +2036,7 @@ function detailOuvrage(c) {
      </div>
      ${o.en_conception ? "" : `<div class="repere-live">${texteRepere(i.lieu || "????", i.code_ouvrage || "??", actuelNumero || "--", okLieu, okCode)}</div>`}
    ${o.en_conception ? `</div>` : `</details>`}
+   ${ligneReferentielOuvrage(o)}
    ${o.en_conception ? "" : `<section class="bloc outils-ouvrage" id="bloc-outils" aria-label="Outils d'ingénierie de l'ouvrage"><div class="bloc-tete"><h2>Outils d'ingénierie</h2>
      <span class="aide">les outils réellement utilisés sur l'ouvrage ; OGIAS applique les règles qui leur sont propres</span></div><div class="vide-bloc">Chargement…</div></section>`}
    ${o.en_conception ? "" : `   <div class="chiffres">
@@ -2099,8 +2111,9 @@ function detailOuvrage(c) {
   if (o.en_conception && !actuelNumero && !E.ficheDraft?.numero_ouvrage) suggererNumero();
   miseAJour();
   c.querySelector("#gerer-listes").onclick = ev => { ev.preventDefault(); E.ficheDraft = recueillir(); modaleListes("lieux"); };
-  if (!o.en_conception) blocOutils(c);
+  if (!o.en_conception) { blocOutils(c); annoterSourcesAcquisition(c); }
   else choixStandard(c);
+  brancherReferentielOuvrage(c);
   c.querySelector("#fiche-ouvrage")?.addEventListener("toggle", ev => { E.ficheOuverte = ev.target.open; });
   c.querySelector("#communication-choix").onchange = miseAJour;
   c.querySelector("#communication-choix").onclick = ev => deroulantCommunications(ev.currentTarget, () => { E.ficheDraft = recueillir(); });
@@ -3065,18 +3078,18 @@ const presenceBadge = p => `<span class="badge ${p === "Règle" ? "b-al" : p ===
 function bandeauReferentiel() {
   const c = E.cycle, b = c.brouillon, enBrouillon = E.ref.source === "brouillon";
   const compteurs = [[c.compteurs.types,'types'],[c.compteurs.signaux,'signaux'],[c.compteurs.regles,'règles'],[c.compteurs.modeles,'modèles']].filter(([n])=>n>0).map(([n,nom])=>`${n} ${nom}`).join(' · ');
-  if (enBrouillon) return `<section class="bandeau-ref brouillon"><div class="txt"><div class="ligne"><h1>Brouillon du référentiel</h1>
+  if (enBrouillon) return `<section class="bandeau-ref brouillon"><div class="txt"><div class="ligne"><h1>Brouillon du référentiel${nomReferentielBandeau()}</h1>
       <span class="pilule al">Brouillon · basé sur R${String(b.base_revision).padStart(4, "0")}${b.restauration_de ? " · reprise de R" + String(b.restauration_de).padStart(4, "0") : ""}</span>
       ${b.etat === "validé" ? '<span class="pilule ok">validé, prêt à publier</span>' : ""}</div>
       ${E.ref.nb_modifications?`<div class="sous">${E.ref.nb_modifications} modification(s) depuis la révision publiée</div>`:''}
-      ${b.perime ? '<p class="c-err">La révision publiée a changé : recréez le brouillon avant de publier.</p>' : ""}</div>
+      ${b.perime ? '<p class="c-err">La révision publiée a changé : recréez le brouillon avant de publier.</p>' : ""}${barreReferentiels()}</div>
     <div class="actions"><button id="rf-voir-pub">Voir la révision publiée</button>
       <details class="v31-actions-more"><summary>Autres actions</summary><div class="v31-actions-menu"><button id="rf-exp-b">Exporter le brouillon vers Excel</button><button id="rf-imp">Importer un classeur…</button><button class="danger" id="rf-abandon">Supprimer le brouillon</button></div></details>
       <button class="prim" id="rf-pub">Contrôler et publier</button></div></section>`;
-  return `<section class="bandeau-ref"><div class="txt"><div class="ligne"><h1>Référentiel métier</h1>
+  return `<section class="bandeau-ref"><div class="txt"><div class="ligne"><h1>Référentiel métier${nomReferentielBandeau()}</h1>
       <span class="pilule ok">${c.revision ? "Révision R" + String(c.revision).padStart(4, "0") + " publiée" : "Référentiel livré"}</span>
       <span tabindex="0" role="img" aria-label="Informations sur la révision" title="${esc((c.publie_le?c.publie_le+' · ':'')+'Empreinte : '+c.empreinte+' · Toute modification passe par un brouillon.')}">${V31.icon('info',16)}</span></div>
-      ${compteurs?`<div class="sous">${compteurs}</div>`:''}${c.incoherence ? `<p class="c-err">${esc(c.incoherence)}</p>` : ""}</div>
+      ${compteurs?`<div class="sous">${compteurs}</div>`:''}${c.incoherence ? `<p class="c-err">${esc(c.incoherence)}</p>` : ""}${barreReferentiels()}</div>
     <div class="actions"><button id="rf-hist">Historique des révisions</button><button id="rf-exp">Exporter vers Excel</button>
       ${!b && (c.brouillons_supprimes || []).length ? '<button id="rf-recuperer">Récupérer un brouillon supprimé</button>' : ""}
       ${b ? '<button class="prim" id="rf-ouvrir-b">Reprendre le brouillon en cours</button>' : '<button class="prim" id="rf-creer">Modifier : créer un brouillon</button>'}</div></section>`;
@@ -3086,6 +3099,7 @@ async function vueReferentiel() {
   if (E.refEcran === "publication" && E.cycle.brouillon) return vuePublicationReferentiel();
   if (E.refEcran === "historique") return vueHistoriqueReferentiel();
   if (["lexique", "dictionnaire_es", "correspondances"].includes(E.refObjet)) return vueCodesReferentiel();
+  if (E.refObjet === "gammes") return vuePolitiqueMateriel();          // lot 5 : politique de sélection des matériels
   const r = E.ref, ed = r.source === "brouillon", q = (E.refQ || "").toLowerCase();
   const t = r.types.find(x => x.code === E.refType);
   const onglet = E.refOnglet || "fonct";
@@ -3147,6 +3161,7 @@ const editionModeles = async (corps, msg) => { await agir(api("/api/referentiel/
 function brancherReferentiel(t, ed) {
   const v = $("#vue");
   brancherNavigationReferentiel();
+  brancherBarreReferentiels();
   v.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { E.refType = b.dataset.t; vueReferentiel(); });
   v.querySelectorAll("[data-o]").forEach(b => b.onclick = () => { E.refOnglet = b.dataset.o; vueReferentiel(); });
   v.querySelectorAll(".puces [data-f]").forEach(b => b.onclick = () => { E.refFiltre = b.dataset.f; vueReferentiel(); });
@@ -3285,6 +3300,7 @@ function rubanReferentiel() {
         {el: id("rf-recuperer"), icone: "importer"}]},
        {nom: "Consultation", commandes: [{el: id("rf-hist"), icone: "referentiel", grand: true, libelle: "Historique"},
         {el: id("rf-exp"), icone: "importer", grand: true, libelle: "Exporter vers Excel"}]}];
+  groupes.push({nom: "Référentiels", commandes: [{el: id("rc-gerer"), icone: "referentiel", libelle: "Gérer les référentiels"}]});
   Coque.ruban(groupes.map(g => ({...g, commandes: g.commandes.filter(c => c.el)})).filter(g => g.commandes.length));
   document.querySelectorAll("#vue .bandeau-ref .v31-actions-more").forEach(x => { if (!x.querySelector("button")) x.remove(); });
   document.querySelectorAll("#vue .bandeau-ref .actions").forEach(x => { if (!x.querySelector("button")) x.remove(); });
@@ -3838,7 +3854,7 @@ function posteMateriel() {
   const m = E.mat, cat = $("#pt-catalogue"), ins = $("#pt-inspecteur");
   if (!cat || !ins) return;
   const equipable = !!document.querySelector(".rack [data-emplacement]");
-  const groupes = elementsCatalogue(m);
+  const groupes = annoterCatalogue(elementsCatalogue(m));
   // Le rack d'abord (comme la vue des appareils) ; plateforme et réserve juste en dessous.
   const bandeau = document.querySelector("#pt-editeur .bandeau-materiel"), onglets = $("#onglets-mat");
   if (bandeau && onglets) onglets.before(bandeau);
@@ -3847,7 +3863,7 @@ function posteMateriel() {
     <p class="pt-cat-aide" id="pt-cat-aide"></p>
     <div class="pt-cat-liste">${groupes.length ? groupes.map(([t, l]) => `<details class="cat-groupe" ${E.catFerme && E.catFerme[t] ? "" : "open"} data-groupe="${t}"><summary>${CAT_TYPES[t]} <span class="pt-compte">${l.length}</span></summary>
       ${l.map(x => `<button type="button" class="cat-item" draggable="${equipable}" data-type="${x.type}" data-ref="${esc(x.reference)}" ${x.nature ? `data-nature="${x.nature}" data-voies="${x.voies}"` : ""} aria-pressed="false" title="${esc(x.reference + " — " + x.description)}">
-        <b class="mono">${esc(x.reference)}</b><small>${esc(x.description)}</small></button>`).join("")}</details>`).join("")
+        <b class="mono">${esc(x.reference)}</b>${badgeCatalogue(x)}<small>${esc(x.description)}</small></button>`).join("")}</details>`).join("")
       : '<div class="vide-bloc">Aucun catalogue matériel pour cette plateforme.</div>'}</div>
     ${equipable ? "" : '<p class="pt-cat-aide">Catalogue en consultation : ce rack ne s\'équipe pas emplacement par emplacement.</p>'}`;
   const item = b => ({type: b.dataset.type, reference: b.dataset.ref, nature: b.dataset.nature, voies: b.dataset.voies});

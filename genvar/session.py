@@ -150,6 +150,21 @@ class Session:
         """Identifiant du référentiel lu par la session (celui de l'ouvrage, l'Atelier sans ouvrage)."""
         return self._referentiel
 
+    def consulter_referentiel(self, ident):
+        """Lot 5 : SANS ouvrage, la session lit le référentiel `ident` (écran Référentiel, bibliothèques, standards),
+        archivé compris (consultation). Refusé dès qu'un ouvrage est en cours : un ouvrage ne lit que son propre
+        référentiel. `nouveau()` revient à l'Atelier."""
+        from . import rattachement as ra
+        ident = str(ident or chemins.REFERENTIEL_DEFAUT)
+        if self.chemin or self.ouvrage.equipements or self.ouvrage.referentiel:
+            raise RegleMetier("Fermez l'ouvrage pour travailler sur un autre référentiel : un ouvrage ne lit que le "
+                              "sien.")
+        e = ra.entree(ident)
+        if ident != self._referentiel:
+            self._charger_referentiel(ident)
+            self.catalogue = copy.deepcopy(self._catalogue_commun)
+        return e
+
     def depot_referentiel(self):
         """Dépôt versionné du référentiel de l'ouvrage : Depot() pour l'Atelier, comme avant."""
         from . import rattachement
@@ -265,7 +280,8 @@ class Session:
             raise RegleMetier(str(exc)) from exc
         return {"referentiel": self._referentiel, "source": source, "regles": pm.regles(pol),
                 "statuts": [{"code": s, "libelle": pm.LIBELLES[s]} for s in pm.STATUTS],
-                "gammes": pm.gammes_compatibles(self._referentiel)}
+                "gammes": pm.gammes_compatibles(self._referentiel),
+                "masquees": pm.gammes_masquees(self._referentiel)}     # lot 5 : préférence d'affichage du poste
 
     def definir_politique_materiel(self, gamme, statut, motif="", reference=""):
         """Statut d'une gamme (ou d'une référence) dans le BROUILLON du référentiel lu par la session ; publié avec
@@ -280,10 +296,11 @@ class Session:
 
     def masquer_gamme(self, gamme, masquee=True):
         """Préférence d'affichage LOCALE (poste) : masque ou réaffiche une gamme dans les listes. Sans effet sur le
-        statut, la politique, les contrôles et les générations."""
+        statut, la politique, les contrôles et les générations. Référentiel lu par la session (celui de l'ouvrage
+        ouvert ; sans ouvrage, celui consulté à l'écran Référentiel, lot 5)."""
         from . import politique_materiel as pm
         try:
-            return pm.masquer(gamme, bool(masquee), self._ident_ouvrage())
+            return pm.masquer(gamme, bool(masquee), self._referentiel)
         except (pm.PolitiqueRefusee, OSError) as exc:
             raise RegleMetier(str(exc)) from exc
 
@@ -700,6 +717,99 @@ class Session:
         self.ouvrage.referentiel = ra.reference(self._referentiel, nom, rev, **({"partielle": True} if partielle else {}))
         return {"referentiel": self._referentiel, "revision_avant": avant.get("revision"),
                 "revision_apres": rev["revision"]}
+
+    # ------------------------------------------------------------------ adoption d'une révision sans écart de catalogue (lot 5)
+    def apercu_adoption_revision(self):
+        """Analyse d'impact de l'adoption de la dernière révision publiée du référentiel de l'ouvrage quand elle ne
+        change AUCUN type utilisé (seulement la politique de sélection des matériels, les modèles, le lexique ou des
+        types non utilisés). Rien n'est modifié. Les types utilisés qui changent passent par l'adoption type par type ;
+        les modèles figés de l'ouvrage restent figés (reprise modèle par modèle)."""
+        from . import politique_materiel as pm, rattachement as ra
+        from .referentiel_depot import DepotRefuse, empreinte
+        o = self.ouvrage
+        ref = ra.reference_effective(o)
+        dep = self.depot_referentiel()
+        pub = ra.revision_publiee(dep)
+        raisons: list[str] = []
+        if ref.get("revision") is None:
+            raisons.append("Révision de référence de l'ouvrage non identifiée : utilisez l'adoption type par type.")
+        elif pub["revision"] is None or pub["revision"] <= ref["revision"]:
+            raisons.append("L'ouvrage est déjà sur la dernière révision publiée de son référentiel.")
+        utilises = sorted({e.type for e in o.equipements})
+        ancien, nouveau = self.catalogue, self._catalogue_commun
+
+        def du_type(cat, t):
+            return ([x for x in cat.types if x.get("code") == t], [s for s in cat.signaux if s.get("type") == t],
+                    [r for r in cat.regles if r.get("type") == t])
+        touches = [t for t in utilises if du_type(ancien, t) != du_type(nouveau, t)]
+        communes = ([r for r in ancien.regles if r.get("type") == "*"] != [r for r in nouveau.regles if r.get("type") == "*"])
+        if touches or (communes and utilises):
+            raisons.append("La révision modifie " + (f"le(s) type(s) utilisé(s) {', '.join(touches)}" if touches
+                                                     else "les règles communes à tous les types")
+                           + " : utilisez l'adoption type par type (« Examiner et appliquer… »).")
+        codes = {x.get("code") for x in ancien.types} | {x.get("code") for x in nouveau.types}
+        autres_types = sorted(t for t in codes - set(utilises) if du_type(ancien, t) != du_type(nouveau, t))
+        politique, apres = [], []
+        if not raisons:
+            try:
+                rev_a, rev_b = dep.revision(int(ref["revision"])), dep.revision(int(pub["revision"]))
+            except (DepotRefuse, ValueError) as exc:
+                raise RegleMetier(str(exc)) from exc
+            politique = pm.differences(rev_a["donnees"]["modeles"], rev_b["donnees"]["modeles"])
+            garde, cache = o.referentiel, self._cache_politique
+            try:                                           # R-MAT-01 avec la politique de la révision adoptée
+                o.referentiel = ra.reference(self._referentiel, ref.get("nom", ""), pub)
+                self._cache_politique = None
+                apres = [a.message for a in pm.ecarts(self)]
+            finally:
+                o.referentiel, self._cache_politique = garde, cache
+        modeles = sorted(nom for nom, m in (o.modeles_snapshot or {}).items()
+                         if nom in self.modeles.get("modeles", {}) and self.modeles["modeles"][nom] != m)
+        resultat = {"referentiel": {"ident": self._referentiel, "nom": ref.get("nom", "")},
+                    "revision_avant": ref.get("revision"), "revision_apres": pub["revision"],
+                    "empreinte_apres": pub["empreinte"], "raisons": raisons, "adoptable": not raisons,
+                    "politique": politique, "types_non_utilises": autres_types, "modeles_figes_conserves": modeles,
+                    "alertes_avant": [a.message for a in self.anomalies_politique()], "alertes_apres": apres}
+        resultat["empreinte"] = empreinte({"apercu": dict(resultat), "ouvrage": o.vers_dict()})
+        return resultat
+
+    def adopter_revision(self, empreinte_attendue, confirmer=False, motif=""):
+        """Adoption d'une révision sans écart sur les types utilisés (lot 5) : exactement l'aperçu affiché
+        (`empreinte_attendue`), confirmation explicite ; sauvegarde du fichier, référence de l'ouvrage mise à jour
+        (révision et empreinte), catalogue figé = celui de la révision (types utilisés identiques), entrée « adoption
+        de révision » au journal de l'ouvrage. Retour arrière : `annuler_adoption` (mécanisme de l'adoption)."""
+        from . import adoption, rattachement as ra
+        a = self.apercu_adoption_revision()
+        if not a["adoptable"]:
+            raise RegleMetier(a["raisons"][0])
+        if empreinte_attendue != a["empreinte"]:
+            raise RegleMetier("L'ouvrage ou le référentiel a changé depuis l'aperçu : relancez-le avant d'adopter.")
+        if confirmer is not True:
+            raise RegleMetier("Confirmation explicite requise pour adopter la révision.")
+        if not self._a_un_fichier():
+            raise RegleMetier("Enregistrez l'ouvrage avant l'adoption pour disposer d'une sauvegarde.")
+        motif = " ".join(str(motif or "").split())[:200]
+        sauvegarde = adoption.sauvegarder(self.chemin)
+        self._avant_adoption = (copy.deepcopy(self.ouvrage), copy.deepcopy(self.catalogue), self.modifie)
+        self.sauvegarde_adoption, self.sauvegarde_annulation_adoption = sauvegarde, ""
+        self._chemin_adoption = os.path.realpath(self.chemin)
+        utilises = {e.type for e in self.ouvrage.equipements}
+        self.catalogue = adoption.catalogue_fusionne(self.catalogue, self._catalogue_commun, utilises, utilises)
+        rev = ra.revision_du_catalogue(self.depot_referentiel(), self.catalogue)
+        if rev["revision"] != a["revision_apres"]:              # ne doit pas arriver : catalogue en service = tête
+            rev = {"revision": a["revision_apres"], "empreinte": a["empreinte_apres"]}
+        self.ouvrage.referentiel = ra.reference(self._referentiel, a["referentiel"]["nom"], rev)
+        self._cache_politique = None
+        detail = (f"R{a['revision_avant']:04d} → R{a['revision_apres']:04d} sans écart sur les types utilisés ; "
+                  f"{len(a['politique'])} changement(s) de politique de sélection"
+                  + (f" ; {len(a['modeles_figes_conserves'])} modèle(s) figé(s) conservé(s)" if a["modeles_figes_conserves"] else "")
+                  + (f" — {motif}" if motif else ""))
+        self.ouvrage.journal_referentiel.append(ra.entree_journal(
+            "adoption de révision", detail, referentiel=self._referentiel, referentiel_nom=a["referentiel"]["nom"],
+            revision_avant=a["revision_avant"], revision_apres=a["revision_apres"],
+            sauvegarde=os.path.basename(sauvegarde), motif=motif))
+        self._change(devalider=False)
+        return {"revision_avant": a["revision_avant"], "revision_apres": a["revision_apres"], "sauvegarde": sauvegarde}
 
     # ------------------------------------------------------------------ journal des décisions (R7)
     def _versions_profils(self):

@@ -8,6 +8,23 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Référentiel par client, lot 5 (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 16) : interface. Avec le
+  seul référentiel « Atelier », l'usage reste identique (aucun sélecteur, aucune étape en plus). « Gérer les
+  référentiels » (ruban du Référentiel métier) : liste, création par copie du socle ou d'un référentiel, renommage,
+  archivage et désarchivage avec motif et confirmation, journal consultable. Sélecteur discret du référentiel
+  affiché à partir de deux référentiels, ouvrage fermé seulement ; les standards créés suivent le référentiel affiché.
+  Création d'ouvrage : référentiel déterminé par le standard, en lecture seule ; fiche : référence figée (nom,
+  révision, empreinte courte) et bandeau « version plus récente de votre référentiel ». Assistant « Changer de
+  référentiel ou de client » en quatre étapes (analyse avec blocages et avertissements, aperçu, duplication
+  recommandée pour un ouvrage protégé, confirmation renforcée du changement en place, motif, sauvegarde, annulation).
+  « Échanger des packages… » (Fichier, Outils) : export au choix du contenu, import en deux temps (aperçu avec une
+  décision par élément, confirmation, compte rendu), jamais d'écrasement silencieux. Onglet « Gammes de matériel » :
+  compatibilité, statut et motif, masquage local présenté à part ; source d'acquisition annotée (préférée en tête,
+  interdite refusée, déconseillée avec avertissement). Adoption d'une révision qui ne change aucun type utilisé
+  (politique de sélection, modèles) : `Session.apercu_adoption_revision` / `adopter_revision`, routes
+  `/api/referentiel/adoption-revision` et `/api/referentiel/adopter-revision` ; routes `/api/referentiels`,
+  `/api/referentiels/journal`, `/api/referentiels/action`. Nouveau script `sorep_web/static/referentiels-client.js`.
+  Manuel § 5 « Un référentiel par client » ; recette R60 à R69.
 - **Référentiel par client, lot 3b (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 15, décision § 8.11 de la
   note de conception) : politique de sélection des matériels par référentiel client (`genvar/politique_materiel.py`).
   Quatre statuts par gamme et, facultativement, par référence de son catalogue (carte, processeur, alimentation,

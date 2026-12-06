@@ -114,6 +114,36 @@ Menu Outils › **Standards d'ingénierie**.
 - **Modèles de livrables** : un fichier de votre outil où les valeurs sont remplacées par des variables `<#…#>` ;
   « Créer depuis un export » le prépare à partir de l'export d'un seul équipement.
 
+### Un référentiel par client
+
+Par défaut, OGIAS n'a qu'un référentiel, « Atelier » : rien ne change dans ce cas, aucun choix n'est demandé. Quand vos
+clients ont des règles différentes, donnez à chacun **son** référentiel :
+
+- **Gérer les référentiels** (ruban de l'écran Référentiel métier) : liste des référentiels du poste, **création par
+  copie** (du socle livré ou d'un référentiel existant), renommage, **archivage** et désarchivage (motif obligatoire,
+  confirmation), journal de chaque référentiel. Rien n'est jamais supprimé : un référentiel archivé reste lisible.
+- **Référentiel affiché** : dès qu'il y en a plusieurs, un sélecteur discret apparaît dans le bandeau de l'écran
+  Référentiel métier. Il n'est disponible qu'**ouvrage fermé** : un ouvrage ne lit que son propre référentiel. Les
+  standards créés à ce moment appartiennent au référentiel affiché.
+- **Création d'un ouvrage** : le standard choisi détermine le référentiel ; son nom s'affiche en lecture seule.
+- **Fiche de l'ouvrage** : une ligne rappelle la référence figée (référentiel, révision, empreinte courte). Quand une
+  révision plus récente de **votre** référentiel est publiée, un bandeau le signale ; si elle ne change aucun type
+  d'équipement utilisé (politique de matériel, modèles), « Examiner la révision… » montre l'analyse d'impact puis
+  l'adopte après confirmation, avec une copie de sauvegarde ; « Annuler l'adoption » la défait.
+- **Changer de référentiel ou de client** (fiche de l'ouvrage) : assistant en quatre étapes — cible, analyse des écarts
+  (blocages en rouge, avertissements), confirmation, compte rendu. La **duplication** (nouvel ouvrage, l'actuel reste
+  intact) est recommandée dès que l'ouvrage a été exporté, essayé ou validé ; le changement en place exige alors une
+  confirmation renforcée. Une copie de sauvegarde est prise et la migration peut être annulée.
+- **Échanger des packages** (Fichier ou Outils) : exporter un référentiel, un standard ou des ouvrages d'un même client
+  dans un fichier ; importer en deux temps — aperçu élément par élément avec une décision (importer, importer comme
+  copie, ignorer), confirmation, compte rendu. Un élément existant n'est jamais remplacé en silence : un conflit
+  s'importe comme copie ou s'ignore.
+- **Gammes de matériel** (onglet de l'écran Référentiel métier) : pour chaque gamme, compatibilité technique, **statut**
+  (Préférée, Autorisée, Déconseillée, Interdite) et motif, modifiables dans un brouillon puis publiés avec la révision.
+  Une gamme préférée est proposée en premier ; une déconseillée reste possible avec un avertissement ; une interdite est
+  refusée pour une nouvelle affectation (un ouvrage existant est conservé, l'écart est signalé par l'alerte R-MAT-01 en
+  recette). « Masquer sur ce poste » est une simple préférence d'affichage locale, sans effet sur les statuts.
+
 ### Apprentissage des formats
 
 Menu Outils › **Apprentissage des formats** (ou l'explorateur). OGIAS n'est lié à aucun constructeur : il apprend le
