@@ -97,7 +97,6 @@ class TestOuvertureLimiteeAMesOuvrages(_Base):
         self.assertTrue(app.ouvert)
         app.fermer({})
 
-    @unittest.skipIf(os.name == "nt", "liens symboliques réservés aux administrateurs sous Windows")
     def test_lien_symbolique_vers_l_exterieur_refuse(self):
         app = Application()
         chemin = self.ouvrage(app)
@@ -107,7 +106,10 @@ class TestOuvertureLimiteeAMesOuvrages(_Base):
         cible = os.path.join(dehors, "vrai.ouvrage.json")
         shutil.copy2(chemin, cible)
         lien = os.path.join(os.path.dirname(chemin), "lien.ouvrage.json")
-        os.symlink(cible, lien)
+        try:
+            os.symlink(cible, lien)
+        except OSError:                      # Windows sans droit de créer des liens : chemin sortant par « .. »
+            lien = os.path.join(os.path.dirname(chemin), "..", os.path.basename(dehors), "vrai.ouvrage.json")
         self.assertFalse(projets.est_ouvrage_de_mes_ouvrages(lien))
         with self.assertRaisesRegex(RegleMetier, "Mes ouvrages"):
             app.ouvrir({"chemin": lien})
