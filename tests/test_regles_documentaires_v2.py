@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_toutes_les_regles_ont_une_gouvernance_et_aucun_algorithme_actif():
     cat = Catalogue.charger(chemins.fichier_catalogue_origine())
-    assert len(cat.regles) == 112
+    assert len(cat.regles) == 115          # 112 + défauts capteur AB, FI, UV (revue de cohérence A1)
     assert {r["gouvernance"] for r in cat.regles} <= set(GOUVERNANCES)
     assert [r["id"] for r in cat.regles if r.get("logique")] == []
     assert all(texte(r) == NOTES_GOUVERNANCE[r["gouvernance"]] for r in cat.regles)

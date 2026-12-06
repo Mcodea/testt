@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 import copy
 import hashlib
+import os
 import re
 import shutil
 import uuid
@@ -72,6 +73,34 @@ def lister(dossier=None):
             return (False, 0)
     return sorted((fiche(p) for p in dossier.glob("*.ouvrage.json") if p.is_file()),
                   key=ordre, reverse=True)
+
+
+def nom_sur(nom, defaut="ouvrage"):
+    """Nom de fichier sans danger (sécurité, 06/12) : tout caractère hors [A-Za-z0-9_-] devient « _ ». Jamais de
+    séparateur de dossier, de « .. », de deux-points ni de caractère de contrôle, quel que soit le repère saisi."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", str(nom or ""))[:120] or defaut
+
+
+def nom_fichier_sur(nom, defaut="fichier"):
+    """`nom_sur` appliqué au nom et à l'extension séparément : « ../a b.xlsx » → « ___a_b.xlsx »."""
+    base, ext = os.path.splitext(os.path.basename(str(nom or "").replace("\\", "/")))
+    ext = re.sub(r"[^A-Za-z0-9]", "", ext)[:10]
+    return nom_sur(base, defaut) + ("." + ext if ext else "")
+
+
+def est_ouvrage_de_mes_ouvrages(chemin, dossier=None):
+    """Vrai si `chemin` désigne un fichier .ouvrage.json rangé directement dans le dossier « Mes ouvrages » (ceux que
+    `lister` présente). Un lien symbolique vers un autre dossier, un « .. » ou un fichier quelconque du disque est
+    refusé : l'interface n'ouvre ni ne déplace jamais un fichier pris hors de cette liste."""
+    if not chemin:
+        return False
+    dossier = Path(dossier) if dossier else repertoire()
+    try:
+        reel = Path(os.path.realpath(str(chemin)))
+        return (reel.name.endswith(".ouvrage.json") and reel.is_file()
+                and reel.parent == Path(os.path.realpath(dossier)))
+    except (OSError, ValueError):
+        return False
 
 
 def nom_libre(nom, dossier=None):

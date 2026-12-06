@@ -60,7 +60,7 @@ class TestBrouillonA1(unittest.TestCase):
         self.assertGreaterEqual(len(ajoutes), 48)
         for s in ajoutes:
             self.assertEqual(s["statut"], "À valider", s)
-            self.assertEqual(s["unite"], "", s)
+            self.assertEqual(s["unite"], self.outil.UNITES.get((s["type"], f"{s['famille']}_{s['code']}"), ""), s)
 
     def test_les_refus_gardent_leur_code_et_les_approbations_changent(self):
         actuels = {(s["type"], s["es"], s["code"]) for s in self.candidat["catalogue"]["signaux"]}
@@ -102,6 +102,123 @@ class TestBrouillonA1(unittest.TestCase):
         declarees = {(c["type"], c["ancienne"], c["nouvelle"]) for c in self.candidat["modeles"]["correspondances"] if c.get("motif", "").startswith("A1")}
         voulues = {(a["type"], a["ancienne"], a["nouvelle"]) for a in self.rapport["appliques"]}
         self.assertEqual(declarees, voulues)
+
+
+class TestRevueDeCoherence(unittest.TestCase):
+    """Revue de cohérence du référentiel publié (06/12/2026)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.outil = _outil()
+        cls.candidat, cls.rapport = cls.outil.construire()
+        cls.signaux = {(s["type"], f"{s['famille']}_{s['code']}"): s for s in cls.candidat["catalogue"]["signaux"]}
+        cls.types = {t["code"]: t for t in cls.candidat["catalogue"]["types"]}
+
+    def test_version(self):
+        self.assertTrue(self.candidat["catalogue"]["version"].endswith(
+            " + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts)"))
+
+    def test_chaque_information_ajoutee_cite_son_entree(self):
+        exemples = {("FV", "TS_FER"): "ES_FDC_FER", ("FV", "TS_OUV"): "ES_FDC_OUV", ("CE", "CP_ENER"): "ES_IMP",
+                    ("LT", "TS_NIV_TB"): "ES_NIV_TB"}
+        for cle, source in exemples.items():
+            self.assertEqual(self.signaux[cle]["source"], source, cle)
+        regles = [r for r in self.candidat["catalogue"]["regles"] if r.get("gouvernance") == "relation documentaire"
+                  and r["si"][0].startswith("ES_") and len(r["si"]) == 1]
+        cites = 0
+        for r in regles:
+            for k in r["propose"]:
+                s = self.signaux[(r["type"], k)]
+                if "décision A1" in s["remarque"] and s["famille"] in ("TS", "CP"):
+                    self.assertEqual(s["source"], r["si"][0], (r["id"], k))
+                    cites += 1
+        self.assertEqual(cites, 35)
+        for r in self.candidat["catalogue"]["regles"]:
+            self.assertNotIn("information associée", r["libelle"], r["id"])
+
+    def test_alarmes_securite_et_defaut(self):
+        for cle in [("CG", "TS_FUITE"), ("OU", "TS_INTRUS"), ("OU", "TS_PORTE"), ("LT", "TS_NIV_TB"), ("LT", "TS_NIV_TH"),
+                    ("PD", "TS_NIV_TB"), ("FI", "TS_COLMAT"), ("AR", "TS_DEF_PARAF"), ("AR", "TS_DEF_VENT"), ("FT", "TS_DEF_EXT"),
+                    ("AB", "TS_DEF"), ("FI", "TS_DEF"), ("UV", "TS_DEF_CAPT")]:
+            self.assertTrue(self.signaux[cle]["alarme"], cle)
+
+    def test_informations_courtes_et_sans_doublon(self):
+        for s in self.candidat["catalogue"]["signaux"]:
+            if "A1" in s["remarque"]:
+                self.assertLessEqual(len(s["information"]), 40, s)
+                if s["famille"] != "ES":
+                    self.assertLessEqual(len(s["information"]), 31, s)
+        for (t, k), info in self.outil.INFORMATIONS_SUPERVISION.items():
+            self.assertEqual(self.signaux[(t, k)]["information"], info)
+        for a, b in [(("LT", "TS_TB"), ("LT", "TS_NIV_TB")), (("FV", "TR_POS"), ("FV", "RTR_POS")),
+                     (("VV", "TR_FRQ"), ("VV", "RTR_FRQ"))]:
+            self.assertNotEqual(self.signaux[a]["information"], self.signaux[b]["information"])
+
+    def test_unites(self):
+        for cle, unite in {("AB", "TM_PRE"): "bar", ("FV", "TM_POS"): "%", ("FV", "TR_POS"): "%", ("FV", "RTR_POS"): "%",
+                           ("VV", "TM_FRQ"): "Hz", ("VV", "TR_FRQ"): "Hz", ("VV", "RTR_FRQ"): "Hz", ("VV", "TM_INT"): "A",
+                           ("CE", "CP_ENER"): "kWh", ("FI", "TM_PRE_DIF"): "", ("UV", "TM_INT_UV"): "", ("DG", "TM_VAL"): ""}.items():
+            self.assertEqual(self.signaux[cle]["unite"], unite, cle)
+
+    def test_noms_physiques_et_options(self):
+        for cle, suffixe in {("UV", "ES_CMD_MA"): "MA", ("VV", "ES_CMD_MA"): "MA", ("PM", "ES_CMD_ACQ"): "ACQ",
+                             ("VV", "ES_CMD_ACQ"): "ACQ", ("FV", "ES_FDC_FER"): "FER", ("FV", "ES_FDC_OUV"): "OUV",
+                             ("FV", "ES_CONS_POS"): "POS"}.items():
+            self.assertEqual(suffixe_physique(self.signaux[cle]), suffixe, cle)
+        self.assertEqual(self.types["DG"]["options"], ["Mesure de concentration"])
+        self.assertEqual(self.types["AB"]["options"], ["Compresseur", "Contacts de niveau"])
+        self.assertEqual(self.types["VV"]["options"], ["Retour de fréquence", "Mesure d'intensité", "Commandé en câblé"])
+        self.assertEqual(self.types["CE"]["famille_biblio"], "Électricité")
+        self.assertEqual(self.types["CE"]["designation"], "Compteur d’énergie électrique")
+        options = {(s["type"], s["option"]) for s in self.candidat["catalogue"]["signaux"] if s["option"]}
+        for t in ("AB", "DG", "VV"):
+            self.assertEqual({o for ty, o in options if ty == t}, set(self.types[t]["options"]), t)
+
+    def test_domaines_du_referentiel_connus(self):
+        from genvar.catalogue import DOMAINES
+        self.assertIn("Traitement", DOMAINES)
+        for t in self.candidat["catalogue"]["types"]:
+            self.assertIn(t.get("domaine") or "Structure", DOMAINES, t["code"])
+
+
+class TestPointPorteSaVariable(unittest.TestCase):
+    """Sur un ouvrage généré, l'E/S physique ajoutée par A1 porte la variable de télétransmission qu'elle alimente."""
+
+    def setUp(self):
+        self.ancien = os.environ.get("SOREP_DATA_DIR")
+        self.dossier = tempfile.mkdtemp()
+        os.environ["SOREP_DATA_DIR"] = self.dossier
+
+    def tearDown(self):
+        if self.ancien is None:
+            os.environ.pop("SOREP_DATA_DIR", None)
+        else:
+            os.environ["SOREP_DATA_DIR"] = self.ancien
+
+    def test_point_et_porte_sa_variable(self):
+        s = Session(Catalogue.charger(LIVRE / "catalogue_defaut.json"))
+        s.nouveau(False)
+        s.definir("lieu", "XTST")
+        s.definir("code_ouvrage", "RV")
+        s.ouvrage.numero_ouvrage = "01"
+        s.ajouter_sous_ensemble("00")
+        fv = s.ajouter_equipement(Equipement("00", "FV", "01", options=["Télécommandée"]))
+        ce = s.ajouter_equipement(Equipement("00", "CE", "01"))
+        for eq in (fv, ce):
+            s.decider_propositions(eq.ident, "retenir")
+        props, _ = s.plan()
+        s.appliquer(props)
+        points = {(p.ident_eq, p.cle): p for p in s.points()}
+        variables = {(v.ident_eq, f"{v.famille}_{v.code}"): v for v in s.variables()}
+        for eq, cle_es, cle, point in ((fv, "ES_FDC_FER", "TS_FER", "ET"), (fv, "ES_FDC_OUV", "TS_OUV", "ET"),
+                                       (ce, "ES_IMP", "CP_ENER", "ET"), (fv, "ES_CONS_POS", "TR_POS", "SA")):
+            p = points[(eq.ident, cle_es)]
+            v = variables[(eq.ident, cle)]
+            self.assertEqual(p.point, point)
+            self.assertEqual(p.variable, v.nom, (eq.ident, cle_es))
+            self.assertEqual(v.nom_es, p.nom)
+        self.assertTrue(points[(fv.ident, "ES_FDC_FER")].nom.endswith("_FER"))
+        self.assertFalse(points[(fv.ident, "ES_FDC_FER")].nom.endswith("_FDC_FER"))
 
 
 class TestAdoptionDuCandidat(unittest.TestCase):

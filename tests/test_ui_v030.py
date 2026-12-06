@@ -36,7 +36,7 @@ class TestInterfaceV030(unittest.TestCase):
         self.assertIn('src="app.js"', self.html)
 
     def test_patrimoine_metier_conserve(self):
-        for function in ('vueAccueil', 'vueOuvrage', 'vueES', 'vueMateriel',
+        for function in ('vueOuvrage', 'vueES', 'vueMateriel',
                          'vueVariables', 'vueSupervision', 'vueAdressage',
                          'vueRecette', 'vueReferentiel'):
             self.assertIn('function ' + function, self.app)

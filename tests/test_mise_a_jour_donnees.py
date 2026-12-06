@@ -57,7 +57,7 @@ class TestMiseAJourDepuisAnciennesVersions(unittest.TestCase):
             for cle in NOUVEAUTES_EQUIPEMENT:
                 eq.pop(cle, None)
         o["zones"] = {"TS": 100, "TC": 400, "TM": 600, "TR": 900, "RTR": 1100, "CP": 1300}      # forme 0.3 : début seul
-        chemin = self.chemin + ".v030"
+        chemin = self.chemin.removesuffix(".ouvrage.json") + "_v030.ouvrage.json"   # rangé dans « Mes ouvrages »
         with open(chemin, "w", encoding="utf-8") as f:
             json.dump(contenu, f, ensure_ascii=False)
         return chemin

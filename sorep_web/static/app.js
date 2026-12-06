@@ -22,6 +22,9 @@ function indicateurEncours(delta) {
   };
   if (ENCOURS.n) ENCOURS.minuteur = setTimeout(montrer, 300); else if (document.getElementById("o-encours")) montrer();
 }
+function messageRefus(statut) {
+  return `Le serveur a refusé la demande (HTTP ${statut}) : réessayez ; si cela persiste, consultez Aide › Journal technique.`;
+}
 async function api(chemin, donnees) {
   const opt = donnees === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(donnees)};
   indicateurEncours(1);
@@ -30,7 +33,7 @@ async function api(chemin, donnees) {
     try { r = await fetch(chemin, opt); }
     catch (_) { throw new Error("OGIAS ne répond plus : vérifiez que la fenêtre du serveur est ouverte, puis recommencez."); }
     const j = await r.json().catch(() => ({erreur: "Réponse illisible du serveur."}));
-    if (!r.ok) { const e = new Error(j.erreur || "Erreur"); e.donnees = j; throw e; }
+    if (!r.ok) { const e = new Error(j.erreur || messageRefus(r.status)); e.donnees = j; throw e; }
     return j;
   } finally { indicateurEncours(-1); }
 }
@@ -98,7 +101,8 @@ async function apiOuvrir(chemin) {
   catch (e) {
     if (!e.donnees || !e.donnees.verrou) throw e;
     return new Promise((ok, ko) => confirmer("Ouvrage déjà ouvert", `${e.message} Si vous le reprenez, l'autre poste ne pourra plus enregistrer ses modifications : prévenez son utilisateur.`,
-      "Reprendre l'ouvrage", async () => { try { ok(await api("/api/ouvrir", {chemin, forcer: true})); } catch (x) { ko(x); } }));
+      "Reprendre l'ouvrage", async () => { try { ok(await api("/api/ouvrir", {chemin, forcer: true})); } catch (x) { ko(x); } },
+      () => ko(new Error("Ouverture annulée."))));
   }
 }
 function toast(texte, err) {
@@ -106,10 +110,11 @@ function toast(texte, err) {
   const t = document.createElement("div");
   t.className = "toast" + (err ? " err" : "");
   t.textContent = texte;
+  if (err) t.setAttribute("role", "alert");
   const pile = $("#toasts");
   while (pile.children.length >= 3) pile.firstChild.remove();
   pile.appendChild(t);
-  setTimeout(() => t.remove(), err ? 6000 : 3200);
+  setTimeout(() => t.remove(), err ? 10000 : 3200);
 }
 async function agir(promesse, succes) {
   try { const r = await promesse; if (succes) toast(succes); return r; }
@@ -293,7 +298,6 @@ async function afficher() {
 window.addEventListener("hashchange", afficher);
 function allerAccueil() { naviguer("#/ouvrages"); }
 function allerOuvrage(sel) { if (sel) E.sel = sel; naviguer("#/inventaire"); }
-function allerES() { naviguer("#/es"); }
 function allerReferentiel() { naviguer("#/referentiel"); }
 // État vide de l'étape 1 (retour d'essai 6) : l'action principale est visible sans ouvrir la structure.
 document.addEventListener("click", ev => {
@@ -947,39 +951,6 @@ function rubanRecette() {
   document.querySelectorAll("#vue .rc-hero-actions").forEach(x => { if (!x.querySelector("button")) x.remove(); });
 }
 function enTete() { V31.render(E, ETAPES, etatEtape, vueEtape); }
-/* ------------------------------------------------------------------ accueil */
-function vueAccueil() {
-  const a = E.accueil;
-  const lignes = a.ouvrages.map(f => `<tr class="cliquable" data-chemin="${esc(f.chemin)}">
-      <td class="mono"><b>${esc(f.repere)}</b></td><td>${esc(f.libelle)}</td><td>${esc(f.mode)}</td>
-      <td>${f.equipements}</td><td>${esc(f.date)}</td>
-      <td style="text-align:right"><button data-ouvrir="${esc(f.chemin)}">Ouvrir</button>
-      <button class="danger" data-supprimer="${esc(f.chemin)}" data-nom="${esc(f.repere)}">Supprimer</button></td></tr>`).join("");
-  $("#vue").innerHTML = `<div class="accueil">
-    <h1>Mes ouvrages</h1><p class="intro">Créez un ouvrage après vérification de sa fiche, ou reprenez un ouvrage enregistré.</p>
-    <div class="cartes">
-      <div class="carte-choix" data-nouveau="Neuf"><div class="pastille">+</div><div><h3>Projet neuf</h3>
-        <p>Créer la fiche de l’ouvrage, puis construire les équipements, E/S et variables.</p></div></div>
-      <div class="carte-choix" data-nouveau="Existant"><div class="pastille">↻</div><div><h3>Projet existant</h3>
-        <p>Inventaire de l'ouvrage, puis lecture du programme en place, sans jamais le modifier.</p></div></div>
-    </div>
-    <div class="bloc"><div class="bloc-tete"><h2>Ouvrages enregistrés</h2><span class="aide">${a.ouvrages.length} ouvrage(s) · ${esc(a.dossier)}</span></div>
-    ${a.ouvrages.length ? `<table><thead><tr><th>Repère</th><th>Libellé</th><th>Mode</th><th>Équipements</th><th>Modifié le</th><th></th></tr></thead><tbody>${lignes}</tbody></table>`
-      : `<div class="vide-bloc">Aucun ouvrage pour l'instant. Choisissez « Projet neuf » ou « Projet existant ».</div>`}</div>
-    <div class="note">Version ${esc(a.version)} · Un ouvrage supprimé part dans la corbeille du dossier Projets (${a.corbeille} élément(s)).</div></div>`;
-  document.querySelectorAll("[data-nouveau]").forEach(c => c.onclick = async () => {
-    await agir(api("/api/nouveau", {mode: c.dataset.nouveau}));
-    E.ficheDraft = null; E.ficheDirty = false;
-    allerOuvrage({nature: "ouvrage", valeur: ""});
-  });
-  const ouvrir = async chemin => { await agir(apiOuvrir(chemin)); E.ficheDraft = null; E.ficheDirty = false; naviguer("#/dashboard"); };
-  document.querySelectorAll("tr[data-chemin]").forEach(tr => tr.onclick = ev => { if (!ev.target.closest("button")) ouvrir(tr.dataset.chemin); });
-  document.querySelectorAll("[data-ouvrir]").forEach(b => b.onclick = () => ouvrir(b.dataset.ouvrir));
-  document.querySelectorAll("[data-supprimer]").forEach(b => b.onclick = () => confirmer(
-    `Supprimer l'ouvrage ${b.dataset.nom} ?`, "Il disparaît de la liste. Le fichier n'est pas effacé : il est rangé dans la corbeille du dossier Projets.",
-    "Supprimer", async () => { await agir(api("/api/supprimer_ouvrage", {chemin: b.dataset.supprimer}), "Ouvrage supprimé (corbeille)."); allerAccueil(); }));
-}
-
 /* ------------------------------------------------------------------ ouvrage : explorateur */
 function eqParIdent(i) { return E.ouvrage.equipements.find(e => e.ident === i); }
 function vueOuvrage() {
@@ -1077,12 +1048,12 @@ function arbre() {
         if (!(charte && se === "00" && !lib)) h += `<div class="separateur-se${sansUf ? " sans-uf" : ""}">${esc(se)}${lib ? " · " + esc(lib) : ""}</div>`; }
       h += `<div class="noeud eq${sansUf ? " sans-uf" : ""}${sel("eq", e.ident)}" data-n="eq" data-v="${e.ident}">
         <span class="tag ${e.etat === "à coder" ? "acoder" : ""}">${esc(e.type.replace(/--$/, ""))}</span>
-        <span class="mono">${esc(e.pcf.slice(charte ? 8 : 6))}</span><span class="lib">${esc(e.libelle || e.designation)}</span>${pointEtat(e)}</div>`;
+        <span class="mono">${esc(e.pcf.slice(charte ? 8 : 6))}</span><span class="lib" title="${esc(e.libelle || e.designation)}">${esc(e.libelle || e.designation)}</span>${pointEtat(e)}</div>`;
     });
     return h;
   };
   let h = `<div class="noeud racine${sel("ouvrage", "")}" data-n="ouvrage" data-v="">▾ ${esc(o.prefixe || "Nouvel ouvrage")}
-    <span class="lib" style="font-weight:400">${esc(o.identification.libelle)}</span><span class="nb">${o.equipements.length}</span></div>`;
+    <span class="lib" style="font-weight:400" title="${esc(o.identification.libelle)}">${esc(o.identification.libelle)}</span><span class="nb">${o.equipements.length}</span></div>`;
   if (o.unites.length) {
     o.unites.forEach(u => {
       const eqs = visibles.filter(e => e.uf === u.code);
@@ -2303,8 +2274,8 @@ function detailEquipement(e) {
      <div class="droite">${e.adapte ? '<button id="l-ret">Revenir au modèle</button>' : ""}<button class="danger" id="l-sup" disabled>Supprimer la sélection</button><button class="prim" id="l-add">+ Ajouter une ligne</button></div></div>
    ${e.informations.length ? `<div class="compteurs"><span class="chip ${E.filtreRole === "Toutes" ? "on" : ""}" data-r="Toutes">Toutes<b>${e.informations.length}</b></span>
      ${liste.map(r => `<span class="chip ${E.filtreRole === r ? "on" : ""}" data-r="${r}">${r}<b>${roles[r]}</b></span>`).join("")}</div>
-   <table><thead><tr><th style="width:28px"><input type="checkbox" id="l-tout"></th><th>Rôle</th><th>Libellé</th><th>Mnémonique</th><th>Format</th><th>Unité</th><th>Origine</th><th style="width:90px"></th></tr></thead><tbody>
-   ${vis.map(i => `<tr><td><input type="checkbox" class="l-coche" value="${i.id}"></td><td><span class="role ${classeRole(i.role)}">${esc(i.role)}</span></td>
+   <table><thead><tr><th style="width:28px"><input type="checkbox" id="l-tout" aria-label="Tout sélectionner"></th><th>Rôle</th><th>Libellé</th><th>Mnémonique</th><th>Format</th><th>Unité</th><th>Origine</th><th style="width:90px"></th></tr></thead><tbody>
+   ${vis.map(i => `<tr><td><input type="checkbox" class="l-coche" value="${i.id}" aria-label="Sélectionner ${esc(i.libelle || i.mnemonique || i.role)}"></td><td><span class="role ${classeRole(i.role)}">${esc(i.role)}</span></td>
      <td>${esc(i.libelle)}</td><td class="mono">${esc(i.mnemonique)}</td><td>${esc(i.format)}</td><td>${esc(i.unite)}</td><td>${badgeOrigine(i.origine)}</td>
      <td style="text-align:right"><button class="lien" data-lmod="${i.id}">Modifier</button></td></tr>`).join("")}</tbody></table>`
    : `<div class="vide-bloc">${e.modele ? "Ce modèle n'a pas encore de ligne." : "Aucun modèle choisi pour cet équipement."}<br>
@@ -2320,10 +2291,10 @@ function detailEquipement(e) {
       Choisissez les options, puis renseignez les échelles analogiques. La validation confirme ce paramétrage, pas les adresses physiques (elles se placent à l'étape « Matériel »).</p></details>
     ${optionsES.length ? `<div class="options-eq"><span class="options-titre">Options présentes sur cet équipement</span><div class="options-liste" role="group" aria-label="Options de l'équipement">${optionsES.map(o => `<label class="option-eq ${o.active ? 'on' : ''}"><input type="checkbox" class="e-option" data-option="${esc(o.nom)}" ${o.active ? 'checked' : ''}> ${esc(o.nom)}</label>`).join('')}</div></div>` : ''}
     ${choixES.length || portees.length ? `<table><thead><tr><th>Retenue</th><th>Point</th><th>Information physique proposée</th><th>Présence</th><th>Configuration</th></tr></thead><tbody>
-     ${choixES.map(x => `<tr><td><input type="checkbox" class="e-es-choix" data-cle="${esc(x.cle)}" ${x.retenu ? 'checked' : ''} ${x.presence === 'Obligatoire' || !x.disponible ? 'disabled' : ''}></td>
+     ${choixES.map(x => `<tr><td><input type="checkbox" class="e-es-choix" data-cle="${esc(x.cle)}" aria-label="Retenir : ${esc(x.information)} (${esc(x.point)})" ${x.retenu ? 'checked' : ''} ${x.presence === 'Obligatoire' || !x.disponible ? 'disabled' : ''}></td>
      <td><span class="tag">${esc(x.point)}</span></td><td>${esc(x.information)}</td><td>${esc(x.presence === 'Option' ? x.option : x.presence)}</td>
      <td>${['EA','SA'].includes(x.point) && x.retenu ? `<button class="lien e-analogique" data-cle="${esc(x.cle)}">${x.analogique ? 'Modifier l’échelle' : 'Définir l’échelle 4–20 mA'}</button>` : (x.retenu && x.cle === 'ES_IMP' ? `<button class="lien e-impulsion" data-cle="${esc(x.cle)}">${x.impulsion ? 'Modifier les impulsions' : 'Paramétrer les impulsions'}</button>` : (x.retenu ? '<span class="aide">Signal retenu</span>' : '—'))}</td></tr>`).join('')}
-     ${portees.map(x => `<tr><td><input type="checkbox" checked disabled title="Contact câblé porté par l'information ${esc(x.cle)}"></td><td><span class="tag">${esc(x.point)}</span></td>
+     ${portees.map(x => `<tr><td><input type="checkbox" checked disabled aria-label="Contact câblé porté par l'information ${esc(x.cle)} (${esc(x.point)})" title="Contact câblé porté par l'information ${esc(x.cle)}"></td><td><span class="tag">${esc(x.point)}</span></td>
        <td>${esc(x.information)} <span class="aide">· câblée, portée par <span class="mono">${esc(x.cle)}</span></span></td><td>Modèle</td>
        <td>${['EA','SA'].includes(x.point) ? `<button class="lien e-analogique" data-cle="${esc(x.cle)}">${x.analogique ? 'Modifier l’échelle' : 'Définir l’échelle 4–20 mA'}</button>` : '<span class="aide">Signal retenu</span>'}</td></tr>`).join('')}</tbody></table>`
       : '<div class="avert">Aucune E/S prédéfinie pour ce type dans le catalogue : créez une E/S personnalisée si nécessaire.</div>'}
@@ -2436,7 +2407,7 @@ function parcoursEquipement(e, c, n) {
   barre.innerHTML = `<div class="prochaine-action pa-${action.cls}" role="status"><span class="pa-etiq">${e.valide ? "Terminé" : "Prochaine action"}</span><span class="pa-texte">${esc(action.texte)}</span>
       ${action.onglet ? `<button class="prim" data-pa-onglet="${action.onglet}">Ouvrir</button>` : action.bouton ? `<button class="${e.valide ? "" : "prim"}" id="pa-bouton">${esc(action.bouton[0])}</button>` : ""}</div>
     <div class="onglets-eq" role="tablist" aria-label="Paramétrage de l'équipement">${onglets.map((o, i) => `<button role="tab" id="onglet-eq-${o.id}" data-onglet-eq="${o.id}" aria-selected="${o.id === actif}" aria-controls="${o.bloc.slice(1)}" class="${o.id === actif ? "on" : ""}">
-      <span class="oe-num ${o.symbole ? "oe-symbole" : ""}">${o.symbole ? Coque.symbole(o.symbole, 14) : i + 1}</span><span class="oe-titre">${o.titre}</span><span class="oe-etat ${o.al ? "al" : ""}">${esc(o.etat)}</span></button>`).join("")}</div>`;
+      <span class="oe-num ${o.symbole ? "oe-symbole" : ""}">${o.symbole ? Coque.symbole(o.symbole, 14) : i + 1}</span><span class="oe-titre" title="${esc(o.titre.replace(/<[^>]*>/g, ""))}">${o.titre}</span><span class="oe-etat ${o.al ? "al" : ""}">${esc(o.etat)}</span></button>`).join("")}</div>`;
   c.querySelector("#configuration-es").before(barre);
   const montrer = (id, choisi = true) => { if (choisi) E.ongletEq[e.ident] = id;
     onglets.forEach(o => { const b = c.querySelector(o.bloc), t = barre.querySelector(`[data-onglet-eq="${o.id}"]`);
@@ -2596,14 +2567,27 @@ function modaleLigne(roles, formats, l, repereNom, action) {
   };
 }
 /* ------------------------------------------------------------------ modales */
+/* Piège de focus commun aux fenêtres modales (Tab et Maj+Tab restent dans la boîte). */
+function piegerTab(boite, ev) {
+  if (ev.key !== "Tab") return;
+  const focusables = [...boite.querySelectorAll("button,input,select,textarea,summary,a[href],[tabindex]:not([tabindex='-1'])")].filter(e => !e.disabled && e.getClientRects().length);
+  if (!focusables.length) { ev.preventDefault(); return; }
+  const premier = focusables[0], dernier = focusables.at(-1);
+  if (ev.shiftKey && (document.activeElement === premier || !boite.contains(document.activeElement))) { ev.preventDefault(); dernier.focus(); }
+  else if (!ev.shiftKey && (document.activeElement === dernier || !boite.contains(document.activeElement))) { ev.preventDefault(); premier.focus(); }
+}
 function ouvrirModale(html, large) {
   const m = $("#modale");
+  if (m.hidden || !E.focusAvant) E.focusAvant = document.activeElement;     // mémorisé une seule fois en cas de fenêtres enchaînées
   E.apresFermeture = null;                         // chaque fenêtre déclare elle-même ce qui suit sa fermeture
   m.innerHTML = `<div class="boite${large ? " large" : ""}">${html}</div>`;
   m.hidden = false;
+  const boite = m.querySelector(".boite"), titre = boite.querySelector(".boite-tete h2");
+  boite.setAttribute("role", "dialog"); boite.setAttribute("aria-modal", "true");
+  if (titre) { titre.id = "modale-titre"; boite.setAttribute("aria-labelledby", "modale-titre"); }
+  boite.addEventListener("keydown", ev => piegerTab(boite, ev));
   m.onclick = ev => { if (ev.target === m) fermerModale(); };
-  const premier = m.querySelector("input,select");
-  if (premier) premier.focus();
+  (m.querySelector("input:not(:disabled),select:not(:disabled),textarea:not(:disabled)") || m.querySelector("[data-fermer]") || boite).focus();
   m.querySelectorAll("[data-fermer]").forEach(b => b.onclick = fermerModale);
   return m;
 }
@@ -2611,6 +2595,8 @@ function fermerModale() {
   const ouverte = !$("#modale").hidden;
   $("#modale").hidden = true; $("#modale").innerHTML = "";
   const suite = E.apresFermeture; E.apresFermeture = null;
+  const retour = E.focusAvant; E.focusAvant = null;
+  if (ouverte && retour && retour.isConnected && typeof retour.focus === "function") retour.focus();
   if (ouverte && suite) suite();                 // ex. rafraîchir la liste des E/S après les cartes, quelle que soit la façon de fermer
 }
 document.addEventListener("keydown", ev => { if (ev.key === "Escape" && !$("#modale").hidden) fermerModale(); });
@@ -2645,16 +2631,6 @@ function adoptionControlee(ref) {
     <div class="boite-pied"><button data-fermer>Annuler</button><button class="prim" id="m-ok">Adopter les types cochés</button></div>`, true);
   const boite = m.querySelector(".boite");
   boite.classList.add("adoption-boite");
-  boite.setAttribute("role", "dialog"); boite.setAttribute("aria-modal", "true");
-  boite.setAttribute("aria-label", "Adopter le référentiel actuel");
-  boite.addEventListener("keydown", ev => {
-    if (ev.key !== "Tab") return;
-    const focusables = [...boite.querySelectorAll("button,input,summary,a[href]")].filter(e => !e.disabled && e.getClientRects().length);
-    const premier = focusables[0], dernier = focusables.at(-1);
-    if (ev.shiftKey && document.activeElement === premier) { ev.preventDefault(); dernier.focus(); }
-    else if (!ev.shiftKey && document.activeElement === dernier) { ev.preventDefault(); premier.focus(); }
-  });
-  (m.querySelector("input:not(:disabled)") || m.querySelector("[data-fermer]")).focus();
   E.apresFermeture = () => document.querySelector("#ref-adopter")?.focus();
   m.querySelector("#m-ok").onclick = async () => {
     const choisis = [...m.querySelectorAll("input[data-type]:checked")].map(i => i.dataset.type);
@@ -2669,10 +2645,12 @@ function adoptionControlee(ref) {
     } catch (e) { if (m.querySelector("#m-err")) m.querySelector("#m-err").textContent = e.message; bouton.disabled = false; }
   };
 }
-function confirmer(titre, texte, bouton, action) {
+function confirmer(titre, texte, bouton, action, annulation) {
+  let accepte = false;
   const m = ouvrirModale(`<div class="boite-tete"><h2>${esc(titre)}</h2><p>${esc(texte)}</p></div>
     <div class="boite-pied"><button data-fermer>Annuler</button><button class="prim" id="m-ok">${esc(bouton)}</button></div>`);
-  m.querySelector("#m-ok").onclick = async () => { fermerModale(); try { await action(); } catch (e) { /* toast déjà affiché */ } };
+  if (annulation) E.apresFermeture = () => { if (!accepte) annulation(); };    // fermeture sans confirmation : la promesse en attente est rejetée
+  m.querySelector("#m-ok").onclick = async () => { accepte = true; fermerModale(); try { await action(); } catch (e) { /* toast déjà affiché */ } };
 }
 function modaleSaisie(titre, label, valeur, action) {
   const m = ouvrirModale(`<div class="boite-tete"><h2>${esc(titre)}</h2></div><div class="boite-corps"><div class="champs">
@@ -2782,35 +2760,6 @@ function deroulantCommunications(bouton, avantGestion) {
     if (!d.contains(ev.target) && ev.target !== bouton) { d.remove(); document.removeEventListener("click", hors); }
   }), 0);
 }
-function modaleCommunications() {
-  const i = E.ficheDraft || E.ouvrage.identification, refs = (E.listes || {}).protocoles || [];
-  const actuels = i.communication ? i.communication.split(",").map(x => x.trim()).filter(Boolean) : [];
-  const inconnus = actuels.filter(x => !refs.includes(x));
-  const valeurs = [...refs, ...inconnus];
-  const m = ouvrirModale(`<div class="boite-tete"><h2>Protocoles de communication</h2><p>Sélectionnez les protocoles utilisés sur l'ouvrage. Aucun n'est imposé.</p></div>
-    <div class="boite-corps"><div class="choix-protocoles">${valeurs.length ? valeurs.map(x => `<label><input type="checkbox" value="${esc(x)}" ${actuels.includes(x) ? "checked" : ""} ${inconnus.includes(x) ? "disabled" : ""}>${esc(x)}${inconnus.includes(x) ? " (ancien libellé : à ajouter au référentiel)" : ""}</label>`).join("") : "Aucun protocole déclaré."}</div>
-    ${inconnus.length ? '<div class="avert">Ancienne valeur non référencée. Elle ne sera pas supprimée sans action de votre part : ajoutez-la au référentiel ou remplacez-la explicitement.</div>' : ""}
-    <div class="erreur-form" id="comm-err"></div></div><div class="boite-pied"><button id="comm-gerer">Gérer les protocoles…</button><button data-fermer>Annuler</button><button class="prim" id="comm-ok">Enregistrer</button></div>`);
-  m.querySelector("#comm-gerer").onclick = () => modaleListes("protocoles");
-  m.querySelector("#comm-ok").onclick = async () => {
-    const choix = [...m.querySelectorAll("input[type=checkbox]:checked:not(:disabled)")].map(x => x.value);
-    // Ne pas effacer une ancienne valeur qui n'appartient pas au référentiel par accident.
-    if (inconnus.length && !window.confirm("Des protocoles historiques sont hors référentiel. Les remplacer par votre sélection ?")) return;
-    try {
-      if (E.vue === "ouvrage" && E.sel.nature === "ouvrage") {
-        const b = $("#communication-choix");
-        if (!b) throw new Error("La fiche ouvrage n’est plus affichée.");
-        b.dataset.valeur = choix.join(", ");
-        b.innerHTML = `${esc(b.dataset.valeur || "— Choisir les protocoles —")} <span aria-hidden="true">▾</span>`;
-        b.dispatchEvent(new Event("change"));
-        fermerModale();
-      } else {
-        await api("/api/identification/selection", {champ:"communication", valeurs:choix}); fermerModale(); await recharger();
-      }
-    } catch (e) { m.querySelector("#comm-err").textContent = e.message; }
-  };
-}
-
 function modaleUF(u) {
   const o = E.ouvrage;
   const m = ouvrirModale(`<div class="boite-tete"><h2>${u ? "Modifier l'unité fonctionnelle" : "Nouvelle unité fonctionnelle"}</h2>
@@ -3048,7 +2997,7 @@ function modaleImport(natureInitiale = "inventaire", reprise = null) {
           <span id="i-page-label" aria-live="polite">Page ${pageActive} / ${pagesTotal}</span>
           <button type="button" id="i-suiv">Suivant →</button></div>` : ""}
         ${blocObsoletes}
-        ${stats.erreurs ? '<div class="note" style="color:#ad3030">Import bloqué : corrigez les erreurs dans le fichier puis relancez l’analyse.</div>' : ""}`;
+        ${stats.erreurs ? '<div class="note note-erreur">Import bloqué : corrigez les erreurs dans le fichier puis relancez l’analyse.</div>' : ""}`;
       if (pagesTotal > 1) {
         output.querySelector("#i-prec").onclick = () => changerPage(pageActive - 1);
         output.querySelector("#i-suiv").onclick = () => changerPage(pageActive + 1);
@@ -3946,7 +3895,7 @@ function majSelectionMateriel() {
       <button role="tab" data-pt-onglet="props" aria-selected="${onglet === "props"}">Propriétés</button>
       ${v ? `<button role="tab" data-pt-onglet="voies" aria-selected="${onglet === "voies"}">Voies et E/S</button>` : ""}
       </div>
-      <h2 class="pt-titre">${titre}</h2><div class="droite">${actions}</div></div>
+      <h2 class="pt-titre" title="${esc(String(titre).replace(/<[^>]*>/g, ""))}">${titre}</h2><div class="droite">${actions}</div></div>
     <div class="pt-corps">
       <div data-pt-panneau="props" ${onglet === "props" ? "" : "hidden"}><div class="pt-props">${Composants.grille(props)}</div>
         ${!el ? '<p class="pt-cat-aide">Sélectionnez un emplacement du rack pour voir ses propriétés et, pour une carte, ses voies.</p>' : ""}</div>
@@ -3955,6 +3904,7 @@ function majSelectionMateriel() {
   ins.querySelectorAll("[data-pt-onglet]").forEach(t => t.onclick = () => { E.ongletInsp = t.dataset.ptOnglet;
     ins.querySelectorAll("[data-pt-onglet]").forEach(x => x.setAttribute("aria-selected", String(x === t)));
     ins.querySelectorAll("[data-pt-panneau]").forEach(p => p.hidden = p.dataset.ptPanneau !== t.dataset.ptOnglet); });
+  Coque.fleches(ins.querySelector(".pt-onglets"));
   if (v) v.brancher(ins.querySelector('[data-pt-panneau="voies"]'), null);
   if ($("#pt-carte")) $("#pt-carte").onclick = () => modaleModules(carte.module);
   if ($("#pt-modifier")) $("#pt-modifier").onclick = () => modaleEmplacement(el.dataset.emplacement, el.dataset.role);
@@ -4073,7 +4023,7 @@ function vueMateriel() {
      <p class="note">${esc(m.statut_catalogue)}</p></div>
    ${m.plateforme === "STB" && prop ? blocIlotsSTB(prop) : ""}
    <div class="onglets-ecran" role="tablist" aria-label="Suite du matériel" id="onglets-mat">
-     ${ONGLETS_MAT.map((o, i) => `<button role="tab" id="onglet-mat-${o.id}" data-onglet-mat="${o.id}" aria-controls="panneau-mat-${o.id}"><span class="oe-num">${i + 1}</span><span class="oe-titre">${o.titre}</span><span class="oe-etat ${o.id === "voies" && (cables.length > places.length || aValider.length) ? "al" : ""}">${
+     ${ONGLETS_MAT.map((o, i) => `<button role="tab" id="onglet-mat-${o.id}" data-onglet-mat="${o.id}" aria-controls="panneau-mat-${o.id}"><span class="oe-num">${i + 1}</span><span class="oe-titre" title="${esc(o.titre.replace(/<[^>]*>/g, ""))}">${o.titre}</span><span class="oe-etat ${o.id === "voies" && (cables.length > places.length || aValider.length) ? "al" : ""}">${
        o.id === "voies" ? (cables.length > places.length ? `${cables.length - places.length} E/S sans voie` : aValider.length ? `${aValider.length} voie(s) à valider` : `${places.length} E/S placée(s)`)
        : o.id === "reglages" ? "alimentation, processeur, réserve" : `${(m.nomenclature || []).length} référence(s)`}</span></button>`).join("")}</div>
    <div class="panneau-mat" id="panneau-mat-reglages" data-panneau-mat="reglages" role="tabpanel" aria-labelledby="onglet-mat-reglages">
@@ -4190,15 +4140,22 @@ function modaleImportReferentiel() {
   };
 }
 async function telecharger(quoi) {
-  const r = await fetch("/api/export?quoi=" + quoi);
-  if (!r.ok) { const j = await r.json().catch(() => ({})); return toast(j.erreur || "Export impossible.", true); }
-  const nom = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || quoi + ".xlsx";
-  const url = URL.createObjectURL(await r.blob());
-  const a = document.createElement("a"); a.href = url; a.download = nom; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-  const bilan = (r.headers.get("X-OGIAS-Bilan") || "").split(";");
-  if (bilan.length === 2) return toast(`Fichier ${nom} téléchargé : ${bilan[0]} pièce(s) produite(s), ${bilan[1]} non produite(s) — motifs dans 00_journal.html.`);
-  toast(`Fichier ${nom} téléchargé.`);
+  indicateurEncours(1);
+  try {
+    let r;
+    try { r = await fetch("/api/export?quoi=" + quoi); }
+    catch (_) { return toast("OGIAS ne répond plus : vérifiez que la fenêtre du serveur est ouverte, puis recommencez.", true); }
+    if (!r.ok) { const j = await r.json().catch(() => ({})); return toast(j.erreur || messageRefus(r.status), true); }
+    const nom = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || quoi + ".xlsx";
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a"); a.href = url; a.download = nom; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    const bilan = (r.headers.get("X-OGIAS-Bilan") || "").split(";");
+    if (bilan.length === 2) return toast(`Fichier ${nom} téléchargé : ${bilan[0]} pièce(s) produite(s), ${bilan[1]} non produite(s) — motifs dans 00_journal.html.`);
+    toast(`Fichier ${nom} téléchargé.`);
+  } catch (e) {
+    toast("Export impossible : " + (e && e.message ? e.message : "erreur inattendue") + " Réessayez ; si cela persiste, consultez Aide › Journal technique.", true);
+  } finally { indicateurEncours(-1); }
 }
 function modaleES(p, niveau = "contenu") {
   const voie = niveau === "voie";

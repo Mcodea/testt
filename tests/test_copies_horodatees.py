@@ -266,7 +266,7 @@ class TestHTTP(Base):
     def appel(self, route, donnees=None):
         req = urllib.request.Request(self.url + route.lstrip("/"),
                                      data=None if donnees is None else json.dumps(donnees).encode(),
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": "application/json", "X-OGIAS-Jeton": self.app.jeton_acces})
         try:
             with urllib.request.urlopen(req) as r:
                 return r.status, json.load(r)

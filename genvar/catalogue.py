@@ -90,7 +90,7 @@ def sens_incoherent(famille, es):
 STATUTS = ["Validé", "À valider", "Écarté"]
 CATEGORIES = ["Ouvrage", "Source", "Unité fonctionnelle", "Équipement"]
 # Domaines d'équipements (champ « famille_biblio » des types) : regroupement d'affichage.
-DOMAINES = ["Hydraulique", "Instrumentation", "Électricité et automatisme", "Bâtiment et sécurité", "Structure"]
+DOMAINES = ["Hydraulique", "Instrumentation", "Traitement", "Électricité et automatisme", "Bâtiment et sécurité", "Structure"]
 
 
 class Catalogue:
@@ -123,6 +123,8 @@ class Catalogue:
             json.dump({"version": self.version, "types": self.types, "signaux": self.signaux,
                        "regles": self.regles},
                       f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())            # sur le disque avant le remplacement : rien de perdu sur coupure
         os.replace(provisoire, chemin)      # écriture sûre : jamais de fichier à moitié écrit
         self.chemin = chemin
 

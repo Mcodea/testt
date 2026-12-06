@@ -113,9 +113,7 @@ body{grid-template-columns:188px minmax(0,1fr);grid-template-rows:auto auto minm
 /* ===================================================================== 4. COMPOSANTS */
 /* Cartes et panneaux : bordure fine, pas de décor */
 /* lot 5g : indicateurs (.v31-kpi) en bandeau, bordures dans ogias.css */
-.v31-card,.v31-home-empty,
-#vue :is(.bloc,.carte-choix,.creation-contenu,.v29-tablebox,.v29-detail,.bandeau-ref,.bandeau-materiel,.ref-code-detail,.es-panneau,.chiffre),
-.v31-variable-detail{border:1px solid var(--v31-separator)!important;border-radius:var(--radius-l)!important;background:var(--v31-white)}
+.v31-card,.v31-home-empty,#vue :is(.bloc,.creation-contenu,.v29-tablebox,.v29-detail,.bandeau-ref,.bandeau-materiel,.ref-code-detail,.es-panneau,.chiffre),.v31-variable-detail{border:1px solid var(--v31-separator)!important;border-radius:var(--radius-l)!important;background:var(--v31-white)}
 #vue .bloc{padding:var(--sp-3) var(--sp-4);margin-bottom:var(--sp-3)}
 #vue .bloc-tete{gap:var(--sp-2);padding-bottom:var(--sp-2);margin-bottom:var(--sp-2)}
 #vue .bloc-tete h2,#vue .bloc>h2{font-size:14px;font-weight:600}
@@ -309,7 +307,7 @@ html[data-theme="dark"] .emplacement.cpu{background:var(--ogias-primary-light);b
 .grille-compo legend{padding:0 6px;color:var(--v31-muted)}
 .grille-compo .case{display:flex;align-items:center;gap:var(--sp-2);padding:4px 0;flex-wrap:wrap}
 .grille-compo .case small{color:var(--v31-muted)}
-.catalogue-cartes{margin-top:var(--sp-3)}.catalogue-cartes>summary{cursor:pointer;padding:8px 0;color:var(--ogias-primary)}
+.catalogue-cartes{margin-top:var(--sp-3)}.catalogue-cartes>summary{cursor:pointer;padding:8px 0;color:var(--o-action)}
 
 /* Recette : points à traiter et à vérifier */
 /* Ce qui reste avant l'étape suivante : information, pas alarme (retour du 16/11, 13 h 40) */
@@ -339,7 +337,7 @@ html[data-theme="dark"] .emplacement.cpu{background:var(--ogias-primary-light);b
 [data-panneau-mat][hidden],#configuration-es[hidden],#infos-fonctionnelles[hidden],#lignes-supervision[hidden]{display:none!important}
 /* Aides longues repliées : le texte reste accessible en un clic */
 details.aide-pliable{margin:0 var(--sp-4) var(--sp-2);color:var(--v31-muted)}
-details.aide-pliable>summary{cursor:pointer;width:max-content;max-width:100%;font-size:12px;color:var(--ogias-primary);padding:var(--sp-1) 0}
+details.aide-pliable>summary{cursor:pointer;width:max-content;max-width:100%;font-size:12px;color:var(--o-action);padding:var(--sp-1) 0}
 details.aide-pliable>p{margin:var(--sp-1) 0 0;max-width:90ch}
 /* Options d'équipement : cases compactes sur une ligne */
 .options-eq{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3);padding:var(--sp-2) var(--sp-4) var(--sp-3)}

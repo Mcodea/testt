@@ -17,6 +17,12 @@ NS_T = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
 NS_TX = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
 MAX_COLONNES = 256
 MAX_LIGNES_VIDES = 2000
+MAX_LIGNES = 100_000            # par feuille : au-delà, le fichier est refusé plutôt que de saturer la mémoire
+
+
+def _plafond_lignes(lignes):
+    if len(lignes) > MAX_LIGNES:
+        raise ValueError(f"Feuille de plus de {MAX_LIGNES} lignes : fichier refusé.")
 
 
 def _col(ref):
@@ -70,6 +76,7 @@ def _lire_xlsx(z):
             if valeurs:
                 largeur = min(max(valeurs) + 1, MAX_COLONNES)
                 lignes.append([valeurs.get(i, "") for i in range(largeur)])
+                _plafond_lignes(lignes)
         feuilles[f.get("name")] = lignes
     return feuilles
 
@@ -96,6 +103,7 @@ def _lire_ods(z):
                 cellules.pop()
             if cellules:
                 lignes.append(cellules)
+                _plafond_lignes(lignes)
                 vides = 0
             else:
                 vides += int(r.get(NS_T + "number-rows-repeated", "1"))
@@ -105,14 +113,29 @@ def _lire_ods(z):
     return feuilles
 
 
-TAILLE_DECOMPRESSEE_MAX = 200 * 1024 * 1024
+TAILLE_DECOMPRESSEE_MAX = 20 * 1024 * 1024
+MAX_ENTREES_ARCHIVE = 2000
 
 
 def controler_archive(z):
-    """Audit du 16/11 : un classeur piégé (archive qui gonfle à la décompression) ne doit pas saturer la mémoire."""
-    if sum(i.file_size for i in z.infolist()) > TAILLE_DECOMPRESSEE_MAX:
-        raise ValueError("Classeur trop volumineux une fois décompressé (200 Mo au plus) : fichier refusé.")
+    """Audit du 16/11 : un classeur piégé (archive qui gonfle à la décompression) ne doit pas saturer la mémoire.
+    Les tailles déclarées bornent la lecture (zipfile s'arrête à la taille annoncée et contrôle le CRC)."""
+    infos = z.infolist()
+    if len(infos) > MAX_ENTREES_ARCHIVE:
+        raise ValueError("Classeur composé d'un nombre anormal de parties : fichier refusé.")
+    if sum(i.file_size for i in infos) > TAILLE_DECOMPRESSEE_MAX:
+        raise ValueError(f"Classeur trop volumineux une fois décompressé ({TAILLE_DECOMPRESSEE_MAX // (1024 * 1024)} "
+                         "Mo au plus) : fichier refusé.")
     return z
+
+
+def controler_octets(octets):
+    """`controler_archive` sur un classeur reçu en mémoire, avant de le confier à openpyxl ou au lecteur interne."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(octets)) as z:
+            controler_archive(z)
+    except zipfile.BadZipFile:
+        raise ValueError("Classeur illisible ou corrompu : fichier refusé.") from None
 
 
 def lire_classeur(chemin):
@@ -134,5 +157,9 @@ def lire_classeur(chemin):
             except UnicodeDecodeError:
                 continue
         sep = ";" if texte.count(";") >= texte.count(",") else ","
-        return {p.stem: [r for r in csv.reader(io.StringIO(texte), delimiter=sep)]}
+        lignes = []
+        for r in csv.reader(io.StringIO(texte), delimiter=sep):
+            lignes.append(r)
+            _plafond_lignes(lignes)
+        return {p.stem: lignes}
     raise ValueError(f"Format non pris en charge : {ext} (xlsx, xlsm, ods ou csv).")

@@ -65,7 +65,7 @@ class TestServeurFermeAuxAutresSites(_Base):
 
     def requete(self, methode, chemin, corps=None, entetes=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        c.request(methode, chemin, body=corps, headers=entetes or {})
+        c.request(methode, chemin, body=corps, headers={"X-OGIAS-Jeton": self.app.jeton_acces, **(entetes or {})})
         r = c.getresponse()
         return r.status, r.read()
 

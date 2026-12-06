@@ -53,17 +53,20 @@ const Coque = (() => {
  const ROUTE_VUE = {accueil: "#/ouvrages", dashboard: "#/dashboard", ouvrage: "#/inventaire", es: "#/es", materiel: "#/materiel",
    variables: "#/variables", supervision: "#/variables", adressage: "#/variables", recette: "#/recette", referentiel: "#/referentiel", standards: "#/standards", apprentissage: "#/apprentissage", rapprochement: "#/rapprochement", grille: "#/grille"};
  const etat = {documents: [], explorateur: true, menuOuvert: "", sortieOuverte: true, journal: []};
+ // Valeurs par défaut selon l'écran (sans choix mémorisé) : écran étroit, explorateur masqué ; écran bas, panneau de sortie replié.
  try {
-  etat.explorateur = localStorage.getItem("ogias-explorateur") !== "masque";
-  etat.sortieOuverte = localStorage.getItem("ogias-sortie") !== "pliee";
- } catch (e) { /* stockage indisponible */ }
+  const etroit = window.matchMedia("(max-width: 700px)").matches, bas = window.matchMedia("(max-height: 800px)").matches;
+  const exp = localStorage.getItem("ogias-explorateur"), sor = localStorage.getItem("ogias-sortie");
+  etat.explorateur = exp === null ? !etroit : exp !== "masque";
+  etat.sortieOuverte = sor === null ? !bas : sor !== "pliee";
+ } catch (e) { /* stockage ou matchMedia indisponible : valeurs par défaut */ }
 
  // ------------------------------------------------------------------ menus
  // Chaque entrée : [libellé, raccourci affiché, action] ; "-" = séparateur. Les actions réutilisent l'existant.
  const MENUS = [
   ["Fichier", [["Mes ouvrages", "", () => naviguer("#/ouvrages")],
                ["Nouvel ouvrage neuf…", "", () => nouveau("Neuf")],
-               ["Reprendre un projet existant…", "", () => nouveau("Existant")], "-",
+               ["Reprendre un ouvrage existant…", "", () => nouveau("Existant")], "-",
                ["Copies de sauvegarde…", "", () => window.afficherCopiesSauvegarde && window.afficherCopiesSauvegarde(), () => !!E.ouvrage?.ouvert],
                ["Fermer l'ouvrage", "", () => fermer(), () => !!E.ouvrage?.ouvert]]],
   ["Édition", [["Annuler", "Ctrl Z", () => window.ogiasAnnuler && window.ogiasAnnuler(), () => !!E.ouvrage?.ouvert],
@@ -131,9 +134,16 @@ const Coque = (() => {
 
   const docs = document.createElement("div");
   docs.id = "o-documents"; docs.className = "o-documents";
-  docs.innerHTML = `<div class="o-onglets" role="tablist" aria-label="Documents ouverts"></div><div class="o-documents-actions"></div>`;
+  docs.innerHTML = `<div class="o-onglets" role="group" aria-label="Documents ouverts"></div><div class="o-documents-actions"></div>`;
   const zone = document.getElementById("v30-workspace");
   zone.parentNode.insertBefore(docs, zone);
+  // Un seul titre de niveau 1 par écran : celui du document actif (onglet) ; les titres des vues deviennent de niveau 2.
+  const vue = document.getElementById("vue");
+  if (vue) {
+   const abaisser = () => vue.querySelectorAll("h1:not([aria-level])").forEach(h => { h.setAttribute("role", "heading"); h.setAttribute("aria-level", "2"); });
+   new MutationObserver(abaisser).observe(vue, {childList: true, subtree: true});
+   abaisser();
+  }
 
   // Ruban de l'écran (lot 5) : les commandes de l'écran, groupées par tâche, sous les onglets de documents.
   const ruban = document.createElement("section");
@@ -160,6 +170,7 @@ const Coque = (() => {
   zone.after(sortie);
   sortie.classList.toggle("plie", !etat.sortieOuverte);
   sortie.querySelector(".o-sortie-plier").setAttribute("aria-expanded", String(etat.sortieOuverte));
+  fleches(sortie.querySelector(".o-sortie-tete"));
   sortie.addEventListener("click", ev => {
    const o = ev.target.closest("[data-o-sortie]");
    if (o) { ongletSortie(o.dataset.oSortie); if (!etat.sortieOuverte) plierSortie(); return; }
@@ -310,6 +321,19 @@ const Coque = (() => {
   b.setAttribute("aria-expanded", String(etat.sortieOuverte));
   b.title = b.ariaLabel = etat.sortieOuverte ? "Réduire le panneau de sortie" : "Afficher le panneau de sortie";
  }
+ /** Navigation aux flèches (Gauche, Droite, Début, Fin) dans une liste d'onglets : active l'onglet voisin par son clic. */
+ function fleches(liste) {
+  if (!liste) return;
+  liste.addEventListener("keydown", ev => {
+   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(ev.key)) return;
+   const t = [...liste.querySelectorAll('[role="tab"]')].filter(x => !x.disabled);
+   const i = t.indexOf(document.activeElement);
+   if (i < 0) return;
+   ev.preventDefault();
+   const j = ev.key === "Home" ? 0 : ev.key === "End" ? t.length - 1 : (i + (ev.key === "ArrowRight" ? 1 : t.length - 1)) % t.length;
+   t[j].click(); t[j].focus();
+  });
+ }
  function ongletSortie(nom) {
   const s = document.getElementById("o-sortie");
   s.querySelectorAll("[data-o-sortie]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.oSortie === nom)));
@@ -381,7 +405,7 @@ const Coque = (() => {
   const titre = r => r === route && creation ? "Créer un ouvrage" : TITRES_ROUTE[r] || "OGIAS";
   document.querySelector("#o-documents .o-onglets").innerHTML = etat.documents.map(r => {
    const on = r === route;
-   return `<div class="o-onglet ${on ? "on" : ""}" role="tab" aria-selected="${on}">
+   return `<div class="o-onglet ${on ? "on" : ""}"${on ? ' aria-current="page"' : ""}>
      ${ico(SYMBOLE_ROUTE[r] || "dossier", 14)}${on ? `<h1 id="v31-title">${esc(titre(r))}</h1>` : `<a href="${r}" data-nav="${r}">${esc(titre(r))}</a>`}
      ${etat.documents.length > 1 ? `<button type="button" class="o-fermer" data-o-fermer="${r}" title="Fermer « ${esc(titre(r))} »" aria-label="Fermer ${esc(titre(r))}">${ico("fermer", 12)}</button>` : ""}</div>`;
   }).join("");
@@ -394,8 +418,12 @@ const Coque = (() => {
   if (!etape) controles(null);
   majFil();
   const theme = document.getElementById("v31-settings");
-  if (theme) theme.innerHTML = document.documentElement.dataset.theme === "dark" ? V31.icon("sun", 15) : V31.icon("moon", 15);
+  if (theme) {
+   const sombre = document.documentElement.dataset.theme === "dark";
+   theme.innerHTML = sombre ? V31.icon("sun", 15) : V31.icon("moon", 15);
+   theme.setAttribute("aria-label", sombre ? "Passer au thème clair" : "Passer au thème sombre");
+  }
  }
- return {init, render, controles, journal, majFil, ruban: ranger, symbole: ico, sortie: () => { if (!etat.sortieOuverte) plierSortie(); ongletSortie("controles"); },
+ return {init, render, fleches, controles, journal, majFil, ruban: ranger, symbole: ico, sortie: () => { if (!etat.sortieOuverte) plierSortie(); ongletSortie("controles"); },
          actions: () => document.querySelector("#o-documents .o-documents-actions")};
 })();

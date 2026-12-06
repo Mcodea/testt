@@ -263,17 +263,17 @@ def _automate(session, plan, plat, controleur, variables, eqs):
         motif_global = ("Projet existant : disponibilité non vérifiée. Aucune adresse nouvelle n'est proposée tant que "
                         "l'import ne couvre pas toute la mémoire utilisée (à déclarer explicitement).")
     else:
-        props, erreurs = plan_adresses(o, session.catalogue, reservations=plages_reservees(o))
+        # Projet existant : la mémoire des variables historiques importées est occupée AVANT le calcul, jamais
+        # proposée à une variable nouvelle : mot entier (y compris les bits libres d'un mot dont un bit est
+        # historique, le programme existant pouvant lire le mot), 2e mot des REAL/DINT.
+        occupees = [(f"%MW{_mot(v.adresse)[0]}" if _mot(v.adresse)[1] is not None else v.adresse,
+                     "INT" if _mot(v.adresse)[1] is not None else v.type_logique,
+                     f"{v.nom} (variable historique importée)")
+                    for v in o.existantes if _mot(v.adresse)] if o.mode == "Existant" else []
+        props, erreurs = plan_adresses(o, session.catalogue, reservations=plages_reservees(o), occupees=occupees)
         proposees = {(p.variable.ident_eq, p.variable.cle): p for p in props}
         for e in erreurs:
             plan.conflits.append(("automate", e))
-        if o.mode == "Existant":
-            occupees = {_mot(v.adresse)[0] for v in o.existantes if _mot(v.adresse)}
-            for (ident, cle), p in list(proposees.items()):
-                if _mot(p.adresse)[0] in occupees:
-                    plan.conflits.append(("automate", f"{p.variable.nom} : {p.adresse} est déjà utilisé par une variable "
-                                                      "historique importée."))
-                    del proposees[(ident, cle)]
     for v in variables:
         eq = eqs.get(v.ident_eq)
         tr = _trace(eq, "automate", v.cle)
@@ -394,9 +394,9 @@ def appliquer(session, empreinte, niveaux=("physique", "automate")):
             eq.traces[f"{a.niveau}:{a.cle}"] = {"origine": "proposée", "regle": a.regle, "le": maintenant, "par": qui}
             compte[a.niveau] += 1
         o.journal_adressage.append({"le": maintenant, "par": qui, "empreinte": empreinte, **compte})
-        apres = calculer(session)
-        if apres.conflits:
-            raise AdressageRefuse("Contrôle après application en échec : " + apres.conflits[0][1])
+        apres = [m for n, m in calculer(session).conflits if n in niveaux]   # même filtre que le contrôle avant
+        if apres:
+            raise AdressageRefuse("Contrôle après application en échec : " + apres[0])
     except Exception:
         session.ouvrage = copie                        # rien de partiel
         raise

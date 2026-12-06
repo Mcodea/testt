@@ -1,5 +1,5 @@
 {
- "version": "2026-11-11 référentiel V2 (noms physiques, CT consolidé dans FT, règles documentaires, profil VANNE_MV) + A1 (39 renommages approuvés, 48 ajouts)",
+ "version": "2026-11-11 référentiel V2 (noms physiques, CT consolidé dans FT, règles documentaires, profil VANNE_MV) + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts)",
  "types": [
   {
    "code": "AP",
@@ -460,8 +460,8 @@
    "categorie": "Équipement",
    "famille_biblio": "",
    "options": [
-    "Fréquence",
-    "Intensité",
+    "Retour de fréquence",
+    "Mesure d'intensité",
     "Commandé en câblé"
    ],
    "remarque": "",
@@ -561,17 +561,16 @@
    "famille_biblio": "",
    "options": [
     "Compresseur",
-    "Niveau bas",
-    "Niveau haut"
+    "Contacts de niveau"
    ],
    "remarque": "Type ajouté par la décision A1 du 23/11/2026 (bibliothèque V1) : à valider.",
    "domaine": "Hydraulique"
   },
   {
    "code": "CE",
-   "designation": "Compteur d'énergie électrique",
+   "designation": "Compteur d’énergie électrique",
    "categorie": "Équipement",
-   "famille_biblio": "",
+   "famille_biblio": "Électricité",
    "options": [],
    "remarque": "Type ajouté par la décision A1 du 23/11/2026 (bibliothèque V1) : à valider.",
    "domaine": "Électricité et automatisme"
@@ -593,7 +592,7 @@
    "categorie": "Équipement",
    "famille_biblio": "",
    "options": [
-    "Valeur de l'analyseur / détecteur"
+    "Mesure de concentration"
    ],
    "remarque": "Type ajouté par la décision A1 du 23/11/2026 (bibliothèque V1) : à valider.",
    "domaine": "Bâtiment et sécurité"
@@ -6570,7 +6569,7 @@
    "type_logique": "BOOL",
    "unite": "",
    "es": "ET",
-   "alarme": false,
+   "alarme": true,
    "presence": "Option",
    "option": "Parafoudre",
    "statut": "Validé",
@@ -6587,7 +6586,7 @@
    "type_logique": "BOOL",
    "unite": "",
    "es": "ET",
-   "alarme": false,
+   "alarme": true,
    "presence": "Option",
    "option": "Ventilation",
    "statut": "Validé",
@@ -6876,7 +6875,7 @@
    "type_logique": "BOOL",
    "unite": "",
    "es": "Interne",
-   "alarme": false,
+   "alarme": true,
    "presence": "Règle",
    "option": "",
    "statut": "À valider",
@@ -6925,7 +6924,7 @@
    "famille": "TM",
    "code": "PRE",
    "type_logique": "REAL",
-   "unite": "",
+   "unite": "bar",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -6967,7 +6966,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF_COMP",
    "logique": ""
   },
   {
@@ -7001,7 +7000,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_MA_COMP",
    "logique": ""
   },
   {
@@ -7014,7 +7013,7 @@
    "es": "ET",
    "alarme": false,
    "presence": "Option",
-   "option": "Niveau bas",
+   "option": "Contacts de niveau",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
@@ -7035,7 +7034,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_NIV_B",
    "logique": ""
   },
   {
@@ -7048,7 +7047,7 @@
    "es": "ET",
    "alarme": false,
    "presence": "Option",
-   "option": "Niveau haut",
+   "option": "Contacts de niveau",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
@@ -7069,12 +7068,29 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_NIV_H",
    "logique": ""
+  },
+  {
+   "type": "AB",
+   "information": "Défaut capteur",
+   "famille": "TS",
+   "code": "DEF",
+   "type_logique": "BOOL",
+   "unite": "",
+   "es": "Interne",
+   "alarme": true,
+   "presence": "Règle",
+   "option": "",
+   "statut": "À valider",
+   "remarque": "Ajouté par la revue de cohérence A1 (défaut capteur des entrées analogiques, comme PT, LT, FT, AT).",
+   "organe": "",
+   "source": "",
+   "logique": "Mesure hors plage (< 3,8 mA ou > 20,5 mA) ou défaut transmis par le capteur, temporisé."
   },
   {
    "type": "AL",
-   "information": "Défaut alimentation de secours (Défaut alimentation secours)",
+   "information": "Défaut alimentation secours",
    "famille": "ES",
    "code": "DEF_SEC",
    "type_logique": "EBOOL",
@@ -7091,7 +7107,7 @@
   },
   {
    "type": "AL",
-   "information": "Défaut alimentation de secours (Défaut alimentation secours)",
+   "information": "Défaut alimentation secours",
    "famille": "TS",
    "code": "DEF_SEC",
    "type_logique": "BOOL",
@@ -7103,7 +7119,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF_SEC",
    "logique": ""
   },
   {
@@ -7125,7 +7141,7 @@
   },
   {
    "type": "AR",
-   "information": "Porte ouverte (Porte d'armoire ouverte)",
+   "information": "Porte d'armoire ouverte",
    "famille": "TS",
    "code": "PORTE",
    "type_logique": "BOOL",
@@ -7137,12 +7153,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_PORTE",
    "logique": ""
   },
   {
    "type": "CE",
-   "information": "Impulsions de comptage (Impulsions d'énergie active (kWh))",
+   "information": "Impulsions d'énergie active (kWh)",
    "famille": "ES",
    "code": "IMP",
    "type_logique": "EBOOL",
@@ -7159,11 +7175,11 @@
   },
   {
    "type": "CE",
-   "information": "Impulsions de comptage (Impulsions d'énergie active (kWh))",
+   "information": "Énergie active",
    "famille": "CP",
    "code": "ENER",
    "type_logique": "DINT",
-   "unite": "",
+   "unite": "kWh",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -7171,7 +7187,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_IMP",
    "logique": ""
   },
   {
@@ -7193,7 +7209,7 @@
   },
   {
    "type": "CG",
-   "information": "Défaut général (Défaut chloromètre)",
+   "information": "Défaut chloromètre",
    "famille": "TS",
    "code": "DEF",
    "type_logique": "BOOL",
@@ -7205,12 +7221,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF",
    "logique": ""
   },
   {
    "type": "CG",
-   "information": "Fuite détectée (Détection de fuite de chlore)",
+   "information": "Détection de fuite de chlore",
    "famille": "ES",
    "code": "FUITE",
    "type_logique": "EBOOL",
@@ -7227,24 +7243,24 @@
   },
   {
    "type": "CG",
-   "information": "Fuite détectée (Détection de fuite de chlore)",
+   "information": "Fuite de chlore",
    "famille": "TS",
    "code": "FUITE",
    "type_logique": "BOOL",
    "unite": "",
    "es": "Interne",
-   "alarme": false,
+   "alarme": true,
    "presence": "Règle",
    "option": "",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_FUITE",
    "logique": ""
   },
   {
    "type": "CG",
-   "information": "Inversion sur réserve (Inverseur sur bouteille de réserve)",
+   "information": "Inverseur sur bouteille de réserve",
    "famille": "ES",
    "code": "INV",
    "type_logique": "EBOOL",
@@ -7261,7 +7277,7 @@
   },
   {
    "type": "CG",
-   "information": "Inversion sur réserve (Inverseur sur bouteille de réserve)",
+   "information": "Inversion sur réserve",
    "famille": "TS",
    "code": "INV",
    "type_logique": "BOOL",
@@ -7273,12 +7289,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_INV",
    "logique": ""
   },
   {
    "type": "CG",
-   "information": "Réservoir en service vide (Bouteille en service vide)",
+   "information": "Bouteille en service vide",
    "famille": "ES",
    "code": "VIDE",
    "type_logique": "EBOOL",
@@ -7295,7 +7311,7 @@
   },
   {
    "type": "CG",
-   "information": "Réservoir en service vide (Bouteille en service vide)",
+   "information": "Bouteille en service vide",
    "famille": "TS",
    "code": "VIDE",
    "type_logique": "BOOL",
@@ -7307,12 +7323,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_VIDE",
    "logique": ""
   },
   {
    "type": "DG",
-   "information": "Valeur de l'analyseur / détecteur (Concentration mesurée)",
+   "information": "Concentration mesurée",
    "famille": "ES",
    "code": "VAL",
    "type_logique": "INT",
@@ -7320,7 +7336,7 @@
    "es": "EA",
    "alarme": false,
    "presence": "Option",
-   "option": "Valeur de l'analyseur / détecteur",
+   "option": "Mesure de concentration",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
@@ -7329,7 +7345,7 @@
   },
   {
    "type": "DG",
-   "information": "Valeur de l'analyseur / détecteur (Concentration mesurée)",
+   "information": "Concentration mesurée",
    "famille": "TM",
    "code": "VAL",
    "type_logique": "REAL",
@@ -7363,7 +7379,7 @@
   },
   {
    "type": "DG",
-   "information": "Défaut général (Défaut détecteur)",
+   "information": "Défaut détecteur",
    "famille": "TS",
    "code": "DEF",
    "type_logique": "BOOL",
@@ -7375,7 +7391,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF",
    "logique": ""
   },
   {
@@ -7409,7 +7425,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_SEUIL_1",
    "logique": ""
   },
   {
@@ -7443,7 +7459,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_SEUIL_2",
    "logique": ""
   },
   {
@@ -7505,13 +7521,13 @@
    "type_logique": "BOOL",
    "unite": "",
    "es": "Interne",
-   "alarme": false,
+   "alarme": true,
    "presence": "Règle",
    "option": "",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_COLMAT",
    "logique": ""
   },
   {
@@ -7545,8 +7561,25 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_LAVAGE",
    "logique": ""
+  },
+  {
+   "type": "FI",
+   "information": "Défaut capteur",
+   "famille": "TS",
+   "code": "DEF",
+   "type_logique": "BOOL",
+   "unite": "",
+   "es": "Interne",
+   "alarme": true,
+   "presence": "Règle",
+   "option": "",
+   "statut": "À valider",
+   "remarque": "Ajouté par la revue de cohérence A1 (défaut capteur des entrées analogiques, comme PT, LT, FT, AT).",
+   "organe": "",
+   "source": "",
+   "logique": "Mesure hors plage (< 3,8 mA ou > 20,5 mA) ou défaut transmis par le capteur, temporisé."
   },
   {
    "type": "FV",
@@ -7567,11 +7600,11 @@
   },
   {
    "type": "FV",
-   "information": "Position (Recopie de position (0–100 %))",
+   "information": "Position mesurée",
    "famille": "TM",
    "code": "POS",
    "type_logique": "REAL",
-   "unite": "",
+   "unite": "%",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -7601,7 +7634,7 @@
   },
   {
    "type": "FV",
-   "information": "Défaut général (Défaut actionneur)",
+   "information": "Défaut actionneur",
    "famille": "TS",
    "code": "DEF",
    "type_logique": "BOOL",
@@ -7613,12 +7646,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF",
    "logique": ""
   },
   {
    "type": "FV",
-   "information": "Fin de course fermé (Fin de course fermée)",
+   "information": "Fin de course fermée",
    "famille": "ES",
    "code": "FDC_FER",
    "type_logique": "EBOOL",
@@ -7631,11 +7664,12 @@
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
    "source": "",
-   "logique": ""
+   "logique": "",
+   "suffixe_es": "FER"
   },
   {
    "type": "FV",
-   "information": "Fin de course fermé (Fin de course fermée)",
+   "information": "Fermée",
    "famille": "TS",
    "code": "FER",
    "type_logique": "BOOL",
@@ -7647,12 +7681,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_FDC_FER",
    "logique": ""
   },
   {
    "type": "FV",
-   "information": "Fin de course ouvert (Fin de course ouverte)",
+   "information": "Fin de course ouverte",
    "famille": "ES",
    "code": "FDC_OUV",
    "type_logique": "EBOOL",
@@ -7665,11 +7699,12 @@
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
    "source": "",
-   "logique": ""
+   "logique": "",
+   "suffixe_es": "OUV"
   },
   {
    "type": "FV",
-   "information": "Fin de course ouvert (Fin de course ouverte)",
+   "information": "Ouverte",
    "famille": "TS",
    "code": "OUV",
    "type_logique": "BOOL",
@@ -7681,7 +7716,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_FDC_OUV",
    "logique": ""
   },
   {
@@ -7715,12 +7750,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_LOC",
    "logique": ""
   },
   {
    "type": "FV",
-   "information": "Consigne de position (Consigne de position (0–100 %))",
+   "information": "Consigne de position (0–100 %)",
    "famille": "ES",
    "code": "CONS_POS",
    "type_logique": "INT",
@@ -7733,15 +7768,16 @@
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
    "source": "",
-   "logique": ""
+   "logique": "",
+   "suffixe_es": "POS"
   },
   {
    "type": "FV",
-   "information": "Consigne de position (Consigne de position (0–100 %))",
+   "information": "Consigne de position",
    "famille": "TR",
    "code": "POS",
    "type_logique": "REAL",
-   "unite": "",
+   "unite": "%",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -7754,11 +7790,11 @@
   },
   {
    "type": "FV",
-   "information": "Consigne de position (Consigne de position (0–100 %))",
+   "information": "Retour de consigne de position",
    "famille": "RTR",
    "code": "POS",
    "type_logique": "REAL",
-   "unite": "",
+   "unite": "%",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -7771,7 +7807,7 @@
   },
   {
    "type": "LT",
-   "information": "Niveau très bas (Niveau très bas (contact de sécurité))",
+   "information": "Niveau très bas (contact de sécurité)",
    "famille": "ES",
    "code": "NIV_TB",
    "type_logique": "EBOOL",
@@ -7788,24 +7824,24 @@
   },
   {
    "type": "LT",
-   "information": "Niveau très bas (Niveau très bas (contact de sécurité))",
+   "information": "Niveau très bas (contact)",
    "famille": "TS",
    "code": "NIV_TB",
    "type_logique": "BOOL",
    "unite": "",
    "es": "Interne",
-   "alarme": false,
+   "alarme": true,
    "presence": "Règle",
    "option": "",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_NIV_TB",
    "logique": ""
   },
   {
    "type": "LT",
-   "information": "Niveau très haut (Niveau très haut (contact de sécurité))",
+   "information": "Niveau très haut (contact de sécurité)",
    "famille": "ES",
    "code": "NIV_TH",
    "type_logique": "EBOOL",
@@ -7822,19 +7858,19 @@
   },
   {
    "type": "LT",
-   "information": "Niveau très haut (Niveau très haut (contact de sécurité))",
+   "information": "Niveau très haut (contact)",
    "famille": "TS",
    "code": "NIV_TH",
    "type_logique": "BOOL",
    "unite": "",
    "es": "Interne",
-   "alarme": false,
+   "alarme": true,
    "presence": "Règle",
    "option": "",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_NIV_TH",
    "logique": ""
   },
   {
@@ -7862,13 +7898,13 @@
    "type_logique": "BOOL",
    "unite": "",
    "es": "Interne",
-   "alarme": false,
+   "alarme": true,
    "presence": "Règle",
    "option": "",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_INTRUS",
    "logique": ""
   },
   {
@@ -7890,24 +7926,24 @@
   },
   {
    "type": "OU",
-   "information": "Porte ouverte (Porte d'accès ouverte)",
+   "information": "Porte d'accès ouverte",
    "famille": "TS",
    "code": "PORTE",
    "type_logique": "BOOL",
    "unite": "",
    "es": "Interne",
-   "alarme": false,
+   "alarme": true,
    "presence": "Règle",
    "option": "",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_PORTE",
    "logique": ""
   },
   {
    "type": "PD",
-   "information": "Niveau bas (Niveau bas du bac de réactif)",
+   "information": "Niveau bas du bac de réactif",
    "famille": "ES",
    "code": "NIV_B",
    "type_logique": "EBOOL",
@@ -7924,7 +7960,7 @@
   },
   {
    "type": "PD",
-   "information": "Niveau bas (Niveau bas du bac de réactif)",
+   "information": "Niveau bas bac de réactif",
    "famille": "TS",
    "code": "NIV_B",
    "type_logique": "BOOL",
@@ -7936,12 +7972,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_NIV_B",
    "logique": ""
   },
   {
    "type": "PD",
-   "information": "Niveau très bas (Niveau très bas du bac (arrêt dosage))",
+   "information": "Niveau très bas du bac (arrêt dosage)",
    "famille": "ES",
    "code": "NIV_TB",
    "type_logique": "EBOOL",
@@ -7958,19 +7994,19 @@
   },
   {
    "type": "PD",
-   "information": "Niveau très bas (Niveau très bas du bac (arrêt dosage))",
+   "information": "Niveau très bas bac de réactif",
    "famille": "TS",
    "code": "NIV_TB",
    "type_logique": "BOOL",
    "unite": "",
    "es": "Interne",
-   "alarme": false,
+   "alarme": true,
    "presence": "Règle",
    "option": "",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_NIV_TB",
    "logique": ""
   },
   {
@@ -8004,12 +8040,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF_DEM",
    "logique": ""
   },
   {
    "type": "PM",
-   "information": "Défaut humidité moteur (Humidité moteur (sonde d'étanchéité))",
+   "information": "Humidité moteur (sonde d'étanchéité)",
    "famille": "ES",
    "code": "DEF_HUM",
    "type_logique": "EBOOL",
@@ -8026,7 +8062,7 @@
   },
   {
    "type": "PM",
-   "information": "Défaut humidité moteur (Humidité moteur (sonde d'étanchéité))",
+   "information": "Défaut humidité moteur",
    "famille": "TS",
    "code": "DEF_HUM",
    "type_logique": "BOOL",
@@ -8038,12 +8074,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF_HUM",
    "logique": ""
   },
   {
    "type": "PM",
-   "information": "Défaut sondes PTC moteur (Température moteur (sondes PTC))",
+   "information": "Température moteur (sondes PTC)",
    "famille": "ES",
    "code": "DEF_PTC",
    "type_logique": "EBOOL",
@@ -8060,7 +8096,7 @@
   },
   {
    "type": "PM",
-   "information": "Défaut sondes PTC moteur (Température moteur (sondes PTC))",
+   "information": "Défaut sondes PTC moteur",
    "famille": "TS",
    "code": "DEF_PTC",
    "type_logique": "BOOL",
@@ -8072,12 +8108,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF_PTC",
    "logique": ""
   },
   {
    "type": "PM",
-   "information": "Commande réarmement (Réarmement des défauts)",
+   "information": "Réarmement des défauts",
    "famille": "ES",
    "code": "CMD_ACQ",
    "type_logique": "EBOOL",
@@ -8090,11 +8126,12 @@
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
    "source": "",
-   "logique": ""
+   "logique": "",
+   "suffixe_es": "ACQ"
   },
   {
    "type": "PM",
-   "information": "Commande réarmement (Réarmement des défauts)",
+   "information": "Réarmement des défauts",
    "famille": "TC",
    "code": "ACQ",
    "type_logique": "BOOL",
@@ -8128,7 +8165,7 @@
   },
   {
    "type": "UV",
-   "information": "Intensité UV (Intensité UV mesurée)",
+   "information": "Intensité UV mesurée",
    "famille": "TM",
    "code": "INT_UV",
    "type_logique": "REAL",
@@ -8162,7 +8199,7 @@
   },
   {
    "type": "UV",
-   "information": "Défaut général (Défaut réacteur)",
+   "information": "Défaut réacteur",
    "famille": "TS",
    "code": "DEF",
    "type_logique": "BOOL",
@@ -8174,7 +8211,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF",
    "logique": ""
   },
   {
@@ -8208,7 +8245,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF_LAMP",
    "logique": ""
   },
   {
@@ -8242,7 +8279,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_MA",
    "logique": ""
   },
   {
@@ -8260,11 +8297,12 @@
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
    "source": "",
-   "logique": ""
+   "logique": "",
+   "suffixe_es": "MA"
   },
   {
    "type": "UV",
-   "information": "Commande marche (Commande de marche)",
+   "information": "Commande marche",
    "famille": "TC",
    "code": "MA",
    "type_logique": "BOOL",
@@ -8280,6 +8318,23 @@
    "logique": ""
   },
   {
+   "type": "UV",
+   "information": "Défaut capteur UV",
+   "famille": "TS",
+   "code": "DEF_CAPT",
+   "type_logique": "BOOL",
+   "unite": "",
+   "es": "Interne",
+   "alarme": true,
+   "presence": "Règle",
+   "option": "",
+   "statut": "À valider",
+   "remarque": "Ajouté par la revue de cohérence A1 (défaut capteur des entrées analogiques, comme PT, LT, FT, AT).",
+   "organe": "",
+   "source": "",
+   "logique": "Mesure hors plage (< 3,8 mA ou > 20,5 mA) ou défaut transmis par le capteur, temporisé."
+  },
+  {
    "type": "VV",
    "information": "Fréquence (Fréquence de sortie)",
    "famille": "ES",
@@ -8289,7 +8344,7 @@
    "es": "EA",
    "alarme": false,
    "presence": "Option",
-   "option": "Fréquence",
+   "option": "Retour de fréquence",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
@@ -8302,7 +8357,7 @@
    "famille": "TM",
    "code": "FRQ",
    "type_logique": "REAL",
-   "unite": "",
+   "unite": "Hz",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -8323,7 +8378,7 @@
    "es": "EA",
    "alarme": false,
    "presence": "Option",
-   "option": "Intensité",
+   "option": "Mesure d'intensité",
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
@@ -8336,7 +8391,7 @@
    "famille": "TM",
    "code": "INT",
    "type_logique": "REAL",
-   "unite": "",
+   "unite": "A",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -8366,7 +8421,7 @@
   },
   {
    "type": "VV",
-   "information": "Défaut général (Défaut variateur)",
+   "information": "Défaut variateur",
    "famille": "TS",
    "code": "DEF",
    "type_logique": "BOOL",
@@ -8378,7 +8433,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DEF",
    "logique": ""
   },
   {
@@ -8400,7 +8455,7 @@
   },
   {
    "type": "VV",
-   "information": "Disponible / prêt (Variateur prêt)",
+   "information": "Variateur prêt",
    "famille": "TS",
    "code": "DISPO",
    "type_logique": "BOOL",
@@ -8412,7 +8467,7 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_DISPO",
    "logique": ""
   },
   {
@@ -8446,12 +8501,12 @@
    "statut": "À valider",
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
-   "source": "",
+   "source": "ES_MA",
    "logique": ""
   },
   {
    "type": "VV",
-   "information": "Consigne de fréquence (Consigne de vitesse)",
+   "information": "Consigne de vitesse",
    "famille": "ES",
    "code": "CONS_FRQ",
    "type_logique": "INT",
@@ -8468,11 +8523,11 @@
   },
   {
    "type": "VV",
-   "information": "Consigne de fréquence (Consigne de vitesse)",
+   "information": "Consigne de fréquence",
    "famille": "TR",
    "code": "FRQ",
    "type_logique": "REAL",
-   "unite": "",
+   "unite": "Hz",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -8485,11 +8540,11 @@
   },
   {
    "type": "VV",
-   "information": "Consigne de fréquence (Consigne de vitesse)",
+   "information": "Retour de consigne de fréquence",
    "famille": "RTR",
    "code": "FRQ",
    "type_logique": "REAL",
-   "unite": "",
+   "unite": "Hz",
    "es": "Interne",
    "alarme": false,
    "presence": "Règle",
@@ -8515,11 +8570,12 @@
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
    "source": "",
-   "logique": ""
+   "logique": "",
+   "suffixe_es": "ACQ"
   },
   {
    "type": "VV",
-   "information": "Commande réarmement (Réarmement défaut)",
+   "information": "Réarmement défaut",
    "famille": "TC",
    "code": "ACQ",
    "type_logique": "BOOL",
@@ -8549,11 +8605,12 @@
    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
    "organe": "",
    "source": "",
-   "logique": ""
+   "logique": "",
+   "suffixe_es": "MA"
   },
   {
    "type": "VV",
-   "information": "Commande marche (Commande de marche)",
+   "information": "Commande marche",
    "famille": "TC",
    "code": "MA",
    "type_logique": "BOOL",
@@ -9505,7 +9562,7 @@
   {
    "id": "AB-01",
    "type": "AB",
-   "libelle": "Pression → information associée",
+   "libelle": "Pression → TM pression (Pression du ballon)",
    "si": [
     "ES_PRE"
    ],
@@ -9519,7 +9576,7 @@
   {
    "id": "AB-02",
    "type": "AB",
-   "libelle": "Défaut compresseur → information associée",
+   "libelle": "Défaut compresseur → TS défaut compresseur",
    "si": [
     "ES_DEF_COMP"
    ],
@@ -9533,7 +9590,7 @@
   {
    "id": "AB-03",
    "type": "AB",
-   "libelle": "Compresseur en marche → information associée",
+   "libelle": "Compresseur en marche → TS compresseur en marche",
    "si": [
     "ES_MA_COMP"
    ],
@@ -9547,7 +9604,7 @@
   {
    "id": "AB-04",
    "type": "AB",
-   "libelle": "Niveau bas → information associée",
+   "libelle": "Niveau bas → TS niveau bas (Niveau d'eau bas)",
    "si": [
     "ES_NIV_B"
    ],
@@ -9561,7 +9618,7 @@
   {
    "id": "AB-05",
    "type": "AB",
-   "libelle": "Niveau haut → information associée",
+   "libelle": "Niveau haut → TS niveau haut (Niveau d'eau haut)",
    "si": [
     "ES_NIV_H"
    ],
@@ -9575,7 +9632,7 @@
   {
    "id": "AL-01",
    "type": "AL",
-   "libelle": "Défaut alimentation de secours → information associée",
+   "libelle": "Défaut alimentation de secours → TS défaut alimentation secours",
    "si": [
     "ES_DEF_SEC"
    ],
@@ -9589,7 +9646,7 @@
   {
    "id": "AR-01",
    "type": "AR",
-   "libelle": "Porte ouverte → information associée",
+   "libelle": "Porte ouverte → TS porte d'armoire ouverte",
    "si": [
     "ES_PORTE"
    ],
@@ -9603,7 +9660,7 @@
   {
    "id": "CE-01",
    "type": "CE",
-   "libelle": "Impulsions de comptage → information associée",
+   "libelle": "Impulsions de comptage → CP énergie active",
    "si": [
     "ES_IMP"
    ],
@@ -9617,7 +9674,7 @@
   {
    "id": "CG-01",
    "type": "CG",
-   "libelle": "Défaut général → information associée",
+   "libelle": "Défaut général → TS défaut chloromètre",
    "si": [
     "ES_DEF"
    ],
@@ -9631,7 +9688,7 @@
   {
    "id": "CG-02",
    "type": "CG",
-   "libelle": "Fuite détectée → information associée",
+   "libelle": "Fuite détectée → TS fuite de chlore",
    "si": [
     "ES_FUITE"
    ],
@@ -9645,7 +9702,7 @@
   {
    "id": "CG-03",
    "type": "CG",
-   "libelle": "Inversion sur réserve → information associée",
+   "libelle": "Inversion sur réserve → TS inversion sur réserve",
    "si": [
     "ES_INV"
    ],
@@ -9659,7 +9716,7 @@
   {
    "id": "CG-04",
    "type": "CG",
-   "libelle": "Réservoir en service vide → information associée",
+   "libelle": "Réservoir en service vide → TS bouteille en service vide",
    "si": [
     "ES_VIDE"
    ],
@@ -9673,7 +9730,7 @@
   {
    "id": "DG-01",
    "type": "DG",
-   "libelle": "Valeur de l'analyseur / détecteur → information associée",
+   "libelle": "Valeur de l'analyseur / détecteur → TM concentration mesurée",
    "si": [
     "ES_VAL"
    ],
@@ -9687,7 +9744,7 @@
   {
    "id": "DG-02",
    "type": "DG",
-   "libelle": "Défaut général → information associée",
+   "libelle": "Défaut général → TS défaut détecteur",
    "si": [
     "ES_DEF"
    ],
@@ -9701,7 +9758,7 @@
   {
    "id": "DG-03",
    "type": "DG",
-   "libelle": "Seuil 1 atteint → information associée",
+   "libelle": "Seuil 1 atteint → TS seuil 1 atteint",
    "si": [
     "ES_SEUIL_1"
    ],
@@ -9715,7 +9772,7 @@
   {
    "id": "DG-04",
    "type": "DG",
-   "libelle": "Seuil 2 atteint → information associée",
+   "libelle": "Seuil 2 atteint → TS seuil 2 atteint",
    "si": [
     "ES_SEUIL_2"
    ],
@@ -9729,7 +9786,7 @@
   {
    "id": "FI-01",
    "type": "FI",
-   "libelle": "Pression différentielle → information associée",
+   "libelle": "Pression différentielle → TM pression différentielle",
    "si": [
     "ES_PRE_DIF"
    ],
@@ -9743,7 +9800,7 @@
   {
    "id": "FI-02",
    "type": "FI",
-   "libelle": "Colmatage → information associée",
+   "libelle": "Colmatage → TS colmatage (Filtre colmaté)",
    "si": [
     "ES_COLMAT"
    ],
@@ -9757,7 +9814,7 @@
   {
    "id": "FI-03",
    "type": "FI",
-   "libelle": "Lavage en cours → information associée",
+   "libelle": "Lavage en cours → TS lavage en cours",
    "si": [
     "ES_LAVAGE"
    ],
@@ -9771,7 +9828,7 @@
   {
    "id": "FV-01",
    "type": "FV",
-   "libelle": "Position → information associée",
+   "libelle": "Position → TM position mesurée",
    "si": [
     "ES_POS"
    ],
@@ -9785,7 +9842,7 @@
   {
    "id": "FV-02",
    "type": "FV",
-   "libelle": "Défaut général → information associée",
+   "libelle": "Défaut général → TS défaut actionneur",
    "si": [
     "ES_DEF"
    ],
@@ -9799,7 +9856,7 @@
   {
    "id": "FV-03",
    "type": "FV",
-   "libelle": "Fin de course fermé → information associée",
+   "libelle": "Fin de course fermé → TS fermée",
    "si": [
     "ES_FDC_FER"
    ],
@@ -9813,7 +9870,7 @@
   {
    "id": "FV-04",
    "type": "FV",
-   "libelle": "Fin de course ouvert → information associée",
+   "libelle": "Fin de course ouvert → TS ouverte",
    "si": [
     "ES_FDC_OUV"
    ],
@@ -9827,7 +9884,7 @@
   {
    "id": "FV-05",
    "type": "FV",
-   "libelle": "Sélecteur en local → information associée",
+   "libelle": "Sélecteur en local → TS sélecteur en local (Mode local)",
    "si": [
     "ES_LOC"
    ],
@@ -9841,7 +9898,7 @@
   {
    "id": "FV-06",
    "type": "FV",
-   "libelle": "Consigne de position → information associée",
+   "libelle": "Consigne de position → TR consigne de position",
    "si": [
     "ES_CONS_POS"
    ],
@@ -9855,7 +9912,7 @@
   {
    "id": "LT-03",
    "type": "LT",
-   "libelle": "Niveau très bas → information associée",
+   "libelle": "Niveau très bas → TS niveau très bas (contact)",
    "si": [
     "ES_NIV_TB"
    ],
@@ -9869,7 +9926,7 @@
   {
    "id": "LT-04",
    "type": "LT",
-   "libelle": "Niveau très haut → information associée",
+   "libelle": "Niveau très haut → TS niveau très haut (contact)",
    "si": [
     "ES_NIV_TH"
    ],
@@ -9883,7 +9940,7 @@
   {
    "id": "OU-01",
    "type": "OU",
-   "libelle": "Intrusion → information associée",
+   "libelle": "Intrusion → TS intrusion (Intrusion détectée)",
    "si": [
     "ES_INTRUS"
    ],
@@ -9897,7 +9954,7 @@
   {
    "id": "OU-02",
    "type": "OU",
-   "libelle": "Porte ouverte → information associée",
+   "libelle": "Porte ouverte → TS porte d'accès ouverte",
    "si": [
     "ES_PORTE"
    ],
@@ -9911,7 +9968,7 @@
   {
    "id": "PD-01",
    "type": "PD",
-   "libelle": "Niveau bas → information associée",
+   "libelle": "Niveau bas → TS niveau bas bac de réactif",
    "si": [
     "ES_NIV_B"
    ],
@@ -9925,7 +9982,7 @@
   {
    "id": "PD-02",
    "type": "PD",
-   "libelle": "Niveau très bas → information associée",
+   "libelle": "Niveau très bas → TS niveau très bas bac de réactif",
    "si": [
     "ES_NIV_TB"
    ],
@@ -9939,7 +9996,7 @@
   {
    "id": "PM-13",
    "type": "PM",
-   "libelle": "Défaut démarreur progressif → information associée",
+   "libelle": "Défaut démarreur progressif → TS défaut démarreur progressif",
    "si": [
     "ES_DEF_DEM"
    ],
@@ -9953,7 +10010,7 @@
   {
    "id": "PM-14",
    "type": "PM",
-   "libelle": "Défaut humidité moteur → information associée",
+   "libelle": "Défaut humidité moteur → TS défaut humidité moteur",
    "si": [
     "ES_DEF_HUM"
    ],
@@ -9967,7 +10024,7 @@
   {
    "id": "PM-15",
    "type": "PM",
-   "libelle": "Défaut sondes PTC moteur → information associée",
+   "libelle": "Défaut sondes PTC moteur → TS défaut sondes PTC moteur",
    "si": [
     "ES_DEF_PTC"
    ],
@@ -9981,7 +10038,7 @@
   {
    "id": "PM-16",
    "type": "PM",
-   "libelle": "Commande réarmement → information associée",
+   "libelle": "Commande réarmement → TC réarmement des défauts",
    "si": [
     "ES_CMD_ACQ"
    ],
@@ -9995,7 +10052,7 @@
   {
    "id": "UV-01",
    "type": "UV",
-   "libelle": "Intensité UV → information associée",
+   "libelle": "Intensité UV → TM intensité UV mesurée",
    "si": [
     "ES_INT_UV"
    ],
@@ -10009,7 +10066,7 @@
   {
    "id": "UV-02",
    "type": "UV",
-   "libelle": "Défaut général → information associée",
+   "libelle": "Défaut général → TS défaut réacteur",
    "si": [
     "ES_DEF"
    ],
@@ -10023,7 +10080,7 @@
   {
    "id": "UV-03",
    "type": "UV",
-   "libelle": "Défaut lampe → information associée",
+   "libelle": "Défaut lampe → TS défaut lampe",
    "si": [
     "ES_DEF_LAMP"
    ],
@@ -10037,7 +10094,7 @@
   {
    "id": "UV-04",
    "type": "UV",
-   "libelle": "En marche → information associée",
+   "libelle": "En marche → TS en marche (Réacteur en marche)",
    "si": [
     "ES_MA"
    ],
@@ -10051,7 +10108,7 @@
   {
    "id": "UV-05",
    "type": "UV",
-   "libelle": "Commande marche → information associée",
+   "libelle": "Commande marche → TC commande marche",
    "si": [
     "ES_CMD_MA"
    ],
@@ -10065,7 +10122,7 @@
   {
    "id": "VV-01",
    "type": "VV",
-   "libelle": "Fréquence → information associée",
+   "libelle": "Fréquence → TM fréquence (Fréquence de sortie)",
    "si": [
     "ES_FRQ"
    ],
@@ -10079,7 +10136,7 @@
   {
    "id": "VV-02",
    "type": "VV",
-   "libelle": "Intensité → information associée",
+   "libelle": "Intensité → TM intensité (Courant moteur)",
    "si": [
     "ES_INT"
    ],
@@ -10093,7 +10150,7 @@
   {
    "id": "VV-03",
    "type": "VV",
-   "libelle": "Défaut général → information associée",
+   "libelle": "Défaut général → TS défaut variateur",
    "si": [
     "ES_DEF"
    ],
@@ -10107,7 +10164,7 @@
   {
    "id": "VV-04",
    "type": "VV",
-   "libelle": "Disponible / prêt → information associée",
+   "libelle": "Disponible / prêt → TS variateur prêt",
    "si": [
     "ES_DISPO"
    ],
@@ -10121,7 +10178,7 @@
   {
    "id": "VV-05",
    "type": "VV",
-   "libelle": "En marche → information associée",
+   "libelle": "En marche → TS en marche (Variateur en marche)",
    "si": [
     "ES_MA"
    ],
@@ -10135,7 +10192,7 @@
   {
    "id": "VV-06",
    "type": "VV",
-   "libelle": "Consigne de fréquence → information associée",
+   "libelle": "Consigne de fréquence → TR consigne de fréquence",
    "si": [
     "ES_CONS_FRQ"
    ],
@@ -10149,7 +10206,7 @@
   {
    "id": "VV-07",
    "type": "VV",
-   "libelle": "Commande réarmement → information associée",
+   "libelle": "Commande réarmement → TC réarmement défaut",
    "si": [
     "ES_CMD_ACQ"
    ],
@@ -10163,7 +10220,7 @@
   {
    "id": "VV-08",
    "type": "VV",
-   "libelle": "Commande marche → information associée",
+   "libelle": "Commande marche → TC commande marche",
    "si": [
     "ES_CMD_MA"
    ],
@@ -10173,6 +10230,48 @@
    "mode": "auto",
    "logique": "",
    "gouvernance": "relation documentaire"
+  },
+  {
+   "id": "AB-06",
+   "type": "AB",
+   "libelle": "Entrée analogique → défaut capteur",
+   "si": [
+    "ES_PRE"
+   ],
+   "propose": [
+    "TS_DEF"
+   ],
+   "mode": "auto",
+   "logique": "",
+   "gouvernance": "suggestion optionnelle"
+  },
+  {
+   "id": "FI-04",
+   "type": "FI",
+   "libelle": "Entrée analogique → défaut capteur",
+   "si": [
+    "ES_PRE_DIF"
+   ],
+   "propose": [
+    "TS_DEF"
+   ],
+   "mode": "auto",
+   "logique": "",
+   "gouvernance": "suggestion optionnelle"
+  },
+  {
+   "id": "UV-06",
+   "type": "UV",
+   "libelle": "Entrée analogique → défaut capteur",
+   "si": [
+    "ES_INT_UV"
+   ],
+   "propose": [
+    "TS_DEF_CAPT"
+   ],
+   "mode": "auto",
+   "logique": "",
+   "gouvernance": "suggestion optionnelle"
   }
  ]
 }

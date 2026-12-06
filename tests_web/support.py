@@ -49,9 +49,12 @@ class ServeurNavigateur(unittest.TestCase):
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             output = (cls.data / "serveur.log").read_text()
-            match = re.search(r"http://127\.0\.0\.1:\d+/", output)
+            match = re.search(r"http://127\.0\.0\.1:(\d+)/(?:\?jeton=([\w-]+))?", output)
             if match:
-                cls.url = match.group()
+                cls.url = f"http://127.0.0.1:{match.group(1)}/"
+                # Sécurité (06/12) : /api/* exige le jeton du lancement, transmis par cookie (nom propre au port).
+                cls.jeton_acces = match.group(2) or ""
+                cls.nom_cookie = f"ogias_jeton_{match.group(1)}"
                 break
             if server.poll() is not None:
                 raise RuntimeError(output)
@@ -66,6 +69,16 @@ class ServeurNavigateur(unittest.TestCase):
             headless=True, **({"executable_path": executable} if executable else {}),
         )
         resources.callback(cls.browser.close)
+        if cls.jeton_acces:
+            nouveau_contexte = cls.browser.new_context
+
+            def contexte_avec_jeton(*args, **kwargs):
+                # La CSP (script-src sans unsafe-eval) interdit les prédicats texte de wait_for_function : contournée pour les essais.
+                kwargs.setdefault("bypass_csp", True)
+                contexte = nouveau_contexte(*args, **kwargs)
+                contexte.add_cookies([{"name": cls.nom_cookie, "value": cls.jeton_acces, "url": cls.url}])
+                return contexte
+            cls.browser.new_context = contexte_avec_jeton
         cls.numero = 0
 
     def jeton(self, nom):
@@ -79,7 +92,8 @@ class ServeurNavigateur(unittest.TestCase):
         request = urllib.request.Request(
             self.url + route.lstrip("/"),
             data=json.dumps(data).encode() if data is not None else None,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json",
+                     **({"Cookie": f"{self.nom_cookie}={self.jeton_acces}"} if self.jeton_acces else {})},
         )
         try:
             with urllib.request.urlopen(request, timeout=15) as response:

@@ -21,10 +21,13 @@ import tempfile
 from datetime import datetime
 
 from .catalogue import Catalogue
-from .modele import suffixe_physique
+from .modele import modele_fige, suffixe_physique
 
 CHAMPS_DICT = ("adresses", "adresses_es", "commentaires", "libelles", "motifs", "es_meta")
-CHAMPS_LISTE = ("exclus", "validees", "acceptes")
+CHAMPS_LISTE = ("exclus", "validees", "acceptes", "ordre_export")
+# Champs dont la présence d'une clé signifie « données à conserver » ; l'ordre d'export n'en fait pas partie
+# (il suit un renommage, mais une clé qui disparaît en sort sans perte).
+CHAMPS_DONNEES = CHAMPS_DICT + ("exclus", "validees", "acceptes")
 NATURES = ("ET", "ST", "EA", "SA")
 
 
@@ -36,11 +39,30 @@ def _cle(s):
     return f"{s['famille']}_{s['code']}"
 
 
-def noms(s):
-    """(nom physique, nom fonctionnel) génériques d'un signal, avec « <repère> »."""
-    physique = f"{s['es']}_<repère>_{suffixe_physique(s)}" if s.get("es") in NATURES else ""
+def noms(s, signaux=None):
+    """(nom physique, nom fonctionnel) génériques d'un signal, avec « <repère> ».
+
+    `signaux` ({clé: signal} du même type) : un signal acquis par une E/S source (famille ES) porte le nom
+    physique de cette source, comme à la génération."""
+    src = (signaux or {}).get(s.get("source") or "")
+    if src is not None and src.get("famille") == "ES" and src is not s:
+        physique = f"{src['es']}_<repère>_{suffixe_physique(src)}" if src.get("es") in NATURES else ""
+    else:
+        physique = f"{s['es']}_<repère>_{suffixe_physique(s)}" if s.get("es") in NATURES else ""
     fonctionnel = f"{s['famille']}_<repère>_{s['code']}" if s.get("famille") != "ES" else ""
     return physique, fonctionnel
+
+
+def _nom_change(x, ax, y, by):
+    """Vrai si le signal `x` (signaux `ax`) et sa nouvelle version `y` (signaux `by`) n'ont plus les mêmes noms.
+
+    Quand les deux versions sont acquises par une E/S source, le nom physique appartient à la source : son
+    changement est déjà montré sur la ligne de l'E/S. Le passage d'une E/S portée directement à une E/S
+    source compare en revanche le nom physique (même point, nouvelle clé)."""
+    nx, ny = noms(x, ax), noms(y, by)
+    if x.get("source") and y.get("source"):
+        return nx[1] != ny[1]
+    return nx != ny
 
 
 def controler_correspondances(correspondances, catalogue) -> list[str]:
@@ -50,7 +72,7 @@ def controler_correspondances(correspondances, catalogue) -> list[str]:
         return ["Correspondances : liste attendue."]
     vues_a: dict = {}
     vues_n: dict = {}
-    actives = {(s["type"], _cle(s)) for s in catalogue.signaux}
+    actives = {(s["type"], _cle(s)) for s in catalogue.signaux if s.get("statut") != "Écarté"}
     for n, c in enumerate(correspondances, 1):
         if not isinstance(c, dict) or not all(c.get(k) for k in ("type", "ancienne", "nouvelle")):
             erreurs.append(f"Correspondance {n} : type, ancienne et nouvelle clé obligatoires.")
@@ -70,7 +92,7 @@ def controler_correspondances(correspondances, catalogue) -> list[str]:
 
 
 def _porte_donnees(ouvrage, eq, cle):
-    if any(cle in getattr(eq, c) for c in CHAMPS_DICT + CHAMPS_LISTE):
+    if any(cle in getattr(eq, c) for c in CHAMPS_DONNEES):
         return True
     if any(k.split(":", 1)[-1] == cle for k in eq.traces):
         return True
@@ -118,7 +140,9 @@ def apercu(ouvrage, ancien, nouveau, correspondances):
     types_nouveaux = {t["code"] for t in nouveau.types}
     sortie: list[dict] = []
     for t in sorted({e.type for e in ouvrage.equipements}):
-        eqs = [e for e in ouvrage.equipements if e.type == t]
+        # Un équipement à modèle figé (copie avec « signaux ») ne suit pas le référentiel par type : son
+        # adoption relève de `adopter_modele`. Il n'est ni renommé ni bloquant ici.
+        eqs = [e for e in ouvrage.equipements if e.type == t and not modele_fige(ouvrage, e)]
         a = {_cle(s): s for s in ancien.signaux_du_type(t)}
         b = {_cle(s): s for s in nouveau.signaux_du_type(t)} if t in types_nouveaux else {}
         ra = {r.get("id"): r for r in ancien.regles if r.get("type") == t}
@@ -143,12 +167,14 @@ def apercu(ouvrage, ancien, nouveau, correspondances):
                         bloquants.append(f"{t}.{k} → {c['nouvelle']} : la nouvelle clé porte déjà des données dans "
                                          "l'équipement ; aucune donnée n'est écrasée.")
                         break
+                bn = {_cle(x): x for x in nouveau.signaux_du_type(tn)}
+                na, nb = noms(s, a), noms(cible, bn)
                 renommages.append({"ancienne": k, "nouvelle": c["nouvelle"], "type_nouveau": tn,
-                                   "physique": [noms(s)[0], noms(cible)[0]],
-                                   "fonctionnel": [noms(s)[1], noms(cible)[1]]})
-            elif k in b and noms(s) != noms(b[k]):
+                                   "physique": [na[0], nb[0]], "fonctionnel": [na[1], nb[1]]})
+            elif k in b and _nom_change(s, a, b[k], b):
+                na, nb = noms(s, a), noms(b[k], b)
                 renommages.append({"ancienne": k, "nouvelle": k, "type_nouveau": t,
-                                   "physique": [noms(s)[0], noms(b[k])[0]], "fonctionnel": [noms(s)[1], noms(b[k])[1]]})
+                                   "physique": [na[0], nb[0]], "fonctionnel": [na[1], nb[1]]})
         retirees = sorted(k for k in a if k not in b and (t, k) not in corr)
         for k in retirees:
             porteurs = [e.code_court() for e in eqs if _porte_donnees(ouvrage, e, k)]
@@ -209,11 +235,13 @@ def apercu_modele(ouvrage, nom, publie, catalogue_ouvrage, correspondances):
                                            "aucune donnée n'est écrasée.")
                 continue
             cibles.add(c["nouvelle"])
-            sortie["renommages"].append({"ancienne": k, "nouvelle": c["nouvelle"], "physique": [noms(x)[0], noms(cible)[0]],
-                                         "fonctionnel": [noms(x)[1], noms(cible)[1]]})
-        elif k in b and noms(x) != noms(b[k]):
-            sortie["renommages"].append({"ancienne": k, "nouvelle": k, "physique": [noms(x)[0], noms(b[k])[0]],
-                                         "fonctionnel": [noms(x)[1], noms(b[k])[1]]})
+            na, nb = noms(x, a), noms(cible, b)
+            sortie["renommages"].append({"ancienne": k, "nouvelle": c["nouvelle"], "physique": [na[0], nb[0]],
+                                         "fonctionnel": [na[1], nb[1]]})
+        elif k in b and _nom_change(x, a, b[k], b):
+            na, nb = noms(x, a), noms(b[k], b)
+            sortie["renommages"].append({"ancienne": k, "nouvelle": k, "physique": [na[0], nb[0]],
+                                         "fonctionnel": [na[1], nb[1]]})
     sortie["retirees"] = sorted(k for k in a if k not in b and k not in corr)
     for k in sortie["retirees"]:
         porteurs = [e.code_court() for e in eqs if _porte_donnees(ouvrage, e, k)]
@@ -247,6 +275,11 @@ def _renommer(ouvrage, eq, ancienne, nouvelle):
     for x in list(ouvrage.existantes) + list(ouvrage.table_tt):
         if x.ident_eq == eq.ident and x.cle == ancienne:
             x.cle = nouvelle
+    # Résultats d'essais FAT / SAT : clés « ident|clé ».
+    a, n = f"{eq.ident}|{ancienne}", f"{eq.ident}|{nouvelle}"
+    for resultats in (ouvrage.essais or {}).values():
+        if isinstance(resultats, dict) and a in resultats and n not in resultats:
+            resultats[n] = resultats.pop(a)
 
 
 def catalogue_fusionne(ancien, nouveau, adoptes, utilises):

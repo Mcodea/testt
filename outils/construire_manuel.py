@@ -44,8 +44,9 @@ def demarrer_demo(dossier: Path) -> tuple[subprocess.Popen, str]:
 
 
 def api(url: str, route: str, corps: dict | None = None):
-    req = urllib.request.Request(url + route.lstrip("/"), data=None if corps is None else json.dumps(corps).encode(),
-                                 headers={"Content-Type": "application/json"})
+    base, _, jeton = url.partition("?jeton=")          # adresse du lanceur : /api/* exige le jeton du lancement
+    req = urllib.request.Request(base + route.lstrip("/"), data=None if corps is None else json.dumps(corps).encode(),
+                                 headers={"Content-Type": "application/json", "X-OGIAS-Jeton": jeton})
     with urllib.request.urlopen(req) as r:
         return json.loads(r.read())
 

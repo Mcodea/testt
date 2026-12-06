@@ -6,9 +6,15 @@ Un refus métier (RegleMetier, ValueError) revient en message clair ; toute autr
 journal.log et signalée à l'écran, jamais ignorée.
 """
 import base64
+import contextlib
 import copy
+import hmac
+import io
+import re
+import secrets
 import uuid
 import json
+import zipfile
 from collections import Counter
 from typing import Any
 import mimetypes
@@ -22,7 +28,7 @@ import traceback
 import webbrowser
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote
 
 from genvar import chemins, projets, VERSION
 from genvar.catalogue import sens_variable
@@ -44,9 +50,30 @@ def _fichier_journal(n=0):
     return os.path.join(chemins.dossier_donnees(), "journal.log" if not n else f"journal.{n}.log")
 
 
+_RACINE_PROGRAMME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CHEMIN_CITE = re.compile(r"""(['"])(?:[A-Za-z]:[\\/]|[\\/])[^'"]*\1""")
+
+
+def _sans_chemins(texte):
+    """Journal sans chemin de l'utilisateur : les lignes « File » d'une trace gardent le module du programme ; tout
+    autre chemin absolu cité (fichier d'ouvrage, dossier personnel) est remplacé par <chemin>."""
+    lignes = []
+    for ligne in str(texte).splitlines():
+        if ligne.lstrip().startswith('File "'):
+            ligne = ligne.replace(_RACINE_PROGRAMME, "<OGIAS>")
+        else:
+            ligne = _CHEMIN_CITE.sub(r"\1<chemin>\1", ligne)
+        lignes.append(ligne)
+    texte = "\n".join(lignes)
+    personnel = os.path.expanduser("~")
+    return texte.replace(personnel, "~") if len(personnel) > 3 else texte
+
+
 def journal(texte, niveau="ERREUR"):
     """Journal technique tournant (dossier de données) : démarrages, ouvertures, exports, reprises de verrou et
-    erreurs inattendues. Aucune donnée d'ouvrage n'y est écrite volontairement (ni repère, ni nom de fichier)."""
+    erreurs inattendues. Aucune donnée d'ouvrage n'y est écrite volontairement (ni repère, ni nom de fichier), ni
+    aucun chemin de l'utilisateur (`_sans_chemins`)."""
+    texte = _sans_chemins(texte)
     try:
         f = _fichier_journal()
         os.makedirs(os.path.dirname(f), exist_ok=True)
@@ -77,6 +104,74 @@ def lire_journal(n=300):
     return lignes[-n:]
 
 
+def _decoder_base64(contenu):
+    """Contenu de fichier transmis par l'interface : base64 strict, sinon refus clair (jamais d'octets devinés)."""
+    try:
+        return base64.b64decode(str(contenu or ""), validate=True)
+    except (ValueError, binascii.Error):
+        raise RegleMetier("Contenu du fichier invalide.") from None
+
+
+def _controler_classeur(octets):
+    """Classeur transmis (xlsx, xlsm, ods) : refusé s'il gonfle au-delà du plafond une fois décompressé, avant toute
+    lecture par openpyxl ou par le lecteur interne (archive piégée)."""
+    from genvar import tableur
+    if octets[:2] != b"PK":
+        return
+    try:
+        tableur.controler_octets(octets)
+    except ValueError as exc:
+        raise RegleMetier(str(exc)) from None
+
+
+_CARACTERES_INTERDITS_ZIP = re.compile(r'[\\:\x00-\x1f\x7f*?"<>|]')
+
+
+def _entree_zip_sure(nom):
+    """Nom d'entrée d'archive sans danger à l'extraction : ni chemin absolu, ni « .. », ni lecteur, ni contrôle."""
+    parties = [_CARACTERES_INTERDITS_ZIP.sub("_", p) for p in nom.split("/") if p != ""]
+    sur = "/".join(p if p.strip(". ") else "_" for p in parties) or "_"
+    return sur + "/" if nom.endswith("/") and sur != "_" else sur
+
+
+def _zip_assaini(chemin):
+    """Octets d'une archive produite par OGIAS ; réécrite seulement si un nom d'entrée est dangereux."""
+    with open(chemin, "rb") as f:
+        octets = f.read()
+    with zipfile.ZipFile(io.BytesIO(octets)) as z:
+        noms = z.namelist()
+        if all(_entree_zip_sure(n) == n for n in noms):
+            return octets
+        sortie = io.BytesIO()
+        pris: set[str] = set()
+        with zipfile.ZipFile(sortie, "w", zipfile.ZIP_DEFLATED) as dst:
+            for info in z.infolist():
+                nom = _entree_zip_sure(info.filename)
+                racine, ext = os.path.splitext(nom)
+                k = 2
+                while nom in pris:
+                    nom, k = f"{racine}_{k}{ext}", k + 1
+                pris.add(nom)
+                dst.writestr(nom, z.read(info))
+    return sortie.getvalue()
+
+
+def _nom_telechargement(nom):
+    """Nom proposé au téléchargement : jamais de dossier, de caractère de contrôle ni de guillemet."""
+    nom = os.path.basename(str(nom or "").replace("\\", "/"))
+    nom = re.sub(r'[\x00-\x1f\x7f"\\:*?<>|]', "_", nom).strip(". ")
+    return nom or "export"
+
+
+def _content_disposition(nom):
+    """En-tête de téléchargement (RFC 6266) : nom ASCII assaini et nom UTF-8 exact pourcent-encodé. Aucun retour à la
+    ligne ni guillemet ne peut s'y glisser, donc aucune injection d'en-tête."""
+    nom = _nom_telechargement(nom)
+    base, ext = os.path.splitext(nom)
+    ascii_ = projets.nom_sur(base, "export") + ("." + re.sub(r"[^A-Za-z0-9$]", "", ext[1:]) if ext[1:] else "")
+    return f"attachment; filename=\"{ascii_}\"; filename*=UTF-8''{quote(nom, safe='')}"
+
+
 def _charte_client(standard):
     """Charte d'un standard au sens de l'ouvrage : None pour la structure OGIAS (comportement d'avant)."""
     from genvar import charte
@@ -100,6 +195,7 @@ class Application:
         import atexit
         from genvar import verrou
         self.jeton = verrou.nouveau_jeton()          # identité de cet OGIAS pour le verrou d'ouvrage (V1-7-04)
+        self.jeton_acces = secrets.token_urlsafe(32)  # sécurité (06/12) : exigé sur /api/*, propre à ce lancement
         self.chemin_verrouille = ""
         self.s = Session()
         from genvar.referentiel_depot import Depot
@@ -163,10 +259,11 @@ class Application:
     def appeler(self, nom, donnees):
         """Exécute une commande de l'interface ; si elle a modifié l'ouvrage, l'état d'avant rejoint l'historique."""
         if nom in self.SANS_HISTORIQUE or not self._annulable():
-            if nom in ("nouveau", "ouvrir", "fermer"):
+            resultat = getattr(self, nom)(donnees)
+            if nom in ("nouveau", "ouvrir", "fermer"):   # après succès seulement : un refus garde l'historique
                 self.historique.clear()
                 self.refaire.clear()
-            return getattr(self, nom)(donnees)
+            return resultat
         cle, avant = (self.s.chemin, self.s.ouvrage.ident_projet), self._etat_annulable()
         resultat = getattr(self, nom)(donnees)
         if self._annulable() and (self.s.chemin, self.s.ouvrage.ident_projet) == cle:
@@ -247,16 +344,24 @@ class Application:
             raise RegleMetier("Équipement introuvable.")
         return eq
 
+    @contextlib.contextmanager
     def _fichier_temporaire(self, d):
-        nom = os.path.basename(d.get("nom") or "fichier")
+        """Copie temporaire d'un fichier transmis (base64 strict), contrôlée avant lecture et toujours effacée."""
+        nom = os.path.basename(str(d.get("nom") or "fichier"))
         ext = os.path.splitext(nom)[1].lower()
         if ext not in (".xlsx", ".xlsm", ".ods", ".csv", ".txt"):
             raise RegleMetier("Format accepté : .xlsx, .xlsm, .ods ou .csv.")
+        octets = _decoder_base64(d["contenu"])
+        if ext in (".xlsx", ".xlsm", ".ods"):
+            _controler_classeur(octets)
         dossier = tempfile.mkdtemp(prefix="sorep_")
-        chemin = os.path.join(dossier, "import" + ext)
-        with open(chemin, "wb") as f:
-            f.write(base64.b64decode(d["contenu"]))
-        return chemin
+        try:
+            chemin = os.path.join(dossier, "import" + ext)
+            with open(chemin, "wb") as f:
+                f.write(octets)
+            yield chemin
+        finally:
+            shutil.rmtree(dossier, ignore_errors=True)
 
     def _fiche_eq(self, e, nb_es_par_eq=None):
         o = self.s.ouvrage
@@ -777,7 +882,15 @@ class Application:
         return {}
 
     def exporter(self, q):
-        """(nom de fichier, octets) d'un export Excel."""
+        """(nom de fichier, octets) d'un export Excel. Le dossier de travail est toujours effacé, même sur refus."""
+        dossier = tempfile.mkdtemp(prefix="sorep_export_")
+        try:
+            nom, octets = self._exporter(q, dossier)
+        finally:
+            shutil.rmtree(dossier, ignore_errors=True)
+        return _nom_telechargement(nom), octets
+
+    def _exporter(self, q, dossier):
         quoi = q.get("quoi")
         evenement(f"Export demandé : {str(quoi)[:40]}.")
         if quoi in ("sauvegarde_adoption", "sauvegarde_annulation_adoption"):
@@ -790,11 +903,11 @@ class Application:
         if quoi == "modifications" and (q.get("depuis") or q.get("vers")):   # indices choisis (22/11)
             if not self.ouvert or self.creation_en_attente:
                 raise RegleMetier("Ouvrez d'abord un ouvrage.")
-            dossier_m = tempfile.mkdtemp(prefix="sorep_modifs_")
             c = self.s.comparer_indices(str(q.get("depuis") or ""), str(q.get("vers") or ""))
-            nom = f"{self.s.nom_fichier_propose() or 'ouvrage'}_modifications_{c['depuis']}_{c['vers'].split()[0]}.xlsx"
-            self.s.exporter_modifications(os.path.join(dossier_m, nom), str(q.get("depuis") or ""), str(q.get("vers") or ""))
-            with open(os.path.join(dossier_m, nom), "rb") as f:
+            nom = projets.nom_sur(f"{self.s.nom_fichier_propose() or 'ouvrage'}_modifications_{c['depuis']}_"
+                                  f"{c['vers'].split()[0]}") + ".xlsx"
+            self.s.exporter_modifications(os.path.join(dossier, nom), str(q.get("depuis") or ""), str(q.get("vers") or ""))
+            with open(os.path.join(dossier, nom), "rb") as f:
                 return nom, f.read()
         if quoi == "format_appris":               # formats appris (22/11) : export dans le format d'un constructeur
             if not self.ouvert or self.creation_en_attente:
@@ -808,21 +921,19 @@ class Application:
                 return ml.generer(str(q.get("ident") or ""), self.s)
             except ml.ModeleRefuse as exc:
                 raise RegleMetier(str(exc)) from None
-        dossier = tempfile.mkdtemp(prefix="sorep_export_")
         if quoi == "referentiel":                 # indépendant de l'ouvrage ouvert
             from datetime import datetime
             source = q.get("source") or "publie"
-            nom = f"OGIAS_referentiel_{source}_{datetime.now():%Y%m%d_%H%M}.xlsx"
+            nom = f"OGIAS_referentiel_{projets.nom_sur(source)}_{datetime.now():%Y%m%d_%H%M}.xlsx"
             self.s.exporter_referentiel(os.path.join(dossier, nom), source)
             with open(os.path.join(dossier, nom), "rb") as f:
                 return nom, f.read()
-        base = self.s.nom_fichier_propose() or "ouvrage"
+        base = projets.nom_sur(self.s.nom_fichier_propose())   # seul endroit : le repère devient un nom sans danger
         if quoi == "dossier_recette":
             nom = f"{base}_dossier_recette.zip"
             self.s.dossier_recette(os.path.join(dossier, nom))
             self._sauver()
-            with open(os.path.join(dossier, nom), "rb") as f:
-                return nom, f.read()
+            return nom, _zip_assaini(os.path.join(dossier, nom))
         if quoi == "generation_groupee":          # lot 6 (19/11) : tous les livrables, rangés, avec journal
             from genvar import generation_groupee as gg
             deja = self.s.ouvrage.deja_exporte
@@ -830,19 +941,23 @@ class Application:
             nom = f"{base}_livrables.zip"
             try:
                 self.dernier_bilan_groupe = gg.archive(
-                    self.s, os.path.join(dossier, nom), lambda x: self._exporter_ouvrage(x, unitaire, base),
+                    self.s, os.path.join(dossier, nom), lambda x: self._exporter_unitaire(x, unitaire, base),
                     q.get("familles"), erreurs_attendues=(RegleMetier, ValueError, OSError))["bilan"]
             except gg.GenerationRefusee as exc:
                 raise RegleMetier(str(exc)) from None
             if self.s.ouvrage.deja_exporte is True and deja is not True:
                 self._sauver()
-            with open(os.path.join(dossier, nom), "rb") as f:
-                return nom, f.read()
+            return nom, _zip_assaini(os.path.join(dossier, nom))
         deja = self.s.ouvrage.deja_exporte
         nom, octets = self._exporter_ouvrage(quoi, dossier, base)
         if self.s.ouvrage.deja_exporte is True and deja is not True:
             self._sauver()                       # R6 : l'export est mémorisé dans le fichier de l'ouvrage
         return nom, octets
+
+    def _exporter_unitaire(self, quoi, dossier, base):
+        """Pièce de la génération groupée : nom assaini comme un téléchargement unitaire."""
+        nom, octets = self._exporter_ouvrage(quoi, dossier, base)
+        return projets.nom_fichier_sur(nom), octets
 
     def _exporter_ouvrage(self, quoi, dossier, base):
         if quoi == "modifications":                      # indices (22/11) : dernier indice livré → état en cours
@@ -1608,10 +1723,8 @@ class Application:
         action = d.get("action")
         try:
             if action in ("analyser", "apercu", "enregistrer"):
-                try:
-                    octets = base64.b64decode(str(d.get("contenu") or ""), validate=True)
-                except (ValueError, binascii.Error):
-                    raise RegleMetier("Contenu du fichier invalide.") from None
+                octets = _decoder_base64(d.get("contenu"))
+                _controler_classeur(octets)              # archive piégée refusée avant openpyxl
                 index = d.get("entete_index")
                 analyse = fa.analyser(octets, str(d.get("fichier") or ""), int(index) if index not in (None, "") else None,
                                       str(d.get("nature") or "es_physiques"), str(d.get("feuille") or "") or None)
@@ -1967,6 +2080,10 @@ class Application:
 
     def ouvrir(self, d):
         from genvar import verrou
+        # Seul un ouvrage de « Mes ouvrages » s'ouvre par l'interface : jamais un fichier quelconque du disque. Un
+        # ouvrage venu d'ailleurs passe d'abord par l'import de dossier (projets.importer_dossier), qui le copie ici.
+        if not projets.est_ouvrage_de_mes_ouvrages(str(d.get("chemin") or "")):
+            raise RegleMetier("Ce fichier n'est pas un ouvrage de « Mes ouvrages » : importez-le d'abord.")
         self._clear_inbound()
         ch = os.path.abspath(str(d["chemin"]))
         verrou.prendre(ch, self.jeton, forcer=bool(d.get("forcer")))    # VerrouPris : ouvert par un autre OGIAS
@@ -1997,8 +2114,7 @@ class Application:
 
     def supprimer_ouvrage(self, d):
         # Seul un ouvrage de « Mes ouvrages » peut aller à la corbeille : jamais un fichier quelconque du disque.
-        connus = {os.path.realpath(f.chemin) for f in projets.lister()}
-        if os.path.realpath(str(d.get("chemin", ""))) not in connus:
+        if not projets.est_ouvrage_de_mes_ouvrages(str(d.get("chemin") or "")):
             raise RegleMetier("Ce fichier n'est pas un ouvrage de « Mes ouvrages » : rien n'a été déplacé.")
         from genvar import verrou
         autre = verrou.detenu_par_autre(os.path.abspath(str(d["chemin"])), self.jeton)
@@ -2293,7 +2409,8 @@ class Application:
                 nom = os.path.basename(d.get("nom") or "")
                 if not nom.lower().endswith(".xlsx"):
                     raise RegleMetier("Choisissez un classeur .xlsx exporté depuis OGIAS.")
-                return self.s.analyser_classeur_referentiel(self._fichier_temporaire(d))
+                with self._fichier_temporaire(d) as chemin:
+                    return self.s.analyser_classeur_referentiel(chemin)
             elif a == "importer_appliquer":
                 self.s.integrer_classeur_referentiel(d.get("empreinte", ""))
             elif a == "valider":
@@ -2501,7 +2618,10 @@ class Application:
         return {"n": n}
 
     def deplacer(self, d):
-        self.s.affecter_uf(set(d.get("idents", [])), d.get("uf", ""))
+        idents, uf = d.get("idents", []), d.get("uf", "")
+        if not isinstance(idents, list) or not all(isinstance(i, str) for i in idents) or not isinstance(uf, str):
+            raise RegleMetier("Déplacement invalide : liste d'équipements et UF attendues.")
+        self.s.affecter_uf(set(idents), uf)
         self._sauver()
         return {}
 
@@ -2516,7 +2636,8 @@ class Application:
         )
 
     def apercu_inventaire(self, d):
-        lignes = self.s.apercu_inventaire(self._fichier_temporaire(d))
+        with self._fichier_temporaire(d) as chemin:
+            lignes = self.s.apercu_inventaire(chemin)
         return {"lignes": [l.dict() for l in lignes]}
 
     def appliquer_inventaire(self, d):
@@ -2554,6 +2675,8 @@ class Application:
                     raise RegleMetier("Contenu du fichier invalide.") from exc
                 if not contenu or len(contenu) > 15 * 1024 * 1024:
                     raise RegleMetier("Fichier vide ou trop volumineux (15 Mo maximum).")
+                if extension in (".xlsx", ".xlsm", ".ods"):
+                    _controler_classeur(contenu)
                 dossier = tempfile.mkdtemp(prefix="ogias_profil_")
                 try:
                     chemin = os.path.join(dossier, "source" + extension)
@@ -2599,6 +2722,8 @@ class Application:
             raise RegleMetier("Contenu du fichier invalide.") from exc
         if not contents or len(contents) > 15 * 1024 * 1024:
             raise RegleMetier("Fichier vide ou trop volumineux (15 Mo maximum).")
+        if extension in (".xlsx", ".xlsm", ".ods"):
+            _controler_classeur(contents)
         directory = tempfile.mkdtemp(prefix="ogias_inbound_")
         source = os.path.join(directory, "source" + extension)
         try:
@@ -2691,7 +2816,8 @@ class Application:
             self._clear_inbound()
 
     def importer_modeles(self, d):
-        ajoutes, conflits = self.s.importer_modeles(self._fichier_temporaire(d))
+        with self._fichier_temporaire(d) as chemin:
+            ajoutes, conflits = self.s.importer_modeles(chemin)
         return {"ajoutes": ajoutes, "conflits": conflits}
 
 
@@ -2731,10 +2857,51 @@ def app_quoi_modele(requete: str) -> bool:
     return parse_qs(requete).get("quoi", [""])[0] == "modele_livrable"
 
 
+ENTETES_SECURITE = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "no-referrer"),
+    # Prudente sans casser l'interface : elle utilise des gestionnaires « onclick » et des styles en ligne.
+    ("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+                                "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+                                "frame-ancestors 'none'"),
+)
+ENTETE_JETON = "X-OGIAS-Jeton"
+# Exports GET qui écrivent dans l'ouvrage (mémoire de l'export, dossier de recette) : jamais déclenchés par un lien.
+EXPORTS_A_EFFET = {"dossier_recette", "generation_groupee"}
+DECONNEXIONS = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
+
+def nom_cookie(port):
+    """Un cookie par port : deux OGIAS sur le même poste (ports différents) gardent chacun leur jeton."""
+    return f"ogias_jeton_{port}"
+
+
 def fabriquer_gestionnaire(app):
     class Gestionnaire(BaseHTTPRequestHandler):
+        timeout = 30                    # une connexion muette ne bloque jamais un fil indéfiniment
+
         def log_message(self, *a):
             pass
+
+        def end_headers(self):
+            for nom, valeur in ENTETES_SECURITE:
+                self.send_header(nom, valeur)
+            super().end_headers()
+
+        def _ecrire(self, code, entetes, corps=b""):
+            """Réponse écrite hors du VERROU ; un navigateur qui a fermé la connexion n'est pas une erreur."""
+            try:
+                self.send_response(code)
+                for nom, valeur in entetes:
+                    self.send_header(nom, valeur)
+                self.send_header("Content-Length", str(len(corps)))
+                self.end_headers()
+                if corps:
+                    self.wfile.write(corps)
+            except DECONNEXIONS:
+                self.close_connection = True
 
         # Audit du 16/11 : le serveur écoute sur 127.0.0.1, mais un site ouvert dans le navigateur pouvait lui
         # envoyer des ordres (POST « text/plain » sans contrôle préalable) ou lire ses réponses par rebinding DNS.
@@ -2746,39 +2913,117 @@ def fabriquer_gestionnaire(app):
             """Rebinding DNS : seul l'hôte local est servi (un navigateur envoie toujours « Host »)."""
             hote = (self.headers.get("Host") or "").strip().lower()
             if hote and hote not in self._origines():
-                self.send_error(421, "Hôte non autorisé")
+                try:
+                    self.send_error(421, "Hôte non autorisé")
+                except DECONNEXIONS:
+                    self.close_connection = True
                 return True
             return False
 
         def _origine_refusee(self):
-            """Requête venue d'un autre site : refusée avant toute action."""
+            """Requête venue d'un autre site, ou d'une autre page du même poste (autre port : « same-site ») : refusée
+            avant toute action. L'interface d'OGIAS envoie « same-origin » ; une adresse tapée, « none »."""
             origine = (self.headers.get("Origin") or "").strip().lower()
             if origine and origine.removeprefix("http://") not in self._origines():
                 return True
-            return (self.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site"
+            site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            return bool(site) and site not in ("same-origin", "none")
+
+        def _jeton_presente(self):
+            entete = self.headers.get(ENTETE_JETON)
+            if entete:
+                return entete.strip()
+            cle = nom_cookie(self.server.server_port)   # type: ignore[attr-defined]
+            for morceau in (self.headers.get("Cookie") or "").split(";"):
+                nom, _, valeur = morceau.strip().partition("=")
+                if nom == cle:
+                    return valeur.strip()
+            return ""
+
+        def _jeton_valide(self, presente=None):
+            """Jeton aléatoire de ce lancement, comparé en temps constant."""
+            attendu = getattr(app, "jeton_acces", "")
+            presente = self._jeton_presente() if presente is None else presente
+            return bool(attendu) and hmac.compare_digest(str(presente).encode("utf-8", "replace"),
+                                                         attendu.encode("utf-8"))
+
+        def _refus_jeton(self):
+            return self._json(403, {"erreur": "Accès refusé : cette fenêtre n'a pas été ouverte par ce lancement "
+                                              "d'OGIAS. Fermez-la et relancez OGIAS (OGIAS.bat)."})
 
         def _json(self, code, donnees):
-            corps = json.dumps(donnees, ensure_ascii=False).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(corps)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(corps)
+            self._envoyer_json(code, json.dumps(donnees, ensure_ascii=False).encode("utf-8"))
+
+        def _envoyer_json(self, code, corps):
+            self._ecrire(code, [("Content-Type", "application/json; charset=utf-8"), ("Cache-Control", "no-store")],
+                         corps)
 
         def _appeler(self, nom, donnees):
             try:
                 with VERROU:
-                    self._json(200, app.appeler(nom, donnees))
+                    corps = json.dumps(app.appeler(nom, donnees), ensure_ascii=False).encode("utf-8")
             except (RegleMetier, InboundError, ValueError, KeyError) as ex:
                 from genvar.verrou import VerrouPris
                 if isinstance(ex, VerrouPris):          # ouvrage ouvert ailleurs : l'interface peut proposer la reprise
                     return self._json(409, {"erreur": str(ex), "verrou": {k: ex.detail.get(k) for k in
                                                                          ("hote", "utilisateur", "depuis", "meme_poste")}})
-                self._json(400, {"erreur": str(ex) if not isinstance(ex, KeyError) else f"Donnée manquante : {ex}"})
+                return self._json(400, {"erreur": str(ex) if not isinstance(ex, KeyError) else f"Donnée manquante : {ex}"})
+            except FileNotFoundError:
+                return self._json(400, {"erreur": "Fichier introuvable : il a peut-être été déplacé ou supprimé. "
+                                                  "Actualisez la liste puis recommencez."})
             except Exception:                                   # noqa: BLE001 — jamais d'échec silencieux
                 journal(traceback.format_exc())
-                self._json(500, {"erreur": "Erreur inattendue : le détail est enregistré dans journal.log."})
+                return self._json(500, {"erreur": "Erreur inattendue : le détail est enregistré dans journal.log."})
+            self._envoyer_json(200, corps)
+
+        def _exporter(self, u):
+            parametres = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if parametres.get("quoi") in EXPORTS_A_EFFET and \
+                    (self.headers.get("Sec-Fetch-Site") or "none").strip().lower() not in ("same-origin", "none"):
+                return self._json(403, {"erreur": "Export refusé : il ne se lance que depuis l'interface d'OGIAS."})
+            try:
+                with VERROU:
+                    app.dernier_bilan_groupe = None
+                    nom, corps = app.exporter(parametres)
+                    bilan = app.dernier_bilan_groupe
+            except (RegleMetier, ValueError) as ex:
+                return self._json(400, {"erreur": str(ex)})
+            except FileNotFoundError:
+                return self._json(400, {"erreur": "Fichier introuvable : l'export n'a pas pu être produit."})
+            except Exception:                               # noqa: BLE001
+                journal(traceback.format_exc())
+                return self._json(500, {"erreur": "Erreur inattendue : le détail est enregistré dans journal.log."})
+            ext = os.path.splitext(nom.lower())[1]
+            # Livrable d'un modèle (19/11) : extension libre et encodage du modèle → octets bruts, sans charset supposé.
+            entetes = [("Content-Type", {".xsy": "application/xml", ".txt": "text/plain; charset=utf-8",
+                                         ".json": "application/json; charset=utf-8", ".zip": "application/zip",
+                                         ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+                        .get(ext, "application/octet-stream") if not app_quoi_modele(u.query) else "application/octet-stream"),
+                       ("Content-Disposition", _content_disposition(nom)), ("Cache-Control", "no-store")]
+            if bilan:
+                entetes.append(("X-OGIAS-Bilan", f"{int(bilan['produits'])};{int(bilan['non_produits'])}"))
+            self._ecrire(200, entetes, corps)
+
+        def _page(self, u):
+            jeton = parse_qs(u.query).get("jeton", [""])[0]
+            if u.path in ("/", "") and jeton and self._jeton_valide(jeton):
+                # Adresse ouverte par le lanceur : le jeton passe dans un cookie HttpOnly, puis l'adresse est nettoyée.
+                port = self.server.server_port   # type: ignore[attr-defined]
+                return self._ecrire(303, [("Location", "/"), ("Cache-Control", "no-store"),
+                                          ("Set-Cookie", f"{nom_cookie(port)}={jeton}; Path=/; HttpOnly; SameSite=Strict")])
+            chemin = "index.html" if u.path in ("/", "") else u.path.lstrip("/")
+            fichier = os.path.normpath(os.path.join(STATIQUE, chemin))
+            if os.path.commonpath([fichier, STATIQUE]) != os.path.normpath(STATIQUE) or not os.path.isfile(fichier):
+                try:
+                    self.send_error(404)
+                except DECONNEXIONS:
+                    self.close_connection = True
+                return
+            with open(fichier, "rb") as f:
+                corps = f.read()
+            self._ecrire(200, [("Content-Type", (mimetypes.guess_type(fichier)[0] or "application/octet-stream")
+                                + ("; charset=utf-8" if fichier.endswith((".html", ".js", ".css")) else "")),
+                               ("Cache-Control", "no-store")], corps)
 
         def do_GET(self):
             if self._hote_refuse():
@@ -2786,57 +3031,30 @@ def fabriquer_gestionnaire(app):
             if self._origine_refusee():
                 return self._json(403, {"erreur": "Requête d'une autre origine refusée."})
             u = urlparse(self.path)
-            if u.path == "/api/export":
-                try:
-                    with VERROU:
-                        app.dernier_bilan_groupe = None
-                        nom, corps = app.exporter({k: v[0] for k, v in parse_qs(u.query).items()})
-                        bilan = app.dernier_bilan_groupe
-                except (RegleMetier, ValueError) as ex:
-                    return self._json(400, {"erreur": str(ex)})
-                except Exception:                               # noqa: BLE001
-                    journal(traceback.format_exc())
-                    return self._json(500, {"erreur": "Erreur inattendue : le détail est enregistré dans journal.log."})
-                self.send_response(200)
-                ext = os.path.splitext(nom.lower())[1]
-                # Livrable d'un modèle (19/11) : extension libre et encodage du modèle → octets bruts, sans charset supposé.
-                self.send_header("Content-Type", {".xsy": "application/xml", ".txt": "text/plain; charset=utf-8",
-                                                  ".json": "application/json; charset=utf-8", ".zip": "application/zip",
-                                                  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
-                                 .get(ext, "application/octet-stream") if not app_quoi_modele(u.query) else "application/octet-stream")
-                self.send_header("Content-Disposition", f'attachment; filename="{nom}"')
-                if bilan:
-                    self.send_header("X-OGIAS-Bilan", f"{bilan['produits']};{bilan['non_produits']}")
-                self.send_header("Content-Length", str(len(corps)))
-                self.end_headers()
-                self.wfile.write(corps)
-                return
-            if u.path in ROUTES_GET:
-                return self._appeler(ROUTES_GET[u.path], {k: v[0] for k, v in parse_qs(u.query).items()})
-            chemin = "index.html" if u.path in ("/", "") else u.path.lstrip("/")
-            fichier = os.path.normpath(os.path.join(STATIQUE, chemin))
-            if os.path.commonpath([fichier, STATIQUE]) != os.path.normpath(STATIQUE) or not os.path.isfile(fichier):
-                self.send_error(404)
-                return
-            with open(fichier, "rb") as f:
-                corps = f.read()
-            self.send_response(200)
-            self.send_header("Content-Type", (mimetypes.guess_type(fichier)[0] or "application/octet-stream")
-                             + ("; charset=utf-8" if fichier.endswith((".html", ".js", ".css")) else ""))
-            self.send_header("Content-Length", str(len(corps)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(corps)
+            if u.path.startswith("/api/"):
+                if not self._jeton_valide():
+                    return self._refus_jeton()
+                if u.path == "/api/export":
+                    return self._exporter(u)
+                if u.path in ROUTES_GET:
+                    return self._appeler(ROUTES_GET[u.path], {k: v[0] for k, v in parse_qs(u.query).items()})
+                return self._json(404, {"erreur": "Adresse inconnue."})
+            self._page(u)
 
         def do_POST(self):
             if self._hote_refuse():
                 return
             u = urlparse(self.path)
             if u.path not in ROUTES_POST:
-                self.send_error(404)
+                try:
+                    self.send_error(404)
+                except DECONNEXIONS:
+                    self.close_connection = True
                 return
             if self._origine_refusee():
                 return self._json(403, {"erreur": "Requête d'une autre origine refusée."})
+            if not self._jeton_valide():
+                return self._refus_jeton()
             # JSON obligatoire : un autre site ne peut l'envoyer sans contrôle préalable (CORS), que ce serveur refuse.
             if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
                 return self._json(415, {"erreur": "Requête refusée : contenu JSON attendu."})
@@ -2847,10 +3065,19 @@ def fabriquer_gestionnaire(app):
             if n < 0:
                 return self._json(400, {"erreur": "Longueur de requête invalide."})
             if n > TAILLE_MAX_REQUETE:
+                self.close_connection = True                # corps non lu : la connexion ne resservira pas
                 return self._json(413, {"erreur": "Requête trop volumineuse (50 Mo au plus)."})
             try:
-                donnees = json.loads(self.rfile.read(n) or b"{}")
-            except (json.JSONDecodeError, UnicodeDecodeError):
+                brut = self.rfile.read(n) if n else b""
+            except (TimeoutError, OSError):
+                self.close_connection = True
+                return self._json(400, {"erreur": "Requête incomplète : corps non reçu à temps."})
+            if len(brut) != n:
+                self.close_connection = True
+                return self._json(400, {"erreur": "Requête incomplète : corps tronqué."})
+            try:
+                donnees = json.loads(brut or b"{}")
+            except (ValueError, RecursionError):            # JSONDecodeError et UnicodeDecodeError sont des ValueError
                 return self._json(400, {"erreur": "Requête illisible."})
             if not isinstance(donnees, dict):
                 return self._json(400, {"erreur": "Requête illisible : objet JSON attendu."})
@@ -2890,9 +3117,22 @@ def ouvrir_fenetre(url):
 
 class ServeurLocal(ThreadingHTTPServer):
     """File d'attente de connexions élargie : la page charge une dizaine de feuilles et de scripts à la fois ; avec
-    la file par défaut (5), un poste lent pouvait refuser un script (constaté le 18/11 sur la CI Windows)."""
+    la file par défaut (5), un poste lent pouvait refuser un script (constaté le 18/11 sur la CI Windows).
+
+    Sous Windows, SO_REUSEADDR permettrait à un autre programme de se lier au même port et d'intercepter les
+    requêtes : il est désactivé et le port est pris en exclusivité (SO_EXCLUSIVEADDRUSE)."""
     request_queue_size = 64
     daemon_threads = True
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        exclusif = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+        if os.name == "nt" and exclusif is not None:
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, exclusif, 1)
+            except OSError:
+                pass
+        super().server_bind()
 
 
 def demarrer(ouvrir_navigateur=True, port=None):
@@ -2903,7 +3143,7 @@ def demarrer(ouvrir_navigateur=True, port=None):
     app = Application()
     port = port or port_libre()
     serveur = ServeurLocal(("127.0.0.1", port), fabriquer_gestionnaire(app))
-    url = f"http://127.0.0.1:{port}/"
+    url = f"http://127.0.0.1:{port}/?jeton={app.jeton_acces}"   # le jeton devient un cookie à la première page
     if ouvrir_navigateur:
         threading.Timer(0.6, lambda: ouvrir_fenetre(url)).start()
     return serveur, url, app

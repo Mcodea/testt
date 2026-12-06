@@ -285,6 +285,8 @@ def _ecrire_atomique(chemin: str, octets: bytes) -> None:
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(octets)
+            fh.flush()
+            os.fsync(fh.fileno())               # sur le disque avant le remplacement : rien de perdu sur coupure
         os.replace(provisoire, chemin)
     finally:
         if os.path.exists(provisoire):

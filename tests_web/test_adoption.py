@@ -14,8 +14,9 @@ from support import ServeurNavigateur
 class TestAdoptionNavigateur(ServeurNavigateur):
     def setUp(self):
         type(self).numero += 1
-        self.projet = self.data / f"adoption-fictive-{self.numero}.json"
         with patch.dict(os.environ, {"SOREP_DATA_DIR": str(self.data)}):
+            # Rangé dans « Mes ouvrages » : l'interface n'ouvre jamais un fichier pris ailleurs sur le disque.
+            self.projet = Path(chemins.dossier_projets()) / f"adoption-fictive-{self.numero}.ouvrage.json"
             s = Session(Catalogue.charger(chemins.fichier_catalogue_origine()))
             s.nouveau(False)
             s.definir("lieu", "XTST")

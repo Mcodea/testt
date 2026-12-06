@@ -199,6 +199,8 @@ def ecrire(valeurs):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(valeurs, f, ensure_ascii=False, indent=2)
             f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())                # sur le disque avant le remplacement : rien de perdu sur coupure
         os.replace(provisoire, chemin())
     finally:
         if os.path.exists(provisoire):

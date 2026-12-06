@@ -57,9 +57,11 @@ def main() -> int:
             try:
                 deadline = time.monotonic() + 20
                 while time.monotonic() < deadline:
-                    match = re.search(r"http://127\.0\.0\.1:\d+/", log.read_text(encoding="utf-8"))
+                    match = re.search(r"(http://127\.0\.0\.1:\d+/)\?jeton=([\w-]+)", log.read_text(encoding="utf-8"))
                     if match:
-                        with urllib.request.urlopen(match.group() + "api/accueil", timeout=10) as response:
+                        requete = urllib.request.Request(match.group(1) + "api/accueil",
+                                                         headers={"X-OGIAS-Jeton": match.group(2)})
+                        with urllib.request.urlopen(requete, timeout=10) as response:
                             assert json.load(response)["ouvrages"] == []
                         break
                     if process.poll() is not None:

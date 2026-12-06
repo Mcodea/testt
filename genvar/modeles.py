@@ -129,11 +129,14 @@ def enregistrer(ref):
     f = fichier_utilisateur()
     os.makedirs(os.path.dirname(f), exist_ok=True)
     if os.path.isfile(f):
-        shutil.copy2(f, f + ".bak")
+        shutil.copy2(f, f + ".bak.tmp")         # sauvegarde .bak elle aussi remplacée d'un seul coup
+        os.replace(f + ".bak.tmp", f + ".bak")
     ref["version"] = datetime.now().strftime("%Y-%m-%d %H:%M")
     tmp = f + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(ref, fh, ensure_ascii=False, indent=1)
+        fh.flush()
+        os.fsync(fh.fileno())                   # sur le disque avant le remplacement : rien de perdu sur coupure
     os.replace(tmp, f)
 
 
@@ -288,9 +291,17 @@ def verifier_signaux_modele(signaux, code_type):
             erreurs.append(f"{cle} : sens d'un contact TOR seulement sur ET.")
         for m in anomalies_interne(s):
             erreurs.append(f"{cle} : {m}.")
+        if s.get("suffixe_es") and (s.get("es") not in ("ET", "ST", "EA", "SA")
+                                    or not RE_SUFFIXE.fullmatch(s["suffixe_es"])):
+            erreurs.append(f"{cle} : suffixe ES « {s['suffixe_es']} » réservé à une E/S physique, en majuscules "
+                           "et chiffres séparés par « _ ».")
         if cle in cles:
             erreurs.append(f"{cle} : doublon dans le modèle.")
         cles.add(cle)
+    from .modele import collisions_physiques           # même contrôle que Catalogue.anomalies
+    for _t, es, suffixe, premiere, seconde in collisions_physiques(signaux):
+        erreurs.append(f"{seconde} : {es}_…_{suffixe} serait aussi le nom physique de {premiere} "
+                       "(renseigner un suffixe ES distinct).")
     sources = {f"{s['famille']}_{s['code']}": s for s in signaux
                if s.get("famille") == "ES"}
     for s in signaux:
@@ -310,14 +321,16 @@ def verifier_signal_saisi(champs, code_type):
             raise ValueError(f"{interdit} relève du paramétrage dans l'inventaire, pas du modèle.")
     s: dict[str, Any] = {k: str(champs.get(k) or "").strip() for k in
          ("famille", "code", "information", "es", "presence", "option", "type_logique",
-          "unite", "source", "logique", "organe", "statut", "remarque")}
-    for k in ("famille", "code", "es", "type_logique"):
+          "unite", "source", "logique", "organe", "statut", "remarque", "suffixe_es")}
+    for k in ("famille", "code", "es", "type_logique", "suffixe_es"):
         s[k] = s[k].upper() if k != "es" or s[k].upper() in ("ET", "ST", "EA", "SA") else s[k]
     s["type"] = code_type
     s["alarme"] = champs.get("alarme") is True
     s["es"] = s["es"] or "Interne"
     s["presence"] = s["presence"] or "Par défaut"
     s["statut"] = s["statut"] or "À valider"
+    if not s["suffixe_es"]:
+        del s["suffixe_es"]                             # absent : suffixe déduit du code (pas de clé vide)
     problemes = verifier_signaux_modele([s], code_type)
     if problemes and not (len(problemes) == 1 and "source physique" in problemes[0]):
         raise ValueError(problemes[0])

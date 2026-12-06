@@ -37,10 +37,10 @@ input,select,textarea{border-radius:var(--v31-control-radius);background:var(--v
 #vue>.accueil,#vue>.contenu,#vue>.creation-page{padding:0!important;width:100%!important;max-width:100%!important;overflow:visible!important;min-height:0!important}
 #vue>.contenu{background:transparent!important}
 #vue>.accueil h1,#vue>.creation-page .creation-intro,#vue>.contenu>.titre>div>h1{display:none}
-#vue .bloc,#vue .carte-choix,#vue .creation-contenu,#vue .v29-tablebox,#vue .v29-detail,#vue .v29-layout>.bloc{border:0!important;border-radius:var(--v31-radius)!important;background:var(--v31-white);box-shadow:var(--v31-shadow)}
+#vue .bloc,#vue .creation-contenu,#vue .v29-tablebox,#vue .v29-detail,#vue .v29-layout>.bloc{border:0!important;border-radius:var(--v31-radius)!important;background:var(--v31-white);box-shadow:var(--v31-shadow)}
 #vue .bloc{padding:24px;margin-bottom:20px}
 #vue .bloc-tete h2,#vue h2{font-size:16px;font-weight:650}
-#vue .intro,#vue .aide,#vue .note,#vue .sous{color:var(--v31-muted)}
+#vue .aide,#vue .note,#vue .sous{color:var(--v31-muted)}
 #vue aside:not(.v31-variable-detail){border-radius:var(--v31-radius);border:0;box-shadow:var(--v31-shadow)}
 #vue>aside{display:none!important}
 #vue>.creation-page .creation-contenu{padding:24px!important}
@@ -51,7 +51,6 @@ input,select,textarea{border-radius:var(--v31-control-radius);background:var(--v
 #vue th{text-transform:none;letter-spacing:0;background:transparent;font-size:12px;font-weight:500;color:var(--v31-muted);border-bottom:0;padding:11px 12px}
 #vue td{border-bottom:0;padding:10px 12px}
 #vue tbody tr:hover td{background:var(--v31-row)}
-#vue .carte-choix{min-height:120px}
 #vue .accueil .cartes{max-width:none}
 #vue .vide-bloc{background:transparent;color:var(--v31-muted)}
 #vue .badge{border:0;border-radius:999px;padding:4px 9px}
@@ -171,7 +170,7 @@ html[data-theme="dark"]{
  --v31-warning:#e9b96d;--v31-warning-bg:#51432d;--v31-danger:#f58b87;--v31-danger-bg:#56333d;
  --v31-shadow:0 10px 30px rgba(0,0,0,.18);--v31-panel-shadow:0 20px 60px rgba(0,0,0,.36)
 }
-html[data-theme="dark"] #vue .bloc,html[data-theme="dark"] #vue .carte-choix{color:var(--v31-text)}
+html[data-theme="dark"] #vue .bloc{color:var(--v31-text)}
 html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{background:var(--v31-white);color:var(--v31-text)}
 .v31-home{min-height:100%;padding-top:10px}
 .v31-home-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:27px}
@@ -296,8 +295,5 @@ body[data-view="referentiel"] .ref-detail{align-self:flex-start}
 .grille-compo fieldset legend{font-size:12.5px;font-weight:600;padding:0 4px}
 .grille-compo label.case{flex-direction:row;align-items:center;font-weight:400}
 .catalogue-cartes{margin:0 16px 12px}.catalogue-cartes summary{cursor:pointer;font-weight:600;font-size:13px;padding:6px 0}
-.emplacement.alim{background:#fff4d6;border-color:#e0b84c}
-.emplacement.com{background:#e8f0ff;border-color:#8aa6e0}
-.emplacement.ext{background:#eef1f5;border-style:dashed}
 .emplacement.a-choisir{border-style:dashed;opacity:.85}
 .emplacement small{font-size:11px;color:var(--sec)}

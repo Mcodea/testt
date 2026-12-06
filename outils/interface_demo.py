@@ -29,11 +29,11 @@ def main(sortie: Path) -> None:
         srv = subprocess.Popen([sys.executable, "-u", "-m", "sorep_web", "--sans-navigateur"], cwd=RACINE,
                                env={**os.environ, "SOREP_DATA_DIR": str(donnees)},
                                stdout=log, stderr=subprocess.STDOUT)
-    url = ""
+    url = jeton = ""
     for _ in range(600):
-        m = re.search(r"http://127\.0\.0\.1:\d+/", journal.read_text(encoding="utf-8"))
+        m = re.search(r"http://127\.0\.0\.1:\d+/(?:\?jeton=([\w-]+))?", journal.read_text(encoding="utf-8"))
         if m:
-            url = m.group()
+            url, jeton = m.group().split("?")[0], m.group(1) or ""     # /api/* exige le jeton du lancement
             break
         time.sleep(0.05)
     if not url:
@@ -42,7 +42,7 @@ def main(sortie: Path) -> None:
 
     def api(route: str, corps: dict | None = None):
         req = urllib.request.Request(url + route.lstrip("/"), data=None if corps is None else json.dumps(corps).encode(),
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": "application/json", "X-OGIAS-Jeton": jeton})
         with urllib.request.urlopen(req) as r:
             return json.load(r)
 
@@ -66,8 +66,8 @@ def main(sortie: Path) -> None:
         api("/api/modules", {"action": "implanter"})
     except Exception:                                       # noqa: BLE001 — l'implantation est facultative ici
         pass
-    (sortie / "url.txt").write_text(url, encoding="utf-8")
-    print(url, flush=True)
+    (sortie / "url.txt").write_text(url + "?jeton=" + jeton, encoding="utf-8")   # ouverte, elle dépose le cookie
+    print(url + "?jeton=" + jeton, flush=True)
     srv.wait()
 
 

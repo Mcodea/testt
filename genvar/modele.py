@@ -406,6 +406,23 @@ def suffixe_physique(s):
     return suffixe_point(s["code"], s.get("organe", "") if s.get("es") == "ET" else "")
 
 
+def collisions_physiques(signaux):
+    """Collisions de nom physique (un nom par E/S et par type) : [(type, es, suffixe, clé déjà vue, clé)].
+
+    Seuls comptent les signaux actifs qui portent eux-mêmes une E/S physique (sans source)."""
+    vus: dict = {}
+    sortie = []
+    for s in signaux:
+        if s.get("statut") == "Écarté" or s.get("es") not in ("ET", "ST", "EA", "SA") or s.get("source"):
+            continue
+        k = (s.get("type", ""), s["es"], suffixe_physique(s))
+        cle = f"{s['famille']}_{s['code']}"
+        if k in vus:
+            sortie.append((*k, vus[k], cle))
+        vus.setdefault(k, cle)
+    return sortie
+
+
 def information_point(information, organe):
     if organe == "FDC":
         return "Fin de course " + information[:1].lower() + information[1:]
@@ -442,6 +459,13 @@ class PointES:
     impulsion: dict = field(default_factory=dict)   # poids, unité et front de comptage
 
 
+def modele_fige(ouvrage, eq):
+    """Vrai si l'équipement suit la copie figée de son modèle (avec « signaux », même type) plutôt que le
+    catalogue par type : son référentiel est alors repris par `adopter_modele`, pas par type."""
+    modele = ouvrage.modeles_snapshot.get(eq.modele, {}) if eq.modele else {}
+    return "signaux" in modele and modele.get("type") == eq.type
+
+
 def catalogue_pour_equipement(ouvrage, catalogue, eq):
     """Vue métier du modèle figé dans l'ouvrage, sans mutation du catalogue partagé.
 
@@ -449,9 +473,9 @@ def catalogue_pour_equipement(ouvrage, catalogue, eq):
     catalogue par type. Deux équipements du même type peuvent ainsi avoir des
     modèles physiques ET de télétransmission différents.
     """
-    modele = ouvrage.modeles_snapshot.get(eq.modele, {}) if eq.modele else {}
-    if "signaux" not in modele or modele.get("type") != eq.type:
+    if not modele_fige(ouvrage, eq):
         return catalogue
+    modele = ouvrage.modeles_snapshot[eq.modele]
     import copy
     vue = copy.copy(catalogue)
     signaux = copy.deepcopy(modele["signaux"])
@@ -519,8 +543,22 @@ def _point_de(s):
     return es, suffixe_physique(s)
 
 
+def libelle_propose(court, information, limite=None):
+    """Libellé de supervision proposé « <repère court> — <information> », tenu dans `limite` caractères :
+    sans la précision finale entre parenthèses d'abord, tronqué ensuite."""
+    texte = f"{court} — {information}"
+    if not limite or len(texte) <= limite:
+        return texte
+    court_info = re.sub(r"\s*\([^()]*\)\s*$", "", information).strip()
+    if court_info and court_info != information:
+        texte = f"{court} — {court_info}"
+    return texte if len(texte) <= limite else texte[:limite].rstrip(" —-")
+
+
 def generer(ouvrage, catalogue):
     """Liste complète des variables de l'ouvrage, dans l'ordre des équipements."""
+    from .outils import libelle_max
+    limite = libelle_max(ouvrage)
     variables = []
     for eq in ouvrage.equipements:
         designation = catalogue.designation(eq.type)
@@ -545,7 +583,7 @@ def generer(ouvrage, catalogue):
                 type_logique=type_echange(fam, s.get("type_logique", "BOOL")),
                 unite=s.get("unite", ""), es=es, alarme=bool(s.get("alarme")),
                 commentaire=eq.commentaires.get(cle) or propose,
-                libelle_topkapi=eq.libelles.get(cle) or f"{court} — {s['information']}",
+                libelle_topkapi=eq.libelles.get(cle) or libelle_propose(court, s["information"], limite),
                 adresse=eq.adresses.get(cle, ""),
                 origine=origine,
                 commentaire_propose=propose,
@@ -602,7 +640,9 @@ def generer_points(ouvrage, catalogue):
             organe = s.get("organe", "") if es == "ET" else ""
             info = information_point(s["information"], organe)
             cle = f"{fam}_{code}"
-            meta = eq.es_meta.get(cle, {})
+            # compatibilité : réglages enregistrés sous la clé du signal fonctionnel quand il portait
+            # directement l'E/S (avant l'introduction de sa source ES)
+            meta = eq.es_meta.get(cle) or eq.es_meta.get(cles_utilisateurs.get(cle, ""), {})
             propose = f"{designation} {eq.code_court()} – {es} {info}"
             suffixe = suffixe_physique(s)
             points.append(PointES(
@@ -762,14 +802,58 @@ class Proposition:
     remarque: str = ""
 
 
-def plan_adresses(ouvrage, catalogue, tout_refaire=False, reservations=()):
+def occupation_commune(ouvrage, catalogue, reservations=(), tout_refaire=False):
+    """Mémoire tenue en dehors des variables retenues, commune au plan d'adresses et à la saisie manuelle :
+    plages réservées (mots entiers) et, hors réattribution complète, adresses conservées pour des signaux
+    retirés (calculées avec le catalogue propre à chaque équipement : modèle figé compris).
+    Renvoie [(adresse, type logique, nom affiché)]."""
+    sortie = []
+    for debut_r, fin_r, motif_r in reservations:
+        for m in range(int(debut_r), int(fin_r) + 1):
+            sortie.append((f"%MW{m}", "INT", f"(réservé : {motif_r})"))
+    if tout_refaire:
+        return sortie
+    # Adresses conservées pour des signaux retirés : réservées, pour qu'un signal remis retrouve
+    # sa place et qu'aucune autre variable ne la prenne en silence.
+    for eq in ouvrage.equipements:
+        cat = catalogue_pour_equipement(ouvrage, catalogue, eq)
+        retenus = {f"{x['famille']}_{x['code']}" for x, _ in signaux_retenus(cat, eq)}
+        types_cat = {f"{x['famille']}_{x['code']}": x for x in cat.signaux_du_type(eq.type, avec_ecartes=True)}
+        for cle, adr in eq.adresses.items():
+            if cle in retenus or not _mot(adr):
+                continue
+            s_cat = types_cat.get(cle)
+            tl = type_echange(cle.split("_", 1)[0], s_cat.get("type_logique", "BOOL")) if s_cat else (
+                "BOOL" if _mot(adr)[1] is not None else "INT")
+            sortie.append((adr, tl, f"(réservée pour {ouvrage.repere(eq)} {cle})"))
+    return sortie
+
+
+def occuper_libre(mem, adresse, type_logique, nom):
+    """Occupe, sans écraser ni signaler, les bits ou mots encore libres de `adresse` (mémoire tenue hors
+    des variables : réservations, adresses conservées, variables historiques d'un projet existant)."""
+    p = _mot(adresse)
+    if not p:
+        return
+    mot, bit = p
+    if bit is not None:
+        if mot not in mem.mots and (mot, bit) not in mem.bits:
+            mem.occuper(adresse, "BOOL", nom)
+        return
+    for m in range(mot, mot + max(1, TAILLE_MOTS.get(type_logique, 1))):
+        mem.mots.setdefault(m, nom)
+
+
+def plan_adresses(ouvrage, catalogue, tout_refaire=False, reservations=(), occupees=()):
     """Calcule, sans rien modifier, les adresses à donner aux variables qui n'en ont pas.
 
     Règles :
     - chaque famille reste dans sa plage ; une plage pleine est une erreur (aucune adresse hors zone) ;
     - les adresses déjà attribuées ne bougent pas ; les nouvelles prennent la première place libre ;
     - un BOOL (TS, TC) occupe un bit, 16 par mot ; un INT un mot ; un REAL ou un DINT deux mots, sur une adresse paire ;
-    - un RTR occupe le même rang dans sa plage que son TR (TR %MW102 -> RTR %MW4002).
+    - un RTR occupe le même rang dans sa plage que son TR (TR %MW102 -> RTR %MW4002) ;
+    - `occupees` [(adresse, type logique, nom)] : mémoire déjà utilisée hors de l'ouvrage (variables historiques
+      d'un projet existant), jamais proposée ; occupée sans écraser ni signaler, un REAL/DINT sur ses deux mots.
     Renvoie (propositions, erreurs).
     """
     variables = generer(ouvrage, catalogue)
@@ -815,20 +899,11 @@ def plan_adresses(ouvrage, catalogue, tout_refaire=False, reservations=()):
         if deja:
             erreurs_depart.append(f"Chevauchement existant entre {v.nom} et {deja} ({v.adresse}).")
         mem.occuper(v.adresse, v.type_logique, v.nom)
-    # Adresses conservées pour des signaux retirés : réservées, pour qu'un signal remis retrouve
-    # sa place et qu'aucune autre variable ne la prenne en silence.
-    if not tout_refaire:
-        for eq in ouvrage.equipements:
-            retenus = {f"{x['famille']}_{x['code']}": x for x, _ in signaux_retenus(catalogue, eq)}
-            types_cat = {f"{x['famille']}_{x['code']}": x for x in catalogue.signaux_du_type(eq.type, avec_ecartes=True)}
-            for cle, adr in eq.adresses.items():
-                if cle in retenus or not _mot(adr):
-                    continue
-                s_cat = types_cat.get(cle)
-                tl = type_echange(cle.split("_", 1)[0], s_cat.get("type_logique", "BOOL")) if s_cat else (
-                    "BOOL" if _mot(adr)[1] is not None else "INT")
-                if not mem.conflit(adr, tl):
-                    mem.occuper(adr, tl, f"(réservée pour {ouvrage.repere(eq)} {cle})")
+    # Plages réservées et adresses conservées des signaux retirés, puis mémoire historique.
+    for adr, tl, nom in occupation_commune(ouvrage, catalogue, reservations, tout_refaire):
+        occuper_libre(mem, adr, tl, nom)
+    for adr, tl, nom in occupees:
+        occuper_libre(mem, adr, tl, nom)
     # Les paires déjà affectées doivent être cohérentes AVANT de calculer
     # les éventuelles nouvelles adresses : aucune "réparation" silencieuse.
     if not tout_refaire:
@@ -849,8 +924,6 @@ def plan_adresses(ouvrage, catalogue, tout_refaire=False, reservations=()):
                                               f"{rtr.nom} {rtr.adresse} (attendu %MW{miroir}).")
     if erreurs_depart:
         return [], erreurs_depart
-    for m, motif_r in reserves.items():
-        mem.mots.setdefault(m, f"(réservé : {motif_r})")
     # Une adresse validée par l'automaticien n'est jamais recalculée, même en réattribution complète.
     adresse = {v.nom: ("" if tout_refaire and not v.adresse_validee else v.adresse) for v in variables}
     paires = {(v.ident_eq, v.famille, v.code): v for v in variables if v.famille in ("TR", "RTR")}
@@ -994,7 +1067,7 @@ def controler(ouvrage, catalogue, variables=None):
             err(rep, f"Type {eq.type} absent du catalogue.", eq.ident, code="R-EQ-04")
         if eq.sous_ensemble not in codes_se:
             err(rep, f"Sous-ensemble {eq.sous_ensemble} non déclaré dans l'ouvrage.", eq.ident, code="R-EQ-05")
-        if not re.match(r"^\d{2}$", eq.numero or ""):
+        if not re.match(r"^(0[1-9]|[1-9]\d)$", eq.numero or ""):
             err(rep, "Le numéro doit faire 2 chiffres (01 à 99).", eq.ident, code="R-EQ-06")
         if rep in reperes:
             err(rep, "Repère utilisé par deux équipements.", eq.ident, code="R-EQ-07")
@@ -1136,8 +1209,9 @@ def controler(ouvrage, catalogue, variables=None):
                     err(v.repere, f"{v.nom} : {v.adresse} n'est pas en miroir de {tr.nom} ({tr.adresse} → %MW{attendu} attendu).", v.ident_eq, code="R-VAR-08")
                 if v.type_logique != tr.type_logique:
                     err(v.repere, f"{v.nom} / {tr.nom} : types TR/RTR différents sans conversion déclarée.", v.ident_eq, code="R-VAR-09")
-        if (libelle_max(ouvrage) or 0) and len(v.libelle_topkapi) > (libelle_max(ouvrage) or LONGUEUR_MAX_LIBELLE):
-            alerte(v.repere, f"Libellé Topkapi de {len(v.libelle_topkapi)} caractères (40 au plus) : {v.libelle_topkapi}", v.ident_eq, code="R-VAR-10")
+        limite = libelle_max(ouvrage) or 0
+        if limite and len(v.libelle_topkapi) > limite:
+            alerte(v.repere, f"Libellé Topkapi de {len(v.libelle_topkapi)} caractères ({limite} au plus) : {v.libelle_topkapi}", v.ident_eq, code="R-VAR-10")
     non_validees = [v for v in variables if v.adresse and not v.adresse_validee]
     if non_validees:
         alerte("Adresses", f"{len(non_validees)} adresse(s) d'échange proposée(s), pas encore validée(s) "

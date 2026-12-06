@@ -131,7 +131,7 @@ class TestVueESV029(unittest.TestCase):
 
         def appel(chemin, donnees=None):
             req = urllib.request.Request(racine + chemin, data=None if donnees is None else
-                json.dumps(donnees).encode('utf8'), headers={'Content-Type': 'application/json'})
+                json.dumps(donnees).encode('utf8'), headers={'Content-Type': 'application/json', 'X-OGIAS-Jeton': self.app.jeton_acces})
             try:
                 with urllib.request.urlopen(req, timeout=5) as rep:
                     return rep.status, json.loads(rep.read())

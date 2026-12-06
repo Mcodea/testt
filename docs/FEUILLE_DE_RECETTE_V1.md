@@ -51,7 +51,7 @@ Utilisez le lieu fictif **XTST** (Gérer les listes, Lieux). Si le lieu n'existe
 | --- | --- | --- | --- | --- |
 | R30 | Copier `exemples\OGIAS_exemple_XTSTRV01.ouvrage.json` dans le dossier des ouvrages indiqué sur « Mes ouvrages » | L'ouvrage `XTSTRV01` apparaît dans la liste | ☐ | ☐ |
 | R31 | L'ouvrir | Il s'ouvre avec ses sept équipements, sans erreur | ☐ | ☐ |
-| R32 | Fichier, « Reprendre un projet existant… » avec un fichier d'import fictif fourni par vous | Les noms et adresses d'origine sont conservés, jamais recalculés | ☐ | ☐ |
+| R32 | Fichier, « Reprendre un ouvrage existant… » avec un fichier d'import fictif fourni par vous | Les noms et adresses d'origine sont conservés, jamais recalculés | ☐ | ☐ |
 | R33 | Ouvrage, Rapprochement | La page s'affiche ; les écarts sont listés sans modifier l'ouvrage | ☐ | ☐ |
 
 ## 4. Ouvrage créé en V0.30

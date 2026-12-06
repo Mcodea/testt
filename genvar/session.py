@@ -346,11 +346,13 @@ class Session:
         self.sauvegarde_annulation_adoption = ""
         self._chemin_adoption = os.path.realpath(self.chemin) if self.chemin else ""
         utilises = {e.type for e in self.ouvrage.equipements}
+        from .modele import modele_fige
         for t in choisis:
             for r in apercu[t]["renommages"]:
                 if r["ancienne"] != r["nouvelle"]:
                     for e in self.ouvrage.equipements:
-                        if e.type == t:
+                        # un équipement à modèle figé garde ses clés : il suit sa copie (`adopter_modele`)
+                        if e.type == t and not modele_fige(self.ouvrage, e):
                             adoption._renommer(self.ouvrage, e, r["ancienne"], r["nouvelle"])
         self.catalogue = adoption.catalogue_fusionne(self.catalogue, self._catalogue_commun, choisis, utilises)
         versions = self._versions_profils()
@@ -817,6 +819,7 @@ class Session:
         if any(x["famille"] == s["famille"] and x["code"] == s["code"]
                for x in m["signaux"]):
             raise RegleMetier("Ce signal existe déjà dans le modèle.")
+        self._refuser_collision_physique(m["signaux"] + [s], s)
         m["signaux"].append(s)
         m["statut"] = "à valider"
         self._sauver_modeles()
@@ -833,9 +836,23 @@ class Session:
             raise RegleMetier(str(exc)) from exc
         if (nouveau["famille"], nouveau["code"]) != (famille, code):
             raise RegleMetier("Famille et code immuables : supprimer puis recréer le signal.")
+        self._refuser_collision_physique([nouveau if x is cible else x for x in m["signaux"]], nouveau)
+        if "suffixe_es" not in nouveau:
+            cible.pop("suffixe_es", None)              # suffixe effacé à la saisie : retour au code
         cible.update(nouveau)
         m["statut"] = "à valider"
         self._sauver_modeles()
+
+    @staticmethod
+    def _refuser_collision_physique(signaux, s):
+        """Refuse un signal dont le nom physique serait déjà celui d'un autre signal du modèle."""
+        from .modele import collisions_physiques
+        cle = f"{s['famille']}_{s['code']}"
+        for _t, es, suffixe, premiere, seconde in collisions_physiques(signaux):
+            if cle in (premiere, seconde):
+                autre = seconde if cle == premiere else premiere
+                raise RegleMetier(f"{es}_…_{suffixe} est déjà le nom physique de {autre} : renseignez un suffixe ES "
+                                  "distinct.")
 
     def supprimer_signal_modele(self, nom, famille, code):
         m = self._modele(nom)
@@ -1731,6 +1748,12 @@ class Session:
                         continue
                     if autre.adresse:
                         occupation.occuper(autre.adresse, autre.type_logique, autre.nom)
+                # mêmes réservations que le plan d'adresses : plages réservées, adresses conservées des signaux
+                # retirés (une saisie ne reprend pas en silence la place gardée pour un signal remis)
+                from .adressage import plages_reservees
+                from .modele import occupation_commune, occuper_libre
+                for adr, tl, nom in occupation_commune(self.ouvrage, self.catalogue, plages_reservees(self.ouvrage)):
+                    occuper_libre(occupation, adr, tl, nom)
                 conflit = occupation.conflit(adresse, v.type_logique)
                 if conflit:
                     raise RegleMetier(f"Adresse {adresse} déjà occupée par {conflit}.")
@@ -1870,7 +1893,8 @@ class Session:
         return n
 
     def plan(self, tout_refaire=False):
-        return plan_adresses(self.ouvrage, self.catalogue, tout_refaire)
+        from .adressage import plages_reservees
+        return plan_adresses(self.ouvrage, self.catalogue, tout_refaire, reservations=plages_reservees(self.ouvrage))
 
     def appliquer(self, propositions, tout_refaire=False):
         # Une réattribution partielle pourrait supprimer des adresses confirmées.
@@ -2353,7 +2377,8 @@ class Session:
         if not all(math.isfinite(v) for v in d.values()):
             raise RegleMetier('Une échelle analogique ne peut contenir NaN ou infini.')
         type_signal = str(params.get('signal_type') or 'courant').strip().lower()
-        if type_signal not in ('courant', 'tension'):
+        from .modele import TYPES_SIGNAL_ANALOGIQUE
+        if type_signal not in TYPES_SIGNAL_ANALOGIQUE:
             raise RegleMetier('Type de signal inconnu : « courant » (mA) ou « tension » (V).')
         if type_signal == 'tension':
             if not (0 <= d['signal_min'] < d['signal_max'] <= 10):
@@ -2897,13 +2922,15 @@ class Session:
         nom = f"{point}_{self.ouvrage.repere_nom(eq)}_{code}"
         if any(p.nom == nom for p in self.points()) or any(f"{a.famille}_{a.code}" == cle for a in eq.ajouts):
             raise RegleMetier(f"L'E/S {nom} existe déjà pour cet équipement.")
+        if any(f"{x['famille']}_{x['code']}" == cle
+               for x in self.catalogue_equipement(eq).signaux_du_type(eq.type, avec_ecartes=True)):
+            raise RegleMetier(f"L'E/S {cle} existe déjà dans le référentiel de cet équipement : la rétablir ou "
+                              "la retenir plutôt que d'en ajouter une autre sous la même clé.")
         tl = type_logique or TYPES_POINT[point][0]
         if tl not in TYPES_POINT[point]:
             raise RegleMetier(f"Type logique {tl} incompatible avec une {point}.")
         eq.ajouts.append(SignalPropre(designation.strip(), "ES", code, tl, "", point))
         eq.valide = False
-        if cle in eq.exclus:
-            eq.exclus.remove(cle)
         self._change()
         return cle
 

@@ -40,7 +40,7 @@ class TestInterfaceWeb(unittest.TestCase):
     def appel(self, chemin, donnees=None):
         req = urllib.request.Request(self.url + chemin.lstrip("/"),
                                      data=None if donnees is None else json.dumps(donnees).encode(),
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": "application/json", "X-OGIAS-Jeton": self.app.jeton_acces})
         try:
             with urllib.request.urlopen(req) as r:
                 return r.status, json.loads(r.read())
@@ -162,7 +162,8 @@ class TestInterfaceWeb(unittest.TestCase):
         # Retour du 18/11 : « Cartes d'E/S » se télécharge dans Recette, prêt dès qu'une carte est déclarée
         self.assertEqual(self.appel("/api/recette")[1]["livrables"]["cartes"]["pret"], True)
         for quoi in ("liste_es", "cartes"):
-            with urllib.request.urlopen(self.url + "api/export?quoi=" + quoi) as rep:
+            with urllib.request.urlopen(urllib.request.Request(self.url + "api/export?quoi=" + quoi,
+                                                               headers={"X-OGIAS-Jeton": self.app.jeton_acces})) as rep:
                 self.assertEqual(rep.read(2), b"PK")
         self.assertEqual(self.appel("/api/numero?type=HV&se=12")[1]["numero"], "02")   # numérotation par type dans l'ouvrage
         # Import strict : un fichier contenant un ouvrage étranger est entièrement refusé.

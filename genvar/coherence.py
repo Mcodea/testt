@@ -273,7 +273,7 @@ def controler_chaine(ouvrage, variables, points):
         if len(noms) > 1:
             sortie.append(Anomalie("Alerte", reperes.get(ident, ""), f"Libellé TOPKAPI identique pour {', '.join(noms)}.",
                                    ident, "Variables", "R-TEL-03"))
-    if ouvrage.decalage_modbus and ouvrage.mode == "Neuf":
+    if ouvrage.decalage_modbus:
         from .modele import _mot
         negatives = [v.nom for v in variables if v.adresse and _mot(v.adresse) and _mot(v.adresse)[0] + ouvrage.decalage_modbus < 0]
         if negatives:

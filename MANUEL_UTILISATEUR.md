@@ -16,7 +16,7 @@ Double-cliquez sur `OGIAS.bat`. OGIAS s'ouvre sur **Mes ouvrages**.
 
 - **Nouvel ouvrage neuf** (menu Fichier) : un ouvrage à concevoir. Choisissez le standard d'ingénierie du client,
   puis renseignez la fiche : lieu, type et numéro d'ouvrage, libellé, automate, révision.
-- **Reprendre un projet existant** : un ouvrage dont le programme automate existe déjà. Ses noms et adresses d'origine
+- **Reprendre un ouvrage existant** : un ouvrage dont le programme automate existe déjà. Ses noms et adresses d'origine
   sont conservés ; OGIAS ne les recalcule jamais.
 - Cliquez un ouvrage de la liste pour l'ouvrir.
 

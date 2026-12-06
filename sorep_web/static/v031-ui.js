@@ -30,7 +30,7 @@ const V31 = (() => {
   Coque.init();
   document.getElementById('v31-global-search').onclick=()=>globalSearch();
   const boutonTheme=document.getElementById('v31-settings');
-  boutonTheme.onclick=()=>{const dark=document.documentElement.dataset.theme==='dark';document.documentElement.dataset.theme=dark?'light':'dark';try{localStorage.setItem('ogias-ui-theme',dark?'light':'dark');}catch(e){}boutonTheme.innerHTML=icon(dark?'moon':'sun');boutonTheme.title=dark?'Passer au thème sombre':'Passer au thème clair';};
+  boutonTheme.onclick=()=>{const dark=document.documentElement.dataset.theme==='dark';document.documentElement.dataset.theme=dark?'light':'dark';try{localStorage.setItem('ogias-ui-theme',dark?'light':'dark');}catch(e){}boutonTheme.innerHTML=icon(dark?'moon':'sun');boutonTheme.title=dark?'Passer au thème sombre':'Passer au thème clair';boutonTheme.setAttribute('aria-label',boutonTheme.title);};
   document.getElementById('v31-about').onclick=()=>{
    const m=ouvrirModale(`<div class="boite-tete"><h2>À propos d'OGIAS</h2></div><div class="boite-corps">
     <p>OGIAS 0.32 — préparation des données industrielles · Exports non qualifiés.</p>
@@ -42,19 +42,23 @@ const V31 = (() => {
    m.querySelector('[data-fermer]').focus();
    E.apresFermeture=()=>document.getElementById('v31-about').focus();
   };
-  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();globalSearch();}if(e.key==='Escape')document.querySelector('#v31-search-dialog')?.remove();});
+  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();globalSearch();}if(e.key==='Escape'){const d=document.querySelector('#v31-search-dialog');if(d){d.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));}}});
  }
  function globalSearch(){
-  document.querySelector('#v31-search-dialog')?.remove();const overlay=document.createElement('div');overlay.id='v31-search-dialog';overlay.className='v31-overlay';overlay.innerHTML=`<div class="v31-search-box" role="dialog" aria-modal="true" aria-label="Rechercher dans OGIAS">
+  document.querySelector('#v31-search-dialog')?.remove();const retour=document.activeElement;const overlay=document.createElement('div');overlay.id='v31-search-dialog';overlay.className='v31-overlay';overlay.innerHTML=`<div class="v31-search-box" role="dialog" aria-modal="true" aria-label="Rechercher dans OGIAS">
    <label for="v31-query">Rechercher un repère, une variable, une adresse ou un libellé</label><input id="v31-query" autocomplete="off" placeholder="Nom, repère ou mot-clé…">
-   <div id="v31-results"></div><button type="button" id="v31-search-close">Fermer</button></div>`;
-  document.body.append(overlay);overlay.onclick=e=>{if(e.target===overlay)overlay.remove();};overlay.querySelector('#v31-search-close').onclick=()=>overlay.remove();
+   <div id="v31-results" aria-live="polite"></div><button type="button" id="v31-search-close">Fermer</button></div>`;
+  document.body.append(overlay);
+  // Fermeture unique : restitue le focus à l'élément qui avait ouvert la recherche.
+  const fermer=()=>{if(!overlay.isConnected)return;overlay.remove();if(retour&&retour.isConnected&&retour.focus)retour.focus();};
+  overlay.onclick=e=>{if(e.target===overlay)fermer();};overlay.querySelector('#v31-search-close').onclick=fermer;
+  overlay.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();fermer();}else piegerTab(overlay.querySelector('.v31-search-box'),e);});
   const input=overlay.querySelector('input');input.focus();
   // V1-5-06 : la recherche porte sur les repères, les variables, les adresses et les libellés (serveur, ouvrage ouvert).
   const zone=overlay.querySelector('#v31-results');let seq=0;
-  zone.innerHTML='<p class="v31-muted">Saisissez deux caractères pour chercher un repère, une variable, une adresse ou un libellé.</p>';
+  const invite='<p class="v31-muted">Saisissez deux caractères pour chercher un repère, une variable, une adresse ou un libellé.</p>';zone.innerHTML=invite;
   input.oninput=async()=>{const q=input.value.trim();const mon=++seq;
-   if(q.length<2){zone.innerHTML='<p class="v31-muted">Saisissez deux caractères pour chercher un repère, une variable, une adresse ou un libellé.</p>';return;}
+   if(q.length<2){zone.innerHTML=invite;return;}
    let r;try{r=await api('/api/recherche?q='+encodeURIComponent(q));}catch(e){if(mon===seq)zone.innerHTML=`<p class="v31-muted">${esc(e.message)}</p>`;return;}
    if(mon!==seq)return;
    zone.innerHTML=(r.resultats.map((x,i)=>`<button type="button" class="v31-result" data-i="${i}" data-nature="${x.nature}"><b>${esc(x.titre)}</b> <span class="v31-muted">${esc(x.detail||'')}</span> <small>${x.nature==='equipement'?'équipement':'variable'} · ${esc(x.critere)}</small></button>`).join('')||'<p class="v31-muted">Aucun résultat.</p>')

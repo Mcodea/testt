@@ -30,11 +30,62 @@ def code_nouveau_de(cle):
     return cle.split("_", 1)[1]
 
 
+# --- Revue de cohérence du référentiel publié (06/12/2026) -------------------------------------------------------------
+# Corrections décidées sur rapport de revue : la source de vérité est ce générateur, jamais l'édition des JSON publiés.
+LONGUEUR_MAX_INFORMATION = 40                     # libellé + précision d'une E/S ajoutée
+INFORMATIONS_SUPERVISION = {                      # (type, clé) → information de supervision (≤ 31 caractères)
+    ("AL", "TS_DEF_SEC"): "Défaut alimentation secours",
+    ("AR", "TS_PORTE"): "Porte d'armoire ouverte",
+    ("CE", "CP_ENER"): "Énergie active",
+    ("CG", "TS_DEF"): "Défaut chloromètre", ("CG", "TS_FUITE"): "Fuite de chlore",
+    ("CG", "TS_INV"): "Inversion sur réserve", ("CG", "TS_VIDE"): "Bouteille en service vide",
+    ("DG", "TM_VAL"): "Concentration mesurée", ("DG", "TS_DEF"): "Défaut détecteur",
+    ("FV", "TM_POS"): "Position mesurée", ("FV", "TS_DEF"): "Défaut actionneur", ("FV", "TS_FER"): "Fermée",
+    ("FV", "TS_OUV"): "Ouverte", ("FV", "TR_POS"): "Consigne de position", ("FV", "RTR_POS"): "Retour de consigne de position",
+    ("LT", "TS_NIV_TB"): "Niveau très bas (contact)", ("LT", "TS_NIV_TH"): "Niveau très haut (contact)",
+    ("OU", "TS_PORTE"): "Porte d'accès ouverte",
+    ("PD", "TS_NIV_B"): "Niveau bas bac de réactif", ("PD", "TS_NIV_TB"): "Niveau très bas bac de réactif",
+    ("PM", "TS_DEF_HUM"): "Défaut humidité moteur", ("PM", "TS_DEF_PTC"): "Défaut sondes PTC moteur",
+    ("PM", "TC_ACQ"): "Réarmement des défauts",
+    ("UV", "TM_INT_UV"): "Intensité UV mesurée", ("UV", "TS_DEF"): "Défaut réacteur", ("UV", "TC_MA"): "Commande marche",
+    ("VV", "TS_DEF"): "Défaut variateur", ("VV", "TS_DISPO"): "Variateur prêt", ("VV", "TR_FRQ"): "Consigne de fréquence",
+    ("VV", "RTR_FRQ"): "Retour de consigne de fréquence", ("VV", "TC_ACQ"): "Réarmement défaut", ("VV", "TC_MA"): "Commande marche",
+}
+ALARMES_SECURITE = {                              # catégories sécurité / défaut : en alarme (TS_DEF* l'est d'office)
+    ("CG", "TS_FUITE"), ("OU", "TS_INTRUS"), ("OU", "TS_PORTE"), ("LT", "TS_NIV_TB"), ("LT", "TS_NIV_TH"),
+    ("PD", "TS_NIV_TB"), ("FI", "TS_COLMAT"), ("AR", "TS_DEF_PARAF"), ("AR", "TS_DEF_VENT"), ("FT", "TS_DEF_EXT"),
+}
+UNITES = {("AB", "TM_PRE"): "bar", ("FV", "TM_POS"): "%", ("FV", "TR_POS"): "%", ("FV", "RTR_POS"): "%",
+          ("VV", "TM_FRQ"): "Hz", ("VV", "TR_FRQ"): "Hz", ("VV", "RTR_FRQ"): "Hz", ("VV", "TM_INT"): "A", ("CE", "CP_ENER"): "kWh"}
+# Unités laissées vides (question à l'utilisateur) : FI.TM_PRE_DIF, UV.TM_INT_UV, DG.TM_VAL.
+SUFFIXES_ES = {                                   # noms physiques alignés sur les refus ST → CMD_xx et sur MV
+    ("UV", "ES_CMD_MA"): "MA", ("VV", "ES_CMD_MA"): "MA", ("PM", "ES_CMD_ACQ"): "ACQ", ("VV", "ES_CMD_ACQ"): "ACQ",
+    ("FV", "ES_FDC_FER"): "FER", ("FV", "ES_FDC_OUV"): "OUV", ("FV", "ES_CONS_POS"): "POS",
+}
+OPTIONS_RENOMMEES = {"DG": {"Valeur de l'analyseur / détecteur": "Mesure de concentration"},
+                     "AB": {"Niveau bas": "Contacts de niveau", "Niveau haut": "Contacts de niveau"},
+                     "VV": {"Fréquence": "Retour de fréquence", "Intensité": "Mesure d'intensité"}}
+TYPES_CORRIGES = {"CE": {"designation": "Compteur d’énergie électrique", "famille_biblio": "Électricité"}}
+# Entrée analogique → défaut capteur en alarme (comme PT, LT, FT, AT) : (type, entrée, clé du défaut, information).
+DEFAUTS_CAPTEUR = [("AB", "ES_PRE", "TS_DEF", "Défaut capteur"), ("FI", "ES_PRE_DIF", "TS_DEF", "Défaut capteur"),
+                   ("UV", "ES_INT_UV", "TS_DEF_CAPT", "Défaut capteur UV")]     # UV.TS_DEF est déjà le défaut réacteur
+
+
+def _information_es(a) -> str:
+    """Libellé (précision) de la bibliothèque ; au-delà de 40 caractères, la précision seule (plus explicite)."""
+    info = a["libelle"] + (f" ({a['precision']})" if a["precision"] else "")
+    return info if len(info) <= LONGUEUR_MAX_INFORMATION or not a["precision"] else a["precision"]
+
+
+def _minuscule(texte: str) -> str:
+    return texte[:1].lower() + texte[1:] if texte[1:2].islower() else texte
+
+
 def appliquer_ajouts(candidat, apercu, bibliotheque, refuses=frozenset()) -> tuple[list, list]:
     """Ajoute au candidat les E/S physiques de la bibliothèque V1 absentes du catalogue (approuvées le 23/11/2026).
     Chaque E/S devient un signal physique (famille ES) et son information de télétransmission (signal interne alimenté par
-    elle) avec la règle documentaire qui les relie. Tout est au statut « À valider » : seules les valeurs de la bibliothèque
-    sont reprises ; unités, échelles et logiques restent à renseigner."""
+    elle, `source` = l'E/S) avec la règle documentaire qui les relie. Tout est au statut « À valider » : seules les valeurs
+    de la bibliothèque et celles de la revue de cohérence (informations, unités, alarmes, suffixes) sont reprises."""
     cat = candidat["catalogue"]
     signaux, regles, types = cat["signaux"], cat["regles"], cat["types"]
     existants = {(s["type"], s["famille"], s["code"]) for s in signaux}
@@ -55,35 +106,79 @@ def appliquer_ajouts(candidat, apercu, bibliotheque, refuses=frozenset()) -> tup
                            "non ajoutée, à examiner.")
             continue
         option = ((a["variante"] if a["variante"] != "Base" else a["libelle"]) if a["presence"] == "Option" else "")
+        option = OPTIONS_RENOMMEES.get(a["type"], {}).get(option, option)
         if option:                                              # « Option » sans variante : l'option porte le libellé de l'E/S
             type_ = next(y for y in types if y["code"] == a["type"])
             if option not in type_["options"]:
                 type_["options"] = [*type_["options"], option]
-        info = a["libelle"] + (f" ({a['precision']})" if a["precision"] else "")
-        signaux.append({"type": a["type"], "information": info, "famille": "ES", "code": a["code"],
-                        "type_logique": "EBOOL" if a["nature"] in ("ET", "ST") else "INT", "unite": "",
-                        "es": a["nature"], "alarme": False, "presence": a["presence"], "option": option, "statut": "À valider",
-                        "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).", "organe": "", "source": "", "logique": ""})
+        info = _information_es(a)
+        physique = {"type": a["type"], "information": info, "famille": "ES", "code": a["code"],
+                    "type_logique": "EBOOL" if a["nature"] in ("ET", "ST") else "INT", "unite": "",
+                    "es": a["nature"], "alarme": False, "presence": a["presence"], "option": option, "statut": "À valider",
+                    "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).", "organe": "", "source": "", "logique": ""}
+        if (a["type"], f"ES_{a['code']}") in SUFFIXES_ES:
+            physique["suffixe_es"] = SUFFIXES_ES[(a["type"], f"ES_{a['code']}")]
+        signaux.append(physique)
         existants.add(cle)
         produites = []
         for tele in [k.strip() for k in a["tele"].split("/") if "_" in k]:
             famille, code = tele.split("_", 1)
             if (a["type"], famille, code) in existants:
                 continue
-            signaux.append({"type": a["type"], "information": info, "famille": famille, "code": code,
+            signaux.append({"type": a["type"], "information": INFORMATIONS_SUPERVISION.get((a["type"], tele), info),
+                            "famille": famille, "code": code,
                             "type_logique": "REAL" if famille in ("TM", "TR", "RTR") else "DINT" if famille == "CP" else "BOOL",
-                            "unite": "", "es": "Interne", "alarme": famille == "TS" and code.startswith("DEF"), "presence": "Règle",
-                            "option": "", "statut": "À valider", "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
-                            "organe": "", "source": f"ES_{a['code']}" if famille in ("TM", "TC", "TR") else "", "logique": ""})
+                            "unite": UNITES.get((a["type"], tele), ""), "es": "Interne",
+                            "alarme": famille == "TS" and (code.startswith("DEF") or (a["type"], tele) in ALARMES_SECURITE),
+                            "presence": "Règle", "option": "", "statut": "À valider",
+                            "remarque": "Ajouté par la décision A1 du 23/11/2026 (bibliothèque V1).",
+                            "organe": "", "source": "" if famille == "RTR" else f"ES_{a['code']}", "logique": ""})
             existants.add((a["type"], famille, code))
             if famille != "RTR":
                 produites.append(tele)
         if produites:
-            numero = 1 + max([int(r["id"].split("-")[1]) for r in regles if r["type"] == a["type"] and r["id"].split("-")[1].isdigit()] or [0])
-            regles.append({"id": f"{a['type']}-{numero:02d}", "type": a["type"], "libelle": f"{a['libelle']} → information associée",
+            cibles = ", ".join(f"{k.split('_', 1)[0]} {_minuscule(INFORMATIONS_SUPERVISION.get((a['type'], k), info))}" for k in produites)
+            regles.append({"id": _id_regle(regles, a["type"]), "type": a["type"], "libelle": f"{a['libelle']} → {cibles}",
                            "si": [f"ES_{a['code']}"], "propose": produites, "mode": "auto", "logique": "", "gouvernance": "relation documentaire"})
         ajoutes.append(a["id"])
     return ajoutes, ignores
+
+
+def _id_regle(regles, type_):
+    numero = 1 + max([int(r["id"].split("-")[1]) for r in regles if r["type"] == type_ and r["id"].split("-")[1].isdigit()] or [0])
+    return f"{type_}-{numero:02d}"
+
+
+def appliquer_revue(candidat) -> list:
+    """Corrections de la revue de cohérence sur l'ensemble du candidat (signaux existants compris) : alarmes des
+    catégories sécurité/défaut, types (désignation, famille), défauts capteur des entrées analogiques. Renvoie le journal."""
+    cat = candidat["catalogue"]
+    signaux, regles = cat["signaux"], cat["regles"]
+    journal = []
+    for s in signaux:
+        if (s["type"], f"{s['famille']}_{s['code']}") in ALARMES_SECURITE and not s.get("alarme"):
+            s["alarme"] = True
+            journal.append(f"{s['type']}.{s['famille']}_{s['code']} : en alarme (catégorie sécurité/défaut).")
+    for t in cat["types"]:
+        for champ, valeur in TYPES_CORRIGES.get(t["code"], {}).items():
+            if t.get(champ) != valeur:
+                t[champ] = valeur
+                journal.append(f"Type {t['code']} : {champ} « {valeur} ».")
+    modele = next((s for s in signaux if (s["type"], s["famille"], s["code"]) == ("PT", "TS", "DEF")), {})
+    for type_, entree, defaut, information in DEFAUTS_CAPTEUR:
+        cles = {f"{s['famille']}_{s['code']}" for s in signaux if s["type"] == type_}
+        if entree not in cles or defaut in cles:
+            continue
+        famille, code = defaut.split("_", 1)
+        rang = max(i for i, s in enumerate(signaux) if s["type"] == type_) + 1
+        signaux.insert(rang, {"type": type_, "information": information, "famille": famille, "code": code, "type_logique": "BOOL",
+                              "unite": "", "es": "Interne", "alarme": True, "presence": "Règle", "option": "", "statut": "À valider",
+                              "remarque": "Ajouté par la revue de cohérence A1 (défaut capteur des entrées analogiques, comme PT, LT, FT, AT).",
+                              "organe": "", "source": "", "logique": modele.get("logique", "")})
+        regles.append({"id": _id_regle(regles, type_), "type": type_, "libelle": "Entrée analogique → défaut capteur",
+                       "si": [entree], "propose": [defaut], "mode": "auto", "logique": "", "gouvernance": "suggestion optionnelle"})
+        journal.append(f"{type_}.{defaut} : défaut capteur proposé par {entree} (alarme).")
+    return journal
 
 
 def construire():
@@ -131,6 +226,7 @@ def construire():
                               "physique_propose": r["physique_propose"] if cible["es"] == r["nature"] else "—"})
     ajoutes, ignores = appliquer_ajouts(candidat, apercu, bibliotheque, set(decision.get("ajouts_refuses", {}))) if decision.get("ajouts_approuves") == "tous" else ([], [])
     ecarts += ignores
+    revue = appliquer_revue(candidat)
     renommes = {(a["type"], a["ancienne"]): a["nouvelle"] for a in appliques}
     for s2 in signaux:                                          # un signal peut citer sa source physique par sa clé
         if s2.get("source"):
@@ -141,7 +237,8 @@ def construire():
     for a in appliques:
         candidat["modeles"].setdefault("correspondances", []).append(
             {"type": a["type"], "ancienne": a["ancienne"], "type_nouveau": a["type"], "nouvelle": a["nouvelle"], "motif": MOTIF})
-    candidat["catalogue"]["version"] = (f"{catalogue['version']} + A1 ({len(appliques)} renommages approuvés"
+    approuves = len({a["ident"] for a in appliques})
+    candidat["catalogue"]["version"] = (f"{catalogue['version']} + A1 ({approuves} renommages approuvés, {len(appliques)} clés renommées"
                                         + (f", {len(ajoutes)} ajouts)" if ajoutes else ")"))
     physiques_divergents = []
     for a in appliques:
@@ -153,7 +250,7 @@ def construire():
             physiques_divergents.append({"ident": a["ident"], "candidat": suffixe_physique(signal), "bibliotheque": attendu,
                                          "cause": "suffixe_es explicite (décision D4)" if signal.get("suffixe_es") else "autre"})
     return candidat, {"appliques": appliques, "ecarts": ecarts, "exceptions_d4": exceptions_d4, "physiques_divergents": physiques_divergents, "refuses": sorted(refuses), "decision": decision,
-                      "ajoutes": ajoutes, "ajouts_non_appliques": len(apercu["ajouts"]) - len(ajoutes)}
+                      "ajoutes": ajoutes, "ajouts_non_appliques": len(apercu["ajouts"]) - len(ajoutes), "revue": revue}
 
 
 def controler(candidat) -> dict:
@@ -189,6 +286,16 @@ def _rapport(candidat, rapport, c) -> str:
               "Chaque E/S est un signal physique (`ES_…`) avec son information de télétransmission et une règle documentaire ; tout est au "
               "statut « À valider » (unités, échelles et logiques à renseigner). Une présence « Option » sans variante crée une option "
               "portant le libellé de l'E/S. Les types AB, CE, CG, DG, FI et UV sont créés.", "", ", ".join(f"`{x}`" for x in rapport["ajoutes"])]
+    l += ["", "## Revue de cohérence (06/12/2026)", "",
+          f"Version publiée : « {candidat['catalogue']['version']} ».", "",
+          "- Chaque information de télétransmission ajoutée cite son E/S (`source`) : le point physique porte sa variable.",
+          f"- Informations de supervision raccourcies ({len(INFORMATIONS_SUPERVISION)}) ; une E/S dont « libellé (précision) » dépasse "
+          f"{LONGUEUR_MAX_INFORMATION} caractères prend la précision seule.",
+          "- Unités : " + ", ".join(f"{t}.{k} {u}" for (t, k), u in UNITES.items()) + " ; FI.TM_PRE_DIF, UV.TM_INT_UV et DG.TM_VAL restent "
+          "à renseigner (question à l'utilisateur).",
+          "- Suffixes d'E/S : " + ", ".join(f"{t}.{k} `{v}`" for (t, k), v in SUFFIXES_ES.items()) + ".",
+          "- Options : " + " ; ".join(f"{t} " + ", ".join(f"« {a} » → « {b} »" for a, b in m.items()) for t, m in OPTIONS_RENOMMEES.items()) + "."]
+    l += [f"- {x}" for x in rapport.get("revue", [])]
     l += ["", "## Renommages refusés (conservés tels quels)", "", ", ".join(f"`{x}`" for x in rapport["refuses"]), ""]
     if rapport["exceptions_d4"]:
         l += ["## Exceptions D4 décidées le 23/11/2026", "",

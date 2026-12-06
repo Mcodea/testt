@@ -18,7 +18,7 @@ volontairement absents) n'atteint le seuil, sur tous les jeux de validation et p
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | Jeu initial | programme | 18 | 5 | 0 | 100.0 % | 27.8 % | 0 | 0 |
 | Jeu initial | catalogue | 18 | 0 | 0 | n.d. | 0.0 % | 1 | 74 |
-| Jeu initial | hybride | 18 | 5 | 0 | 100.0 % | 27.8 % | 1 | 79 |
+| Jeu initial | hybride | 18 | 5 | 0 | 100.0 % | 27.8 % | 2 | 79 |
 | Jeu difficile | programme | 18 | 0 | 0 | n.d. | 0.0 % | 0 | 0 |
 | Jeu difficile | catalogue | 18 | 0 | 0 | n.d. | 0.0 % | 11 | 64 |
 | Jeu difficile | hybride | 18 | 0 | 0 | n.d. | 0.0 % | 11 | 69 |

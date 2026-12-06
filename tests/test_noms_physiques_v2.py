@@ -11,6 +11,9 @@ SUFFIXES = {"MV.ES_FDC_OUV": "OUV", "MV.ES_FDC_FER": "FER", "MV.ES_CONS_POS": "P
             "PM.ES_CONS_FRQ": "CONS_FRQ"}
 # Exceptions décidées par l'utilisateur le 23/11/2026 (décision A1) : nom physique de la bibliothèque V1 ≠ code fonctionnel.
 EXCEPTIONS_A1 = {"PD.TR_TAU": "CONS_TAU"}
+# Revue de cohérence A1 (06/12/2026) : sorties ajoutées alignées sur les refus ST → CMD_xx, fins de course FV alignées sur MV.
+REVUE_A1 = {"UV.ES_CMD_MA": "MA", "VV.ES_CMD_MA": "MA", "PM.ES_CMD_ACQ": "ACQ", "VV.ES_CMD_ACQ": "ACQ",
+            "FV.ES_FDC_FER": "FER", "FV.ES_FDC_OUV": "OUV", "FV.ES_CONS_POS": "POS"}
 FDC = {"CL.TS_OUV", "DJ.TS_FER", "EV.TS_OUV", "EV.TS_FER", "IS.TS_FER", "SV.TS_OUV", "SV.TS_FER", "XV.TS_OUV",
        "XV.TS_FER"}
 
@@ -24,7 +27,7 @@ class TestReferentielLivre(unittest.TestCase):
         self.cat = Catalogue.charger(chemins.fichier_catalogue_origine())
 
     def test_suffixe_es_seulement_sur_les_collisions_et_les_exceptions_a1(self):
-        self.assertEqual({_cle(s): s["suffixe_es"] for s in self.cat.signaux if s.get("suffixe_es")}, {**SUFFIXES, **EXCEPTIONS_A1})
+        self.assertEqual({_cle(s): s["suffixe_es"] for s in self.cat.signaux if s.get("suffixe_es")}, {**SUFFIXES, **EXCEPTIONS_A1, **REVUE_A1})
 
     def test_organe_fdc_retire_des_neuf_signaux_uniques(self):
         restants = {_cle(s) for s in self.cat.signaux if s.get("organe") == "FDC"}

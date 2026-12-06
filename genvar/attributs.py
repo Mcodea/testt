@@ -64,6 +64,8 @@ def _ecrire(attributs: list[dict]) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "attributs": attributs}, fh, ensure_ascii=False, indent=2)
             fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())               # sur le disque avant le remplacement : rien de perdu sur coupure
         os.replace(provisoire, chemin())
     finally:
         if os.path.exists(provisoire):

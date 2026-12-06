@@ -913,3 +913,13 @@ html[data-theme] #o-encours { position: fixed; right: var(--o-e-3); bottom: calc
   background: var(--o-nuit); color: var(--o-nuit-texte); border-radius: var(--o-r-m); font-size: var(--o-t-s); box-shadow: var(--o-ombre-flottant); }
 html[data-theme] #o-encours[hidden] { display: none; }
 html[data-theme] body[aria-busy="true"] { cursor: progress; }
+
+/* Message d'erreur dans une note (remplace un style en ligne : suit le thème) */
+.note.note-erreur { color: var(--o-erreur); }
+
+/* ---------------------------------------------------------------- écran étroit (<= 700 px)
+   L'explorateur est masqué par défaut (voir ogias-coque.js) ; les menus défilent au lieu de déborder. */
+@media (max-width: 700px) {
+  html[data-theme] .o-menus { overflow-x: auto; min-width: 0; flex: 0 1 auto; scrollbar-width: none; }
+  html[data-theme] .o-menus > button { flex: none; white-space: nowrap; }
+}

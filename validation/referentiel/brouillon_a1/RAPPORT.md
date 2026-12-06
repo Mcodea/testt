@@ -4,7 +4,7 @@ Généré par `outils/brouillon_a1.py` : ne pas modifier à la main. **Publié l
 
 - Clés de signaux renommées dans le candidat : **39** (pour les 38 renommages approuvés sur 57 ; refusés : 19).
 - Ajouts : **48 appliqués** (« Ajouts : tous approuvés »), 1 refusé(s) (`TT.EA.TMP.2`, sonde PT100 : la température se mesure en 4-20 mA ou 0-10 V).
-- Contrôles du dépôt de référentiel : 0 erreur(s), 27 alerte(s) ; 0 clé(s) en double.
+- Contrôles du dépôt de référentiel : 0 erreur(s), 24 alerte(s) ; 0 clé(s) en double.
 
 ## Renommages appliqués
 
@@ -55,6 +55,24 @@ Généré par `outils/brouillon_a1.py` : ne pas modifier à la main. **Publié l
 Chaque E/S est un signal physique (`ES_…`) avec son information de télétransmission et une règle documentaire ; tout est au statut « À valider » (unités, échelles et logiques à renseigner). Une présence « Option » sans variante crée une option portant le libellé de l'E/S. Les types AB, CE, CG, DG, FI et UV sont créés.
 
 `AB.EA.PRE`, `AB.ET.DEF_COMP`, `AB.ET.MA_COMP`, `AB.ET.NIV_B`, `AB.ET.NIV_H`, `AL.ET.DEF_SEC`, `AR.ET.PORTE`, `CE.ET.IMP`, `CG.ET.DEF`, `CG.ET.FUITE`, `CG.ET.INV`, `CG.ET.VIDE`, `DG.EA.VAL`, `DG.ET.DEF`, `DG.ET.SEUIL_1`, `DG.ET.SEUIL_2`, `FI.EA.PRE_DIF`, `FI.ET.COLMAT`, `FI.ET.LAVAGE`, `FV.EA.POS`, `FV.ET.DEF`, `FV.ET.FDC_FER`, `FV.ET.FDC_OUV`, `FV.ET.LOC`, `FV.SA.CONS_POS`, `LT.ET.NIV_TB`, `LT.ET.NIV_TH`, `OU.ET.INTRUS`, `OU.ET.PORTE`, `PD.ET.NIV_B`, `PD.ET.NIV_TB`, `PM.ET.DEF_DEM`, `PM.ET.DEF_HUM`, `PM.ET.DEF_PTC`, `PM.ST.CMD_ACQ`, `UV.EA.INT_UV`, `UV.ET.DEF`, `UV.ET.DEF_LAMP`, `UV.ET.MA`, `UV.ST.CMD_MA`, `VV.EA.FRQ`, `VV.EA.INT`, `VV.ET.DEF`, `VV.ET.DISPO`, `VV.ET.MA`, `VV.SA.CONS_FRQ`, `VV.ST.CMD_ACQ`, `VV.ST.CMD_MA`
+
+## Revue de cohérence (06/12/2026)
+
+Version publiée : « 2026-11-11 référentiel V2 (noms physiques, CT consolidé dans FT, règles documentaires, profil VANNE_MV) + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts) ».
+
+- Chaque information de télétransmission ajoutée cite son E/S (`source`) : le point physique porte sa variable.
+- Informations de supervision raccourcies (32) ; une E/S dont « libellé (précision) » dépasse 40 caractères prend la précision seule.
+- Unités : AB.TM_PRE bar, FV.TM_POS %, FV.TR_POS %, FV.RTR_POS %, VV.TM_FRQ Hz, VV.TR_FRQ Hz, VV.RTR_FRQ Hz, VV.TM_INT A, CE.CP_ENER kWh ; FI.TM_PRE_DIF, UV.TM_INT_UV et DG.TM_VAL restent à renseigner (question à l'utilisateur).
+- Suffixes d'E/S : UV.ES_CMD_MA `MA`, VV.ES_CMD_MA `MA`, PM.ES_CMD_ACQ `ACQ`, VV.ES_CMD_ACQ `ACQ`, FV.ES_FDC_FER `FER`, FV.ES_FDC_OUV `OUV`, FV.ES_CONS_POS `POS`.
+- Options : DG « Valeur de l'analyseur / détecteur » → « Mesure de concentration » ; AB « Niveau bas » → « Contacts de niveau », « Niveau haut » → « Contacts de niveau » ; VV « Fréquence » → « Retour de fréquence », « Intensité » → « Mesure d'intensité ».
+- AR.TS_DEF_PARAF : en alarme (catégorie sécurité/défaut).
+- AR.TS_DEF_VENT : en alarme (catégorie sécurité/défaut).
+- FT.TS_DEF_EXT : en alarme (catégorie sécurité/défaut).
+- Type CE : designation « Compteur d’énergie électrique ».
+- Type CE : famille_biblio « Électricité ».
+- AB.TS_DEF : défaut capteur proposé par ES_PRE (alarme).
+- FI.TS_DEF : défaut capteur proposé par ES_PRE_DIF (alarme).
+- UV.TS_DEF_CAPT : défaut capteur proposé par ES_INT_UV (alarme).
 
 ## Renommages refusés (conservés tels quels)
 

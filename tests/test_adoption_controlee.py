@@ -286,7 +286,7 @@ class TestAdoptionHTTP(Base):
     def appel(self, route, donnees=None):
         req = urllib.request.Request(self.url + route.lstrip("/"),
                                      data=None if donnees is None else json.dumps(donnees).encode(),
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": "application/json", "X-OGIAS-Jeton": self.app.jeton_acces})
         try:
             with urllib.request.urlopen(req) as r:
                 return r.status, json.load(r)
@@ -342,12 +342,13 @@ class TestAdoptionHTTP(Base):
         self.assertNotEqual(adopte, self.original)
         # Un paramètre chemin ne permet pas de sélectionner un autre fichier.
         url = self.url + "api/export?quoi=sauvegarde_adoption&chemin=/etc/passwd"
-        with urllib.request.urlopen(url) as r:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"X-OGIAS-Jeton": self.app.jeton_acces})) as r:
             self.assertEqual(r.headers.get_content_type(), "application/json")
             self.assertEqual(r.read(), self.original)
         self.assertEqual(self.appel("/api/referentiel/annuler-adoption", {})[0], 200)
         self.assertEqual(open(self.fichier, "rb").read(), self.original)
-        with urllib.request.urlopen(self.url + "api/export?quoi=sauvegarde_annulation_adoption") as r:
+        with urllib.request.urlopen(urllib.request.Request(self.url + "api/export?quoi=sauvegarde_annulation_adoption",
+                                                           headers={"X-OGIAS-Jeton": self.app.jeton_acces})) as r:
             self.assertEqual(r.read(), adopte)
         self.assertFalse(self.appel("/api/ouvrage")[1]["referentiel"]["adoption_annulable"])
 

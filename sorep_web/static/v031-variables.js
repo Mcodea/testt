@@ -219,9 +219,9 @@ function vueAccueilV31(){
  const rows=recent.map(f=>`<tr class="v31-project-row" data-project="${V31.esc(f.chemin)}" tabindex="0" aria-label="Ouvrir ${V31.esc(f.libelle||f.repere)}" title="Ouvrir ${V31.esc(f.repere)}">
    <td class="mono"><b>${V31.esc(f.repere)}</b></td><td>${V31.esc(f.libelle||'')}</td><td>${V31.esc(f.mode)}</td>
    <td class="num">${f.equipements||0}</td><td class="mono" data-o-valeur="${V31.esc(iso(f.date))}">${V31.esc(f.date||'')}</td>
-   <td class="act"><button type="button" class="lien danger v31-project-delete" data-delete="${V31.esc(f.chemin)}" data-repere="${V31.esc(f.repere)}" title="Déplacer à la corbeille">Supprimer</button></td></tr>`).join('');
+   <td class="act"><button type="button" class="lien danger v31-project-delete" data-delete="${V31.esc(f.chemin)}" data-repere="${V31.esc(f.repere)}" title="Déplacer vers la corbeille">Déplacer vers la corbeille</button></td></tr>`).join('');
  document.querySelector('#vue').innerHTML=`<div class="v31-home"><div class="v31-home-actions"><button type="button" class="v31-primary" id="v31-new-project">${V31.icon('folder',17)} Créer un ouvrage neuf</button>
-   <button type="button" class="v31-secondary" id="v31-import-project">Ouvrir un projet existant</button><button type="button" class="v31-text-button" id="v31-ref-open">Référentiel métier</button></div>
+   <button type="button" class="v31-secondary" id="v31-import-project">Reprendre un ouvrage existant</button><button type="button" class="v31-text-button" id="v31-ref-open">Référentiel métier</button></div>
  <div class="v31-project-header"><h2>Ouvrages enregistrés</h2>${ouvrages.length?`<span class="v31-project-count">${ouvrages.length} ouvrage(s)</span><label class="v31-search-field">${V31.icon('search',16)} <input id="v31-filter-projects" placeholder="Rechercher un ouvrage" aria-label="Rechercher parmi les ouvrages"></label>`:''}</div>
  ${recent.length?`<div class="v31-project-list"><table class="v31-project-table" data-o-tableau="sans-selection" data-o-cle="ouvrages"><thead><tr><th>Repère</th><th>Ouvrage</th><th>Mode</th><th>Équipements</th><th>Modifié le</th><th data-o-non-triable><span class="o-masque">Actions</span></th></tr></thead><tbody>${rows}</tbody></table></div>`:`<section class="v31-home-empty"><div class="v31-empty-symbol">${V31.icon('folder',34)}</div><h2>Votre espace est prêt</h2>
  <p>Créez votre premier ouvrage ou reprenez les données d'une installation existante.</p><button type="button" class="v31-primary" id="v31-first-project">Créer un ouvrage</button></section>`}</div>`;
@@ -232,10 +232,10 @@ function vueAccueilV31(){
  document.querySelector('#v31-ref-open').onclick=()=>allerReferentiel();
  const open=async f=>{try{await agir(apiOuvrir(f));E.ficheDraft=null;E.ficheDirty=false;naviguer('#/dashboard');}catch(_){}};
  document.querySelectorAll('[data-project]').forEach(c=>{c.onclick=e=>{if(!e.target.closest('[data-delete]'))open(c.dataset.project);};c.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();open(c.dataset.project);}};});
- document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>confirmer(`Supprimer ${b.dataset.repere} ?`,'L’ouvrage sera placé dans la corbeille du dossier Projets.','Déplacer à la corbeille',async()=>{await agir(api('/api/supprimer_ouvrage',{chemin:b.dataset.delete}),'Ouvrage déplacé vers la corbeille.');allerAccueil();}));
+ document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>confirmer(`Déplacer ${b.dataset.repere} vers la corbeille ?`,'L’ouvrage sera placé dans la corbeille du dossier Projets.','Déplacer vers la corbeille',async()=>{await agir(api('/api/supprimer_ouvrage',{chemin:b.dataset.delete}),'Ouvrage déplacé vers la corbeille.');allerAccueil();}));
  document.querySelector('#v31-filter-projects')?.addEventListener('input',e=>{const q=e.target.value.toLocaleLowerCase('fr');document.querySelectorAll('[data-project]').forEach(card=>{card.hidden=!card.textContent.toLocaleLowerCase('fr').includes(q);});});
  Coque.ruban([{nom:'Ouvrage',commandes:[{el:document.getElementById('v31-new-project'),icone:'plus',grand:true,libelle:'Créer un ouvrage neuf'},
-   {el:document.getElementById('v31-import-project'),icone:'importer',grand:true,libelle:'Ouvrir un projet existant'}]},
+   {el:document.getElementById('v31-import-project'),icone:'importer',grand:true,libelle:'Reprendre un ouvrage existant'}]},
   {nom:'Référentiel',commandes:[{el:document.getElementById('v31-ref-open'),icone:'referentiel',grand:true,libelle:'Référentiel métier'}]}]);
  document.querySelectorAll('#vue .v31-home-actions').forEach(x=>{if(!x.querySelector('button'))x.remove();});
 }

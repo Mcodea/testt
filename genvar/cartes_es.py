@@ -137,12 +137,12 @@ def implanter(points, modules, ordre_uf=(), rang_eq=None, seuil=RESERVE_MIN, res
     index = {id(p): i for i, p in enumerate(points)}
     a_placer.sort(key=lambda p: (uf_rang.get(p.uf, len(uf_rang)) if p.uf else len(uf_rang) + 1,
                                  rang_eq.get(p.ident_eq, 0), index[id(p)]))
-    blocs: list[tuple[str, list["PointES"]]] = []  # (nature, [points d'un même équipement])
+    # (nature, [points d'un même équipement]) : toutes les E/S d'une nature d'un équipement forment un seul
+    # bloc, même si le référentiel alterne les natures (ET, ST, ET…) ; ordre de première apparition.
+    par_bloc: dict[tuple, list["PointES"]] = {}
     for p in a_placer:
-        if blocs and blocs[-1][0] == p.point and blocs[-1][1][0].ident_eq == p.ident_eq:
-            blocs[-1][1].append(p)
-        else:
-            blocs.append((p.point, [p]))
+        par_bloc.setdefault((p.point, p.ident_eq), []).append(p)
+    blocs: list[tuple[str, list["PointES"]]] = [(nature, ps) for (nature, _i), ps in par_bloc.items()]
     par_nature = {n: sorted([m for m in modules if m.nature == n], key=lambda m: (m.rack, m.position))
                   for n in NATURES}
     affectations: list[tuple["PointES", str, int]] = []
