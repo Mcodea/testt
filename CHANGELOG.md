@@ -8,6 +8,19 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Référentiel par client, lot 6 (07/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 17 à § 23) : préparation
+  FAT (`genvar/essais_reference.py`). Chaque édition d'un cahier d'essais FAT ou SAT enregistre un document de
+  référence figé dans `Essais/<ouvrage>/references/<génération>/` (identifiant de génération, date, auteur, référence
+  du référentiel avec révision et empreinte, version de l'ouvrage avec empreinte du contenu, essais) et conserve le
+  classeur édité à l'octet ; rien n'est réécrit. Identifiants d'essai stables (`FAT-<équipement>-<clé>-<point>`),
+  indépendants de l'ordre et des libellés, jamais réattribués (registre `identifiants.json`). Le cahier porte
+  l'identifiant de génération (sommaire) et celui de chaque essai (dernière colonne). Au report d'un cahier rendu,
+  comparaison à SON document de référence initial, jamais au projet courant : essais modifiés, supprimés, manquants,
+  ajoutés, en double, résultats renseignés ou non, réserves ; retour archivé à la confirmation ; rapport de conformité
+  documentaire et de suivi téléchargeable (`/api/export?quoi=rapport_essais`). La conformité documentaire est
+  présentée partout comme ne prouvant pas la conformité fonctionnelle. Un cahier antérieur se reporte comme avant.
+  Reste documenté (§ 17.5) : historique à l'écran, report par décision d'essai, levée des réserves, transport par
+  package, signature.
 - **Référentiel par client, lot 5 (06/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 16) : interface. Avec le
   seul référentiel « Atelier », l'usage reste identique (aucun sélecteur, aucune étape en plus). « Gérer les
   référentiels » (ruban du Référentiel métier) : liste, création par copie du socle ou d'un référentiel, renommage,
@@ -149,6 +162,14 @@ Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0
 - Documentation : guide de l'administrateur, manuel de l'utilisateur, licences tierces, ce journal.
 
 ### Corrigé
+- **Revue du moteur, solde (07/12/2026)** : plus aucune troncature silencieuse côté exports. Un nom de feuille
+  Excel de plus de 31 caractères est refusé par l'écriture des classeurs au lieu d'être coupé ; les feuilles d'un
+  cahier d'essais raccourcies sont annoncées dans son sommaire. Les réglages d'un format appris trop longs (règle
+  d'adresse au-delà de 60 caractères, type, sens ou valeur d'alarme au-delà de 40) sont refusés avec un message au lieu
+  d'être coupés. L'encodage du fichier produit par un format appris texte se choisit à l'écran (UTF-8, UTF-8 avec BOM,
+  Windows-1252), l'encodage supposé n'étant confirmé que par un choix explicite. Vérifiés et couverts par des tests de
+  régression : réserve des adresses orphelines selon le catalogue propre à l'équipement, libellé court et alerte
+  R-VAR-10 avec la limite réelle, numéro « 00 » refusé (R-EQ-06), R-TEL-02 en projet neuf comme existant.
 - Un identifiant de format ou de modèle qui n'était pas du texte provoquait une erreur interne au lieu d'un refus.
 - La duplication d'un équipement reprenait la carte et la voie de chaque E/S : deux équipements pouvaient revendiquer
   les mêmes voies physiques.

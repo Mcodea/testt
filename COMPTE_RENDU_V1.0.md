@@ -41,6 +41,15 @@ Résultats du 23/11/2026 sur le dernier état, exécutés localement et en inté
 - couverture du moteur : seuil de 85 % imposé par la CI, exports industriels à 100 % (`python outils/ci.py coverage`) ;
   la valeur chiffrée est celle du rapport de la CI (`artifacts/ci/coverage.json`).
 
+Point du 07/12/2026 (référentiel par client, lots 1 à 6, hors chiffres figés ci-dessus) : **1 394 tests** (Python et
+navigateur, suite complète `python3 -m pytest -q tests tests_web`), 1 790 sous-cas, aucun échec, aucun ignoré ;
+`python3 outils/ci.py static` (Ruff, mypy sur 77 fichiers) et `python3 outils/verifier_donnees.py` sans détection.
+La préparation FAT (lot 6) livre les fondations (document de référence figé, identifiants d'essai stables,
+comparaison à la référence initiale, rapport documentaire) ; elle n'est pas un module FAT complet (reste :
+`docs/ARCHITECTURE_REFERENTIELS.md` § 17.5). Un rapport « conforme » est une conformité documentaire, jamais une
+preuve de conformité fonctionnelle. L'avancement au tableau de conformité (§ 1) n'est pas réévalué par ces lots : ils
+répondent à des décisions postérieures au cahier des charges.
+
 ## 4. Mesures de performance
 
 Banc `bench/performance.py` : ouvrage synthétique de 300 équipements et 5 000 variables, aucune donnée réelle.

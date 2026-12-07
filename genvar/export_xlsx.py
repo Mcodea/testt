@@ -117,9 +117,10 @@ STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 
 def ecrire_xlsx(chemin, feuilles):
-    """feuilles : liste de (nom, entêtes, lignes, largeurs)."""
+    """feuilles : liste de (nom, entêtes, lignes, largeurs). Un nom de feuille de plus de 31 caractères est REFUSÉ
+    (ValueError) au lieu d'être coupé sans le dire (lot 6, 06/12/2026) : l'appelant choisit et annonce un nom court."""
     for nom, *_ in feuilles:
-        controler_nom_feuille(nom[:31])
+        controler_nom_feuille(nom)
     n = len(feuilles)
     types = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
              '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',
@@ -137,9 +138,9 @@ def ecrire_xlsx(chemin, feuilles):
     classeur = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
                 '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
                 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>']
-    classeur += [f'<sheet name="{_texte_xml(nom[:31]).replace('"', '&quot;')}" sheetId="{i}" r:id="rId{i}"/>' for i, (nom, *_) in enumerate(feuilles, 1)]
+    classeur += [f'<sheet name="{_texte_xml(nom).replace('"', '&quot;')}" sheetId="{i}" r:id="rId{i}"/>' for i, (nom, *_) in enumerate(feuilles, 1)]
     classeur.append("</sheets>")
-    filtres = [f'<definedName name="_xlnm._FilterDatabase" localSheetId="{i - 1}" hidden="1">\'{_texte_xml(nom[:31]).replace("'", "''")}\'!$A$1:${_col(len(ent))}${len(lig) + 1}</definedName>'
+    filtres = [f'<definedName name="_xlnm._FilterDatabase" localSheetId="{i - 1}" hidden="1">\'{_texte_xml(nom).replace("'", "''")}\'!$A$1:${_col(len(ent))}${len(lig) + 1}</definedName>'
                for i, (nom, ent, lig, _) in enumerate(feuilles, 1) if lig]
     if filtres:
         classeur.append("<definedNames>" + "".join(filtres) + "</definedNames>")

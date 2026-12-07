@@ -963,6 +963,21 @@ class Application:
             # Le chemin provient seulement de l'adoption courante, jamais d'un paramètre HTTP.
             with open(fichier, "rb") as f:
                 return "OGIAS_" + quoi + ".json", f.read()
+        if quoi == "rapport_essais":              # lot 6 : rapport de conformité documentaire d'un cahier rendu
+            if not self.ouvert or self.creation_en_attente:
+                raise RegleMetier("Ouvrez d'abord un ouvrage.")
+            from genvar import essais, essais_reference
+            try:
+                numero = int(str(q.get("retour") or ""))
+                rapport = essais_reference.charger_retour(self.s.ouvrage.ident_projet, str(q.get("generation") or ""),
+                                                          numero)
+                nom = projets.nom_sur(f"{self.s.nom_fichier_propose() or 'ouvrage'}_rapport_essais_"
+                                      f"{rapport['nature']}_retour{numero}") + ".xlsx"
+                essais_reference.exporter_rapport(os.path.join(dossier, nom), rapport)
+            except (essais.EssaiRefuse, ValueError) as exc:
+                raise RegleMetier(str(exc) if isinstance(exc, essais.EssaiRefuse) else "Retour de cahier introuvable.") from None
+            with open(os.path.join(dossier, nom), "rb") as f:
+                return nom, f.read()
         if quoi == "modifications" and (q.get("depuis") or q.get("vers")):   # indices choisis (22/11)
             if not self.ouvert or self.creation_en_attente:
                 raise RegleMetier("Ouvrez d'abord un ouvrage.")
@@ -1048,11 +1063,13 @@ class Application:
             self.s._marquer_exporte()                    # R6 : livré au logiciel du constructeur
             return nom, octets
         if quoi in ("essais_fat", "essais_sat"):         # cahiers d'essais (lot 3, 19/11)
-            from genvar import essais
+            from genvar import essais, essais_reference
             nature = quoi[-3:].upper()
             nom = f"{base}_cahier_essais_{nature}.xlsx"
-            try:
-                essais.exporter(os.path.join(dossier, nom), self.s, nature)
+            if self.s.modifie:
+                self._sauver()                           # lot 6 : cahier édité depuis une version enregistrée et identifiée
+            try:                                         # lot 6 : document de référence figé à chaque édition
+                essais_reference.generer(os.path.join(dossier, nom), self.s, nature)
             except essais.EssaiRefuse as exc:
                 raise RegleMetier(str(exc)) from None
             with open(os.path.join(dossier, nom), "rb") as f:
@@ -1639,15 +1656,22 @@ class Application:
         """Avancement des cahiers d'essais FAT et SAT (lot 3, 19/11) : résultats reportés, jamais déduits."""
         if not self.ouvert or self.creation_en_attente:
             raise RegleMetier("Ouvrez d'abord un ouvrage.")
-        from genvar import essais
-        return {n: essais.etat(self.s, n) for n in essais.NATURES}
+        from genvar import essais, essais_reference
+        sortie = {n: essais.etat(self.s, n) for n in essais.NATURES}
+        try:                                  # lot 6 : documents de référence (lecture seule ; absents : liste vide)
+            refs = essais_reference.lister_references(self.s.ouvrage.ident_projet)
+        except (essais.EssaiRefuse, OSError, ValueError):
+            refs = []
+        for n in essais.NATURES:
+            sortie[n]["references"] = [r for r in refs if r["nature"] == n][:10]
+        return sortie
 
     def essais_reporter(self, d):
         """Reporter un cahier rempli. Sans « confirme » : aperçu seulement (rien n'est écrit). Avec : copie de sécurité,
         enregistrement des résultats lus, sauvegarde. Un cahier avec des erreurs n'est pas reporté."""
         if not self.ouvert or self.creation_en_attente:
             raise RegleMetier("Ouvrez d'abord un ouvrage.")
-        from genvar import essais, tableur
+        from genvar import essais, essais_reference, tableur
         nature = str(d.get("nature") or "")
         if nature not in essais.NATURES:
             raise RegleMetier("Nature d'essai inconnue (FAT ou SAT).")
@@ -1665,7 +1689,8 @@ class Application:
             with open(chemin, "wb") as fh:
                 fh.write(octets)
             try:
-                lu = essais.lire(tableur.lire_classeur(chemin), self.s, nature)
+                feuilles = tableur.lire_classeur(chemin)
+                lu = essais.lire(feuilles, self.s, nature)
             except essais.EssaiRefuse as exc:
                 raise RegleMetier(str(exc)) from None
             except Exception as exc:                          # noqa: BLE001 — classeur illisible
@@ -1676,12 +1701,28 @@ class Application:
                   "resultats": sorted(({"nom": r["nom"], "avant": r["avant"], "resultat": r["resultat"], "remarque": r["remarque"]}
                                        for r in lu["resultats"].values()),
                                       key=lambda x: (x["resultat"] != "Non conforme", x["nom"]))}   # non-conformités d'abord
+        # Lot 6 : comparaison au document de référence INITIAL du cahier (jamais au projet courant), sans écriture.
+        rapport = None
+        try:
+            rapport = essais_reference.analyser_retour(feuilles, self.s.ouvrage.ident_projet)
+            if rapport["nature"] != nature:
+                raise essais.EssaiRefuse(f"Ce fichier est un cahier {rapport['nature']}, pas un cahier {nature}.")
+            apercu["reference"] = {"disponible": True, **{k: rapport[k] for k in (
+                "generation", "reference", "avertissement", "documentaire", "suivi", "erreurs")},
+                "reserves": rapport["reserves"][:50], "ajoutes": rapport["ajoutes"][:50], "doublons": rapport["doublons"][:50],
+                "ecarts": [x for x in rapport["essais"] if x["etat"] != "inchangé"][:200]}
+        except essais.EssaiRefuse as exc:
+            rapport = None
+            apercu["reference"] = {"disponible": False, "motif": str(exc), "avertissement": essais_reference.AVERTISSEMENT}
         if d.get("confirme") is not True:
             return apercu
         if lu["erreurs"]:
             raise RegleMetier(f"Cahier non reporté : {len(lu['erreurs'])} erreur(s) à corriger dans le fichier.")
         if not lu["resultats"]:
             raise RegleMetier("Aucun résultat nouveau à reporter.")
+        if rapport is not None:               # retour archivé (fichier rendu à l'octet et rapport) sous sa référence
+            apercu["reference"]["retour"] = essais_reference.enregistrer_retour(
+                rapport, octets, str(d.get("nom") or ""), self.s.ouvrage.ident_projet)
         self.s.creer_copie("essais")
         n = essais.reporter(self.s, nature, lu["resultats"])
         self._sauver()
@@ -3236,7 +3277,7 @@ ENTETES_SECURITE = (
 )
 ENTETE_JETON = "X-OGIAS-Jeton"
 # Exports GET qui écrivent dans l'ouvrage (mémoire de l'export, dossier de recette) : jamais déclenchés par un lien.
-EXPORTS_A_EFFET = {"dossier_recette", "generation_groupee", "package"}
+EXPORTS_A_EFFET = {"dossier_recette", "generation_groupee", "package", "essais_fat", "essais_sat"}   # lot 6 : référence FAT
 DECONNEXIONS = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
 

@@ -36,6 +36,20 @@ industrielle du 16/11) et sortent du calcul.
 
 **Avancement : 71 % au sens strict (104 / 147), 79 % en comptant un « partiel » pour moitié.**
 
+### Point au 07/12/2026 : référentiel par client (lots 1 à 6)
+
+Décisions de l'utilisateur du 06/12/2026 (`docs/NOTE_CONCEPTION_REFERENTIEL_CLIENT.md` § 8), postérieures au cahier
+des charges : elles ne modifient aucune ligne du tableau ci-dessous et le pourcentage n'est pas réévalué.
+
+| Lot | État | Preuve |
+| --- | --- | --- |
+| L1 à L5, L3b | livrés | `tests/test_referentiels_lot1.py` à `lot5.py`, `lot3b.py`, `tests_web/test_referentiels_interface.py` |
+| L6 | livré pour la documentation d'architecture et les fondations FAT ; reste documenté (`docs/ARCHITECTURE_REFERENTIELS.md` § 17.5 et § 23) | `tests/test_referentiels_lot6.py` |
+
+Suite complète du 07/12/2026 : **1 394 tests réussis**, 1 790 sous-cas, 0 échec, 0 ignoré (`python3 -m pytest -q tests
+tests_web`, environ 11 min) ; analyse statique et audit des données sans détection. La conformité documentaire d'un
+cahier d'essais n'est pas une preuve de conformité fonctionnelle ; aucun essai réel sur site n'est couvert.
+
 Écarts nets relevés (absents), traitables sans attendre l'utilisateur : version 1.0.0 et étiquettes (V1-10-19 à 21), compte rendu V1.0 (V1-10-28 à 34).
 
 Licences (V1-11-05) : PyMuPDF (AGPL-3.0) remplacé par pdfminer.six (MIT) et PySide6 (LGPL-3.0) retiré avec l'ancienne

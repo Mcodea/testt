@@ -388,8 +388,12 @@ def analyser(octets: bytes, nom_fichier: str = "", entete_index: int | None = No
 
 
 # --------------------------------------------------------------------------------------------- définition
-def _texte_court(v, maxi=80) -> str:
-    return str(v if v is not None else "")[:maxi]
+def _texte_court(v, maxi=80, quoi="Valeur") -> str:
+    """Texte d'un réglage, REFUSÉ s'il dépasse `maxi` caractères (jamais coupé sans le dire : lot 6, 06/12/2026)."""
+    texte = str(v if v is not None else "")
+    if len(texte) > maxi:
+        raise FormatRefuse(f"{quoi} : {len(texte)} caractères, {maxi} au plus. Raccourcissez la valeur.")
+    return texte
 
 
 def definir(analyse: dict, reglages: dict) -> dict:
@@ -412,7 +416,7 @@ def definir(analyse: dict, reglages: dict) -> dict:
         if sum(c["champ"] == unique for c in colonnes) != 1:
             raise FormatRefuse(f"Choisissez exactement une colonne « {champs[unique]} ».")
     adr = reglages.get("adresse") or analyse["adresse"]
-    gabarits = {n: _texte_court((adr.get("gabarits") or {}).get(n, ""), 60) for n in cles}
+    gabarits = {n: _texte_court((adr.get("gabarits") or {}).get(n, ""), 60, f"Règle d'adresse {n}") for n in cles}
     for n, g in gabarits.items():
         inconnus = set(RE_JETON.findall(g)) - set(JETONS_NATURE[nature])
         if not g or inconnus:
@@ -428,14 +432,14 @@ def definir(analyse: dict, reglages: dict) -> dict:
     for t in ("types", "sens"):
         source = reglages.get(t)
         source = source if isinstance(source, dict) else analyse[t]
-        tables[t] = {n: _texte_court(source.get(n, ""), 40) for n in cles}
+        tables[t] = {n: _texte_court(source.get(n, ""), 40, f"{'Type' if t == 'types' else 'Sens'} {n}") for n in cles}
     alarme = reglages.get("alarme")
     alarme = alarme if isinstance(alarme, dict) else (analyse.get("alarme") or {})
     autres = reglages.get("autres_feuilles") or "vider"
     if autres not in ("vider", "conserver"):
         raise FormatRefuse("Autres feuilles du classeur : « vider » ou « conserver ».")
     tables["autres_feuilles"] = autres if analyse.get("type_fichier") == "xlsx" else ""
-    tables["alarme"] = {k: _texte_court(alarme.get(k, ""), 40) for k in ("oui", "non")}
+    tables["alarme"] = {k: _texte_court(alarme.get(k, ""), 40, f"Valeur d'alarme « {k} »") for k in ("oui", "non")}
     encodage, suppose = analyse["encodage"], not analyse.get("encodage_certain", True)
     if reglages.get("encodage") and analyse.get("type_fichier", "texte") == "texte":
         if reglages["encodage"] not in ENCODAGES:

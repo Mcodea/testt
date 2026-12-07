@@ -1,4 +1,4 @@
-# Architecture des référentiels (lots 1 à 4 et 3b du référentiel par client)
+# Architecture des référentiels (lots 1 à 6 du référentiel par client)
 
 Référence : `docs/NOTE_CONCEPTION_REFERENTIEL_CLIENT.md` (option B validée le 06/12/2026, § 8 et § 9).
 Ce document décrit ce qui est livré par le **lot 1** (§ 1 à 10 : stockage par référentiel, migration de l'existant,
@@ -7,7 +7,9 @@ abstraction de stockage) et par le **lot 2** (§ 11 : lien standard, référenti
 adoption par référentiel, migration contrôlée) et par le **lot 3** (§ 13 : bibliothèques et listes à deux niveaux,
 socle et périmètre de chaque référentiel, copie explicite avec provenance) et par le **lot 4** (§ 14 : packages
 d'échange entre postes, intégrité, compatibilité, conflits) et par le **lot 3b** (§ 15 : politique de sélection des
-matériels par référentiel client). L'interface (lot 5) s'appuie sur cette base.
+matériels par référentiel client), l'interface (lot 5, § 16) et le **lot 6** : préparation FAT (§ 17), vue
+d'ensemble (§ 18), modèle de données consolidé (§ 19), invariants (§ 20), migration et compatibilité (§ 21), limites
+de sécurité consolidées (§ 22) et ce qui reste à faire (§ 23).
 
 ## 1. Vocabulaire
 
@@ -31,6 +33,7 @@ matériels par référentiel client). L'interface (lot 5) s'appuie sur cette bas
 | `genvar/perimetres.py` | Lot 3 : périmètres des bibliothèques (socle, Atelier, référentiel), lecture et écriture par catégorie sur le stockage abstrait, copie explicite avec provenance (§ 13). |
 | `genvar/packages.py` | Lot 4 : packages d'échange (export, lecture contrôlée, aperçu, application élément par élément), § 14. |
 | `genvar/politique_materiel.py` | Lot 3b : politique de sélection des matériels (statuts, compatibilité technique, classement, contrôle des nouvelles affectations, écarts R-MAT-01, préférence d'affichage), § 15. |
+| `genvar/essais_reference.py` | Lot 6 : préparation FAT (documents de référence des cahiers d'essais, identifiants d'essai stables, comparaison d'un cahier rendu à sa référence initiale, rapport documentaire), § 17. |
 
 Les moteurs de génération (adressage, exports, cartes, formats appris) ne changent pas : ils reçoivent un catalogue.
 Depuis le lot 2, `genvar/rattachement.py` relie l'ouvrage à son référentiel ; `genvar/session.py`, `genvar/standards.py`
@@ -302,7 +305,7 @@ annulé reste la trace.
 
 ## 12. Hors lots 1 à 4
 
-Interface : lot 5 (§ 16) ; recette et préparation FAT (lot 6). Les packages d'échange sont traités au § 14. Aucune suppression de référentiel
+Interface : lot 5 (§ 16) ; préparation FAT : lot 6 (§ 17). Les packages d'échange sont traités au § 14. Aucune suppression de référentiel
 n'est proposée : l'archivage la remplace.
 
 ## 13. Lot 3 : bibliothèques et listes à deux niveaux
@@ -844,3 +847,285 @@ modifié : un écart reste signalé par R-MAT-01.
   la liste) ; avertissement « Déconseillée » affiché en notification d'alerte.
 - Fenêtres : `role="dialog"`, `aria-modal`, focus piégé, Échap ; couleurs par jetons `--o-*` seulement, thèmes
   clair et sombre, 1366 × 768.
+
+## 17. Lot 6 : préparation FAT
+
+Décision appliquée : note de conception § 8.9. Module : `genvar/essais_reference.py` (s'appuie sur les cahiers
+d'essais existants, `genvar/essais.py`). Tests : `tests/test_referentiels_lot6.py`.
+
+### 17.1 Existant réutilisé
+
+| Élément existant | Rôle dans le lot 6 |
+| --- | --- |
+| `essais.points(session, nature)` | Liste des essais : FAT = une ligne par E/S physique câblée (voie, module), SAT = une ligne par variable de télétransmission. Clé technique `<ident équipement>\|<clé du signal>`. |
+| `essais.exporter` | Classeur du cahier (sommaire, une feuille par équipement). Paramètre facultatif `reference` ajouté : sans lui, classeur identique à celui d'avant. |
+| `Ouvrage.essais` | Résultats reportés `{"FAT"\|"SAT": {clé: {resultat, remarque, date, visa, adresse}}}`. **Inchangé** : le lot 6 n'y écrit rien. |
+| `essais.lire` / `essais.reporter`, route `POST /api/essais/reporter` | Report des résultats dans l'ouvrage (aperçu, confirmation, copie de sécurité). Conservé ; l'aperçu reçoit en plus la comparaison au document de référence. |
+| `packages.empreinte_ouvrage` | Empreinte du contenu de l'ouvrage (même calcul que les packages). |
+| `Ouvrage.referentiel` (lot 2) | Référence du référentiel (identifiant, révision, empreinte) recopiée dans le document de référence. |
+| `StockageLocal` (lot 1) | Écriture atomique et exclusive des documents de référence et des retours. |
+
+### 17.2 Cycle de vie livré
+
+```
+ouvrage (version identifiée) ──éditer le cahier──▶ classeur .xlsx  +  document de référence figé (Essais/…)
+                                                         │                       ▲
+                                                 rempli hors d'OGIAS            │ comparaison (jamais au projet courant)
+                                                         ▼                       │
+                                         cahier rendu ──reporter (aperçu)──▶ rapport documentaire + suivi
+                                                         └─confirmer──▶ retour archivé (fichier rendu à l'octet, rapport)
+                                                                         + résultats reportés dans l'ouvrage (existant)
+```
+
+1. **Génération** (`essais_reference.generer`, appelée par l'export `essais_fat` / `essais_sat`, unitaire ou dans la
+   génération groupée) : le serveur enregistre d'abord l'ouvrage s'il a des modifications non enregistrées ; le
+   document de référence note la version utilisée (indice, statut, fichier, date d'enregistrement, empreinte du
+   contenu, `enregistree`) et la référence du référentiel (identifiant, nom, révision, empreinte, version du
+   catalogue ; `identifiee: false` quand la révision n'est pas identifiable : elle n'est jamais devinée).
+2. **Identifiants stables** (§ 17.3).
+3. **Conservation** : `reference.json` et le classeur édité `cahier.xlsx` (à l'octet, SHA-256 noté) en création
+   exclusive. Une nouvelle édition crée un nouveau document ; aucun n'est réécrit ni supprimé par le programme.
+4. **Export** : le classeur porte en plus, dans le sommaire, l'identifiant de génération, le référentiel et la version
+   de l'ouvrage, et la mention « sa conformité documentaire ne prouve pas la conformité fonctionnelle » ; chaque
+   ligne porte son identifiant d'essai (dernière colonne « Identifiant d'essai (ne pas modifier) »).
+5. **Réimport** : le cahier rendu est comparé au document de référence dont il porte l'identifiant de génération
+   (`analyser_retour`, `comparer`), contrôlé avant usage (empreinte du document, SHA-256 du classeur conservé, même
+   ouvrage). Jamais au projet courant, jamais à la dernière révision du référentiel : un projet modifié depuis
+   l'édition ne change pas le rapport (vérifié par test).
+6. **Détection** (état documentaire de chaque essai de la référence) :
+
+   | État | Sens |
+   | --- | --- |
+   | `inchangé` | Ligne présente, contenu descriptif identique (Nom, Désignation, Nature, Adresse, Module/Registre, Voie/Libellé, À vérifier, Clé). |
+   | `modifié` | Ligne présente, au moins un de ces champs modifié dans le fichier (champ, valeur de référence, valeur lue). |
+   | `supprimé` | Ligne absente alors que la feuille de son équipement est rendue. |
+   | `manquant` | Feuille de l'équipement absente du fichier rendu. |
+
+   S'y ajoutent les lignes **ajoutées** (identifiant absent ou inconnu de la référence) et **en double**, et pour le
+   suivi : résultat renseigné (Conforme, Non conforme, Sans objet) ou non, résultat illisible (erreur), réserves
+   (essais Non conformes, avec remarque, date et visa), `termine` quand tous les essais ont un résultat lisible.
+7. **Rapport** de conformité DOCUMENTAIRE et de suivi des essais : dans l'aperçu du report (écran « Reporter le
+   cahier rempli »), et en classeur (`exporter_rapport` ; feuilles Synthèse, Essais, Réserves, Ajouts et doublons ;
+   téléchargement `GET /api/export?quoi=rapport_essais&generation=<id>&retour=<n>`, lien « Rapport documentaire du
+   retour n° » sur la carte du cahier). L'avertissement `AVERTISSEMENT` figure en tête de chaque rapport, dans
+   l'aperçu et dans le sommaire du cahier : **la conformité documentaire n'est jamais une preuve de conformité
+   fonctionnelle**.
+8. **Archivage du retour** à la confirmation du report : `retours/<nnnn>/cahier_rendu.xlsx` (octets reçus) et
+   `rapport.json`, numérotés, en création exclusive (un retour n'en remplace jamais un autre).
+
+Un cahier édité avant le lot 6 (sans identifiant de génération) reste reportable comme avant ; l'aperçu indique
+« comparaison documentaire impossible » avec le motif.
+
+### 17.3 Identifiants d'essai stables
+
+- Forme : `<nature>-<identifiant interne de l'équipement>-<clé du signal>-<nature du point>`, par exemple
+  `FAT-695c257e-ES_FDC_FER-ET`. L'identifiant interne de l'équipement (`Equipement.ident`) ne change ni avec le
+  repère, ni avec le numéro, ni avec le libellé ; la clé du signal est `FAMILLE_CODE`. Ni l'ordre, ni le repère, ni le
+  nom, ni la désignation n'entrent dans l'identifiant (vérifié par test : renumérotation, libellés et ordre changés).
+- Registre de l'ouvrage `Essais/<ident_projet>/identifiants.json` : identifiant → définition (nature, équipement,
+  clé, point, type d'équipement), date et génération de la première attribution. Il ne fait que grandir : un
+  identifiant retiré de l'ouvrage y reste. Une même définition retrouve toujours son identifiant ; une autre
+  définition qui dériverait un identifiant déjà pris (identifiant interne repris par un équipement d'un autre type)
+  reçoit `~2`, `~3`… : **un identifiant n'est jamais réattribué**.
+- La clé technique historique `<ident>|<clé>` des résultats (`Ouvrage.essais`) est conservée telle quelle ; le
+  document de référence porte les deux.
+
+### 17.4 Stockage
+
+```
+<dossier de données>/Essais/<ident_projet>/
+  identifiants.json                        registre des identifiants d'essai attribués (ne fait que grandir)
+  journal.json                             journal chaîné : génération, réimport
+  references/<identifiant de génération>/
+    reference.json                         document de référence figé (création exclusive)
+    cahier.xlsx                            classeur édité, à l'octet (création exclusive)
+    retours/0001/cahier_rendu.xlsx         cahier rendu, à l'octet
+    retours/0001/rapport.json              rapport de la comparaison
+  .essais.lock                             verrou d'opération (pendant une édition seulement)
+```
+
+L'identifiant de l'ouvrage (`ident_projet`, hexadécimal) et l'identifiant de génération (uuid, 32 caractères
+hexadécimaux) sont contrôlés avant de former une clé : jamais un chemin fourni par l'utilisateur.
+
+### 17.5 Ce qui est fait, ce qui reste (préparation, pas un module FAT complet)
+
+Fait et testé : document de référence figé, conservation du classeur édité, identifiants stables jamais réattribués,
+comparaison au document de référence initial (modifié, supprimé, manquant, ajouté, doublon, résultat renseigné ou
+non, réserves), rapport documentaire et de suivi (aperçu et classeur), archivage des retours, aucune écriture dans les
+résultats de l'ouvrage par la comparaison, rétro-compatibilité des cahiers et des ouvrages.
+
+**Reste à faire** (non livré, à ne pas présenter comme terminé) :
+
+- Écran dédié à l'historique des éditions et des retours (seule la dernière édition et son dernier retour sont
+  affichés sur la carte du cahier ; l'API `lister_references` et `journal` rendent tout).
+- Report des résultats à partir du document de référence : le report dans l'ouvrage reste celui des cahiers (clé
+  technique, comparaison au point courant, résultat remplacé après aperçu et confirmation, copie de sécurité). Un
+  résultat déjà reporté et différent est remplacé après confirmation (l'état d'avant est dans la copie de sécurité et
+  le retour archivé) ; une validation explicite par essai (« garder l'ancien » / « prendre le nouveau ») n'est pas
+  faite.
+- Levée des réserves (cycle réserve ouverte, levée, contre-essai) : les réserves sont listées, pas suivies dans le
+  temps.
+- Les documents de référence ne voyagent pas dans les packages (lot 4) ni dans une duplication d'ouvrage : ils
+  restent sur le poste qui a édité le cahier. Un cahier rendu sur un autre poste se reporte, sans comparaison.
+- Pas de signature : comme les révisions et les packages, un document de référence est protégé par empreinte contre
+  l'altération accidentelle, pas contre la falsification (§ 22).
+- Modèles de cahiers personnalisés par client (gabarit Word ou Excel d'un client) : non traités.
+
+## 18. Vue d'ensemble
+
+```
+                    ┌──────────────────────────── poste (dossier de données) ───────────────────────────┐
+  Socle livré       │  Registre (referentiels.json)                                                      │
+  (lecture seule) ──┼─copie─▶ Référentiel « Atelier » ┐   Référentiel client A ┐   Référentiel client B …   │
+                    │         dépôt : brouillon,      │   (même structure)      │                           │
+                    │         révisions R0001… immuab.│                         │                           │
+                    │         politique_materiel      │                         │                           │
+                    │         journal chaîné          │                         │                           │
+                    │   Périmètre (bibliothèques) ────┤   Périmètre A ──────────┤   (jamais partagé)        │
+                    │   Standards ──brique référentiel┘   Standards A ──────────┘                           │
+                    │        │ création                                                                    │
+                    │        ▼                                                                             │
+                    │   Ouvrage : copie figée + référence {référentiel, révision, empreinte} + provenance    │
+                    │        │ adoption / migration contrôlées          │ édition d'un cahier             │
+                    │        ▼                                          ▼                                  │
+                    │   (aperçu, confirmation, sauvegarde,     Essais/<ouvrage>/ : documents de référence, │
+                    │    retour arrière, journal de l'ouvrage)  identifiants, retours, rapports            │
+                    └───────────────────┬──────────────────────────────────────────────────────────────────┘
+                                        │ packages .zip (manifeste, empreintes) : référentiel, bibliothèques,
+                                        ▼ standards, ouvrages d'UN référentiel ; import en deux temps
+                                    autre poste
+```
+
+| Élément | Où | Portée | Section |
+| --- | --- | --- | --- |
+| Registre | `referentiels.json` | poste | § 4 |
+| Référentiel et révisions | `Referentiel/` (Atelier), `Referentiel/clients/<id>/` | référentiel | § 3, § 7 |
+| Standards | `standards_ingenierie.json` | référentiel désigné par la brique « référentiel » | § 11.1 |
+| Bibliothèques (formats, modèles, profils, gammes, attributs, listes) | emplacements historiques (Atelier), `Referentiel/clients/<id>/bibliotheques/` | socle + référentiel | § 13 |
+| Politique de matériel | dans le contenu versionné du référentiel | révision | § 15 |
+| Ouvrage | `Projets/*.ouvrage.json` | ouvrage, figé sur sa révision | § 11.2 |
+| Packages | `.zip` échangés, `Packages/journal_imports.json` | échange | § 14 |
+| Documents FAT | `Essais/<ident_projet>/` | ouvrage, figés par édition | § 17 |
+
+## 19. Modèle de données consolidé
+
+### 19.1 Registre (`referentiels.json`)
+
+| Champ | Type | Règle |
+| --- | --- | --- |
+| `format`, `version` | texte, entier | `ogias-registre-referentiels`, 1 |
+| `par_defaut` | identifiant | `atelier` |
+| `identifiants_attribues` | liste | tous les identifiants jamais attribués (jamais réutilisés) |
+| `referentiels[].ident` | identifiant | `atelier` ou uuid hexadécimal ; immuable |
+| `referentiels[].nom`, `client` | texte | modifiables ; nom unique (80 caractères) |
+| `referentiels[].statut` | `actif` / `archivé` | archivé : lisible, pas de brouillon, pas de nouvel ouvrage |
+| `referentiels[].emplacement`, `stockage` | clé, texte | dossier du dépôt ; `historique` ou `client` |
+| `referentiels[].provenance` | objet | `origine` (`existant`, `socle`, `copie`, `package`), `source`, `source_nom`, `source_revision`, `source_version`, `source_empreinte`, `derive_de` (réservé à l'héritage, `null`), `package` (import) |
+| `cree_le`, `cree_par`, `archive_le`, `archive_par`, `motif_archivage` | texte | traçabilité |
+
+### 19.2 Ouvrage : `referentiel` et `provenance` (facultatifs)
+
+| Champ | Type | Règle |
+| --- | --- | --- |
+| `referentiel.ident` | identifiant | absent : lu comme `atelier`, révision inconnue (sans réécriture) |
+| `referentiel.nom` | texte | nom au moment du rattachement |
+| `referentiel.revision`, `empreinte` | entier, SHA-256 | révision publiée de la copie figée ; `null` / vide si non identifiable |
+| `referentiel.le`, `partielle` | texte, booléen | date ; adoption partielle |
+| `provenance.ident_projet`, `fichier`, `referentiel`, `revision`, `le`, `motif` | | ouvrage né d'une duplication vers un autre référentiel |
+| `provenance.origine = "package"` … | | ouvrage importé comme copie (§ 14.5) |
+
+La copie figée (`catalogue_snapshot`, `modeles_snapshot`) reste la source de vérité ; `essais` (résultats) est
+inchangé par le lot 6.
+
+### 19.3 Politique de matériel (`politique_materiel`, clé facultative du référentiel des modèles)
+
+| Champ | Type | Règle |
+| --- | --- | --- |
+| `version` | entier | 1 |
+| `regles[].gamme` | code | gamme livrée ou déclarée dans le périmètre |
+| `regles[].reference` | texte | vide = la gamme ; sinon une référence du catalogue de la gamme |
+| `regles[].statut` | `preferee` / `deconseillee` / `interdite` | absence d'entrée = Autorisée |
+| `regles[].motif` | texte | 200 caractères au plus |
+
+### 19.4 Manifeste de package (`manifeste.json`)
+
+| Champ | Type | Règle |
+| --- | --- | --- |
+| `format`, `version_format` | texte, entier | `ogias-package`, 1 (lu : `FORMATS_LUS`) |
+| `ident`, `cree_le`, `auteur`, `motif` | | identifiant uuid ; auteur non authentifié |
+| `ogias_version`, `ogias_version_min` | texte | refus si la version installée est plus ancienne |
+| `selection` | objet | contenu demandé |
+| `contenu[]` | objets typés | `referentiel`, `bibliotheque`, `brique`, `standard`, `ouvrage` (§ 14.2) |
+| `entrees` | objet | nom d'entrée → `{sha256, taille}` |
+| `empreinte_globale` | SHA-256 | du manifeste canonique sans ce champ |
+
+### 19.5 Document de référence FAT (`Essais/<ident_projet>/references/<id>/reference.json`)
+
+| Champ | Type | Règle |
+| --- | --- | --- |
+| `format`, `version_format` | texte, entier | `ogias-reference-essais`, 1 |
+| `ident` | uuid hexadécimal (32) | identifiant de génération, écrit dans le sommaire du cahier |
+| `nature`, `titre` | `FAT` / `SAT`, texte | |
+| `cree_le`, `auteur`, `ogias_version` | texte | auteur = session du système ou saisi, non authentifié |
+| `ouvrage` | objet | `ident_projet`, `repere`, `libelle`, `indice`, `statut`, `fichier`, `modifie_le`, `enregistree`, `empreinte_contenu` (calcul des packages) |
+| `referentiel` | objet | `ident`, `nom`, `revision`, `empreinte`, `partielle`, `identifiee`, `version_catalogue` |
+| `colonnes` | objet | champ → en-tête du cahier (contenu descriptif comparé) |
+| `essais[]` | objets | `id` (stable), `cle` (clé technique historique), `eq`, `repere`, `libelle_eq`, `feuille`, `nom`, `designation`, `nature`, `adresse`, `complement1`, `complement2`, `verifier`, `prerempli` (résultat déjà reporté écrit dans le cahier) |
+| `cahier` | objet | `fichier`, `sha256`, `taille` du classeur conservé |
+| `empreinte` | SHA-256 | du document canonique sans ce champ |
+
+Registre des identifiants (`identifiants.json`) : `format` `ogias-identifiants-essais`, `version`, `ident_projet`,
+`identifiants` : identifiant → `{definition: [nature, équipement, clé, point, type d'équipement], attribue_le,
+generation, repere, nom}`. Rapport d'un retour (`rapport.json`) : `format` `ogias-retour-essais`, `generation`,
+`reference` (résumé), `compare_le`, `avertissement`, `documentaire` (`conforme`, `ecarts`, `inchangé`, `modifié`,
+`supprimé`, `manquant`, `ajoutés`, `doublons`), `suivi` (comptes par résultat, `renseignés`, `total`, `termine`),
+`reserves`, `essais`, `ajoutes`, `doublons`, `erreurs`, `retour`, `fichier_rendu`, `sha256_fichier_rendu`,
+`enregistre_par`.
+
+## 20. Invariants
+
+| Invariant | Garantie | Vérification |
+| --- | --- | --- |
+| Immuabilité | Révision publiée, document de référence FAT, classeur conservé et retour : création exclusive, jamais réécrits ; altération détectée par empreinte et refusée. | lots 1, 4, 6 (tests d'altération) |
+| Identifiants stables | Référentiel (uuid jamais réutilisé, `identifiants_attribues`), ouvrage (`ident_projet`), équipement (`ident`), essai (dérivé, registre qui ne fait que grandir) ; noms affichés modifiables sans effet sur l'identité. | lots 1, 4, 6 |
+| Isolation | Un ouvrage ne lit que son référentiel ; bibliothèques, politique et standards d'un client invisibles des autres ; un package ne contient qu'un référentiel. | lots 1 à 4, 3b |
+| Aucun écrasement silencieux | Conflits de package bloquants ou copie ; copie de bibliothèque avec confirmation par empreinte ; adoption et migration avec aperçu, confirmation, sauvegarde ; nom de feuille Excel et réglages de formats appris trop longs refusés au lieu d'être coupés ; libellé de supervision trop long gardé entier et signalé (R-VAR-10) ; comparaison FAT sans écriture dans les résultats. | tous les lots, revue du 06/12 |
+| Reproductibilité | Les moteurs ne lisent que la copie figée de l'ouvrage ; politique, registre et documents FAT n'entrent dans aucune génération ; un ouvrage existant régénère des livrables identiques à l'octet. Le cahier d'essais n'est pas reproductible à l'octet (date d'édition) : c'est le classeur conservé qui fait foi. | lots 2, 3b, 6 |
+| Traçabilité | Journaux chaînés : référentiel, ouvrage (`journal_referentiel`), imports de packages, cahiers d'essais. | `verifier_journal`, `essais_reference.journal` |
+
+## 21. Migration et compatibilité
+
+- Aucune étape de migration pour le lot 6 : un ouvrage n'est ni lu autrement ni réécrit ; le dossier `Essais/`
+  n'apparaît qu'à la première édition d'un cahier.
+- Fichiers : un cahier sans identifiant de génération (antérieur) se reporte comme avant ; le classeur édité gagne
+  quatre lignes de sommaire et une colonne finale, lues par nom d'en-tête (le report historique les ignore).
+  `essais.exporter` sans document de référence produit le classeur d'avant.
+- Les lots 1 à 5 sont inchangés : migration idempotente de l'existant en « Atelier (par défaut) » sans changement
+  d'octet (§ 5, § 13.6), ouvrages antérieurs lus comme Atelier (§ 11.2), politique absente = Autorisée (§ 15.2).
+- Version des formats : registre 1, package 1, document de référence 1, registre des identifiants 1. Une évolution
+  incompatible incrémente la version et un programme plus ancien refuse explicitement.
+
+## 22. Limites de sécurité (consolidées)
+
+- **Aucune gestion de droits utilisateurs** : toute personne ayant accès au poste et au dossier de données peut créer,
+  publier, archiver un référentiel, changer une politique, importer un package, éditer un cahier ou reporter des
+  résultats. L'auteur noté n'est pas authentifié.
+- **Journaux chaînés non infalsifiables** : les empreintes et le chaînage détectent une modification accidentelle ou
+  maladroite, pas une falsification délibérée (il suffit de recalculer les empreintes).
+- **Packages non signés** ; **documents de référence FAT non signés** : l'empreinte n'est ni une signature ni une
+  preuve opposable. Échanger par un canal de confiance ; conserver hors du poste les révisions et documents de
+  référence qui servent de base contractuelle.
+- **Conformité documentaire ≠ conformité fonctionnelle** : un rapport sans écart dit seulement que le cahier rendu
+  correspond au document de référence ; il ne prouve ni que les essais ont été faits, ni que l'installation fonctionne.
+- **Pas de verrou réseau** ; le cloisonnement des clients protège contre la réutilisation involontaire, pas contre un
+  accès délibéré au dossier de données.
+
+## 23. Ce qui reste après le lot 6
+
+- Préparation FAT : voir § 17.5 (historique à l'écran, report à partir du document de référence avec décision par
+  essai, cycle des réserves, transport des documents de référence par package, signature).
+- Héritage (option C) : modèle préparé (`derive_de`), moteur non implémenté (décision § 8.7).
+- Comparaison d'un référentiel client au socle livré : non proposée (§ 6).
+- Stockage collaboratif multiposte : interface documentée (§ 14.8), non implémentée.
+- Listes techniques de la fiche ouvrage non transportées par les packages (§ 14.10).
+- `ouvrages_utilisant()` et `standards.utilisation()` comptent tous les référentiels (§ 11.6, § 13.7).

@@ -93,8 +93,27 @@ def _entetes(nature: str) -> list[str]:
             "Visa", CLE_COLONNE]
 
 
-def exporter(chemin, session, nature: str) -> None:
-    """Classeur du cahier : sommaire + une feuille par équipement ; résultats déjà reportés pré-remplis."""
+def noms_feuilles(reperes) -> dict[str, str]:
+    """Nom de la feuille de chaque équipement : son repère ; raccourci (31 caractères, limite d'Excel) et numéroté
+    s'il est trop long ou déjà pris. Le raccourcissement n'est jamais silencieux : le sommaire du cahier donne la
+    feuille de chaque repère qui n'a pas son propre nom (lot 6, 06/12/2026)."""
+    noms, pris = {}, {"Sommaire"}
+    for rep in reperes:
+        nom, k = rep[:31], 2
+        while nom in pris:
+            nom = f"{rep[:28]}~{k}"
+            k += 1
+        pris.add(nom)
+        noms[rep] = nom
+    return noms
+
+
+def exporter(chemin, session, nature: str, reference: dict | None = None) -> None:
+    """Classeur du cahier : sommaire + une feuille par équipement ; résultats déjà reportés pré-remplis.
+
+    `reference` (lot 6, genvar/essais_reference.py) : document de référence de cette génération. Le sommaire porte
+    alors l'identifiant de génération, la référence du référentiel et la version de l'ouvrage, et chaque ligne son
+    identifiant d'essai stable (dernière colonne). Sans `reference`, le classeur est celui d'avant le lot 6."""
     o = session.ouvrage
     ps = points(session, nature)
     if not ps:
@@ -103,25 +122,26 @@ def exporter(chemin, session, nature: str) -> None:
     par_eq: dict[str, list[dict]] = {}
     for p in ps:
         par_eq.setdefault(p["repere"], []).append(p)
+    feuille_de = noms_feuilles(par_eq)
+    ids = {x["cle"]: x["id"] for x in reference["essais"]} if reference else {}
     e = etat(session, nature)
     sommaire = [["Ouvrage", f"{o.prefixe()} - {o.libelle}"], ["Cahier", NATURES[nature]],
                 ["Édité le", time.strftime("%d/%m/%Y")], ["Points", str(len(ps))],
                 ["Déjà reportés", f"{e['compte']['Conforme']} conformes, {e['compte']['Non conforme']} non conformes, "
-                                  f"{e['compte']['Sans objet']} sans objet, {e['compte']['à refaire']} à refaire"],
-                ["", ""], ["Mode d'emploi", "Remplir la colonne Résultat : Conforme, Non conforme ou Sans objet (OK, NOK, SO acceptés)."],
-                ["", "Remarque, date et visa sont facultatifs. Une cellule vide ne change rien dans OGIAS."],
-                ["", "Ne pas modifier la colonne « Clé OGIAS ». Reporter ensuite le cahier : Recette et livrables > Essais."],
-                ["", ""], ["Équipement", "Points"]]
-    sommaire += [[rep, str(len(lst))] for rep, lst in par_eq.items()]
+                                  f"{e['compte']['Sans objet']} sans objet, {e['compte']['à refaire']} à refaire"]]
+    if reference:
+        from .essais_reference import lignes_sommaire
+        sommaire += lignes_sommaire(reference)
+    sommaire += [["", ""], ["Mode d'emploi", "Remplir la colonne Résultat : Conforme, Non conforme ou Sans objet (OK, NOK, SO acceptés)."],
+                 ["", "Remarque, date et visa sont facultatifs. Une cellule vide ne change rien dans OGIAS."],
+                 ["", "Ne pas modifier la colonne « Clé OGIAS »" + (" ni la colonne « Identifiant d'essai »" if reference else "")
+                  + ". Reporter ensuite le cahier : Recette et livrables > Essais."],
+                 ["", ""], ["Équipement", "Points"]]
+    sommaire += [[rep, str(len(lst)) + ("" if feuille_de[rep] == rep else f" (feuille « {feuille_de[rep]} »)")]
+                 for rep, lst in par_eq.items()]
     feuilles = [("Sommaire", [f"Cahier d'essais {nature}", ""], sommaire, [22, 90])]
-    noms_pris = {"Sommaire"}
     for rep, lst in par_eq.items():
-        nom = rep[:31]
-        k = 2
-        while nom in noms_pris:
-            nom = f"{rep[:28]}~{k}"
-            k += 1
-        noms_pris.add(nom)
+        nom = feuille_de[rep]
         lignes = []
         for i, p in enumerate(lst, 1):
             r = res.get(p["cle"], {})
@@ -129,8 +149,13 @@ def exporter(chemin, session, nature: str) -> None:
             lignes.append([str(i), p["nom"], p["designation"], p["nature"], p["adresse"], p["complement1"], p["complement2"],
                            p["verifier"], "" if refaire else r.get("resultat", ""),
                            ("Adresse changée depuis l'essai : à refaire. " if refaire else "") + r.get("remarque", ""),
-                           r.get("date", ""), r.get("visa", ""), p["cle"]])
-        feuilles.append((nom, _entetes(nature), lignes, [5, 30, 34, 8, 13, 14, 22, 30, 14, 34, 11, 10, 26]))
+                           r.get("date", ""), r.get("visa", ""), p["cle"]] + ([ids[p["cle"]]] if reference else []))
+        largeurs = [5, 30, 34, 8, 13, 14, 22, 30, 14, 34, 11, 10, 26]
+        if reference:
+            from .essais_reference import COLONNE_ID
+            feuilles.append((nom, _entetes(nature) + [COLONNE_ID], lignes, largeurs + [34]))
+        else:
+            feuilles.append((nom, _entetes(nature), lignes, largeurs))
     ecrire_xlsx(chemin, feuilles)
 
 

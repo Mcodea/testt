@@ -731,12 +731,33 @@ async function blocEssaisRecette() {
     return `<div class="rc-essai" data-essai="${n}"><div class="rc-essai-tete"><h3>Cahier ${n}</h3><span class="aide">${esc(e.titre.split(" : ")[1] || "")}</span></div>
       <div class="rc-jauge" role="meter" aria-label="Points essayés ${n}" aria-valuemin="0" aria-valuemax="${e.total}" aria-valuenow="${faits}"><span class="rc-jauge-barre"><i style="width:${e.total ? Math.round(faits / e.total * 100) : 0}%"></i></span><b>${faits}</b><span>/ ${e.total} essayés</span></div>
       <p class="rc-essai-compte"><span class="badge b-ok">${c.Conforme} conforme(s)</span> <span class="badge ${c["Non conforme"] ? "b-err" : "b-n"}">${c["Non conforme"]} non conforme(s)</span> <span class="badge b-n">${c["Sans objet"]} sans objet</span> <span class="badge b-n">${c["à faire"]} à faire</span>${c["à refaire"] ? ` <span class="badge b-al">${c["à refaire"]} à refaire</span>` : ""}</p>
+      ${blocReferencesEssais(n, e.references || [])}
       ${e.a_voir.length ? `<ul class="rc-essai-liste">${e.a_voir.slice(0, 8).map(x => `<li><span class="mono">${esc(x.nom)}</span> · ${esc(x.etat)}${x.remarque ? ` — ${esc(x.remarque)}` : ""}${x.visa ? ` <span class="aide">(${esc(x.visa)}${x.date ? `, ${esc(x.date)}` : ""})</span>` : ""}</li>`).join("")}${e.a_voir.length > 8 ? `<li class="aide">… et ${e.a_voir.length - 8} autre(s), dans le cahier.</li>` : ""}</ul>` : ""}
       <div class="boutons-ligne"><button type="button" class="prim" data-essai-cahier="${n}" ${e.total ? "" : "disabled title=\"Aucun point à essayer\""}>Éditer le cahier ${n} (xlsx)</button><button type="button" data-essai-reporter="${n}" ${e.total ? "" : "disabled"}>Reporter un cahier rempli…</button></div></div>`; };
   zone.innerHTML = `<div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span><h2>Essais FAT / SAT</h2><p>Cahier par équipement, un point par ligne ; les résultats saisis reviennent ici. OGIAS ne déduit aucun résultat.</p></div>
     <div class="rc-essais-grille">${carte("FAT", d.FAT)}${carte("SAT", d.SAT)}</div>`;
   zone.querySelectorAll("[data-essai-cahier]").forEach(b => b.onclick = () => telecharger("essais_" + b.dataset.essaiCahier.toLowerCase()));
   zone.querySelectorAll("[data-essai-reporter]").forEach(b => b.onclick = () => modaleReporterEssais(b.dataset.essaiReporter));
+  zone.querySelectorAll("[data-essai-rapport]").forEach(b => b.onclick = () => telecharger(`rapport_essais&generation=${encodeURIComponent(b.dataset.essaiRapport)}&retour=${encodeURIComponent(b.dataset.retour)}`));
+}
+/* Préparation FAT (lot 6) : chaque édition d'un cahier fige un document de référence ; un cahier rendu est comparé à
+   SA référence initiale. Conformité DOCUMENTAIRE seulement : jamais une preuve de conformité fonctionnelle. */
+function blocReferencesEssais(n, refs) {
+  if (!refs.length) return "";
+  const r = refs[0];
+  const ref = r.referentiel && r.referentiel.identifiee ? `${esc(r.referentiel.nom || r.referentiel.ident)} R${String(r.referentiel.revision).padStart(4, "0")}` : "révision du référentiel non identifiable";
+  return `<p class="aide rc-essai-ref">Dernière édition : ${esc((r.cree_le || "").slice(0, 16).replace("T", " "))} · ${r.essais} essai(s) · ${ref} · ouvrage indice ${esc(r.ouvrage?.indice || "")}${r.intacte ? "" : ' · <b class="std-erreur">document de référence altéré</b>'}
+    ${r.dernier_retour ? ` · <button type="button" class="lien" data-essai-rapport="${esc(r.generation)}" data-retour="${r.dernier_retour}">Rapport documentaire du retour n° ${r.dernier_retour}</button>` : " · aucun retour reporté"}</p>`;
+}
+function apercuReferenceEssais(ref) {
+  if (!ref) return "";
+  if (!ref.disponible) return `<div class="avert"><b>Comparaison documentaire impossible :</b> ${esc(ref.motif)}</div>`;
+  const d = ref.documentaire, s = ref.suivi;
+  return `<div class="${d.conforme ? "aide" : "avert"}"><p><b>Comparaison au document de référence</b> du ${esc((ref.reference.cree_le || "").slice(0, 16).replace("T", " "))} (${ref.reference.essais} essai(s)) :
+      ${d.conforme ? "aucun écart documentaire." : `${d.modifié} modifié(s), ${d.supprimé} supprimé(s), ${d.manquant} manquant(s), ${d.ajoutés} ajouté(s), ${d.doublons} en double.`}
+      Suivi : ${s.renseignés} résultat(s) renseigné(s) sur ${s.total}, ${s["Non conforme"]} réserve(s).</p>
+    ${ref.ecarts.length ? `<ul>${ref.ecarts.slice(0, 12).map(x => `<li><span class="mono">${esc(x.id)}</span> · ${esc(x.etat)}${x.modifications.length ? ` (${x.modifications.map(m => esc(m.champ)).join(", ")})` : ""}</li>`).join("")}</ul>` : ""}
+    <p class="aide">${esc(ref.avertissement)}</p></div>`;
 }
 function modaleReporterEssais(nature) {
   const m = ouvrirModale(`<div class="boite-tete"><h2>Reporter le cahier ${nature} rempli</h2><p>OGIAS lit la colonne Résultat de chaque feuille et montre ce qui changera. Rien n'est enregistré avant « Confirmer » ; une cellule vide ne change rien.</p></div>
@@ -750,6 +771,7 @@ function modaleReporterEssais(nature) {
     try { source = await lireFichier(ev.target);
       const r = await api("/api/essais/reporter", {nature, nom: source.nom, contenu: source.contenu});
       zone.innerHTML = `<p>${r.resultats.length} résultat(s) nouveau(x) ou modifié(s) · ${r.inchanges} inchangé(s) · ${r.vides} ligne(s) sans résultat.</p>
+        ${apercuReferenceEssais(r.reference)}
         ${r.erreurs.length ? `<div class="avert"><b>À corriger dans le fichier avant de reporter :</b><ul>${r.erreurs.slice(0, 12).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
         ${r.resultats.length ? `<table><thead><tr><th>Point</th><th>Avant</th><th>Reporté</th><th>Remarque</th></tr></thead><tbody>${r.resultats.slice(0, 200).map(x => `<tr><td class="mono">${esc(x.nom)}</td><td>${esc(x.avant || "—")}</td><td><span class="badge ${x.resultat === "Conforme" ? "b-ok" : x.resultat === "Non conforme" ? "b-err" : "b-n"}">${esc(x.resultat)}</span></td><td>${esc(x.remarque || "")}</td></tr>`).join("")}</tbody></table>` : ""}`;
       ok.disabled = !!r.erreurs.length || !r.resultats.length;
@@ -1484,7 +1506,8 @@ function modaleApprendreFormat(recharger) {
     types: Object.fromEntries(cles.map(n => [n, zone.querySelector(`#fa-type-${n}`).value])),
     sens: Object.fromEntries(cles.map(n => [n, zone.querySelector(`#fa-sens-${n}`).value])),
     alarme: zone.querySelector("#fa-alarme-oui") ? {oui: zone.querySelector("#fa-alarme-oui").value, non: zone.querySelector("#fa-alarme-non").value} : null,
-    autres_feuilles: zone.querySelector("#fa-autres")?.value || "vider"}; };
+    autres_feuilles: zone.querySelector("#fa-autres")?.value || "vider",
+    encodage: zone.querySelector("#fa-encodage")?.dataset.choisi ? zone.querySelector("#fa-encodage").value : ""}; };   // choix explicite seulement
   const corps = extra => ({fichier: source.nom, contenu: source.contenu, nature: m.querySelector("#fa-nature").value, entete_index: analyse ? zone.querySelector("#fa-entete")?.value : "",
                            feuille: analyse ? zone.querySelector("#fa-feuille")?.value || "" : "", ...extra});
   const ligne = (id, t) => spec().cles.map(n => `<td><input id="fa-${id}-${n}" class="mono" maxlength="60" value="${esc(t[n] || "")}" aria-label="${id} ${n}"></td>`).join("");
@@ -1495,6 +1518,7 @@ function modaleApprendreFormat(recharger) {
     zone.innerHTML = `<p class="aide">${xlsx ? `Classeur Excel · feuille « ${esc(a.feuille)} » · le classeur d'exemple sert de gabarit` : `${esc(a.encodage)} · séparateur « ${esc(a.separateur === "\t" ? "tabulation" : a.separateur)} » · ${a.guillemets ? "valeurs entre guillemets" : "sans guillemets"}`} · ${a.lignes_total} ligne(s) de données dans l'exemple</p>
       ${xlsx ? `<label for="fa-feuille">Feuille de la table</label><select id="fa-feuille">${a.feuilles.map(f => `<option ${f === a.feuille ? "selected" : ""}>${esc(f)}</option>`).join("")}</select>
        <label for="fa-autres">Autres feuilles du classeur (${a.feuilles.filter(f => f !== a.feuille).map(esc).join(", ") || "aucune"})</label><select id="fa-autres"><option value="vider">Vider sous leur première ligne : rien du projet d'exemple n'est livré (recommandé)</option><option value="conserver">Conserver telles quelles</option></select>` : ""}
+      ${xlsx ? "" : `<label for="fa-encodage">Encodage du fichier produit${a.encodage_certain ? "" : " (exemple sans accent : encodage supposé, à confirmer)"}</label><select id="fa-encodage">${[["utf-8", "UTF-8"], ["utf-8-sig", "UTF-8 avec BOM"], ["cp1252", "Windows-1252"]].map(([k, l]) => `<option value="${k}" ${k === a.encodage ? "selected" : ""}>${l}</option>`).join("")}</select>`}
       <label for="fa-entete">Ligne d'en-tête</label><select id="fa-entete">${a.lignes_entete.map(l => `<option value="${l.index}" ${l.index === a.entete_index ? "selected" : ""}>${l.index + 1} : ${esc(l.texte)}</option>`).join("")}</select>
       ${a.alertes.length ? `<div class="avert"><ul>${a.alertes.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
       <h3>Que contient chaque colonne ?</h3><table class="fa-colonnes"><thead><tr><th>Colonne de l'exemple</th><th>Valeurs de l'exemple</th><th>OGIAS y écrira</th></tr></thead><tbody>
@@ -1515,6 +1539,7 @@ function modaleApprendreFormat(recharger) {
     zone.querySelector("#fa-entete").onchange = analyser;
     if (zone.querySelector("#fa-feuille")) zone.querySelector("#fa-feuille").onchange = () => { zone.querySelector("#fa-entete").value = ""; analyserFeuille(); };
     zone.querySelector("#fa-apercu").onclick = apercu;
+    if (zone.querySelector("#fa-encodage")) zone.querySelector("#fa-encodage").onchange = ev => { ev.target.dataset.choisi = "1"; };
   };
   const analyser = async () => {
     const f = m.querySelector("#fa-fichier");
