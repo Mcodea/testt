@@ -8,6 +8,18 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Outil ouvert, lot O1 (07/12/2026)** (`docs/AUDIT_OUVERTURE.md`) : audit du propre à un client codé dans le
+  produit, puis neutralisation sans risque pour l'existant. Installation neuve : plus aucune commune d'un client ; un
+  seul lieu fictif « EXPL — Lieu d'exemple (à remplacer par vos lieux) ». Installation existante : lieux enregistrés
+  jamais modifiés ; la liste présentée d'office par les versions antérieures est conservée (et enregistrée) dès qu'un
+  ouvrage en emploie un code. Le standard livré s'appelle « Exemple OGIAS » (identifiant `standard-initial`
+  inchangé), décrit comme un exemple à copier et adapter ; ses briques sont « … d'exemple ». Le « regroupement » d'un
+  lieu (ancienne régie ESB / RESO / Autre) est libre. Aucune exception de codification d'un client n'est livrée ; la
+  règle d'abréviation est présentée comme un exemple. Interface : avis « exemple livré, définissez votre standard »
+  sous le choix du standard et en tête des Standards d'ingénierie, sans étape obligatoire. Textes, docstrings,
+  `LISEZ-MOI.md`, manuel, `REGLES_DE_NOMMAGE.md` et `docs/REFERENTIEL.md` reformulés ; historique non réécrit.
+  Sorties des ouvrages existants identiques à l'octet (empreintes relevées avant le lot). Le format des noms de
+  variables reste figé : plan du lot O2 documenté.
 - **Référentiel par client, lot 6 (07/12/2026)** (`docs/ARCHITECTURE_REFERENTIELS.md` § 17 à § 23) : préparation
   FAT (`genvar/essais_reference.py`). Chaque édition d'un cahier d'essais FAT ou SAT enregistre un document de
   référence figé dans `Essais/<ouvrage>/references/<génération>/` (identifiant de génération, date, auteur, référence

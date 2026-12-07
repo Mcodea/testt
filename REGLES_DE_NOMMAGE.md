@@ -4,7 +4,7 @@ Document généré par `outils/documenter_regles_nommage.py` depuis le code et l
 
 ## 1. Repères
 
-La charte de nommage est un réglage du client (Outils › Standards d'ingénierie). Charte OGIAS par défaut :
+La charte de nommage est un réglage propre à chaque utilisateur (Outils › Standards d'ingénierie). OGIAS livre seulement une charte d'EXEMPLE (standard « Exemple OGIAS »), à copier et adapter ; ce n'est pas une norme :
 
 - lieu : 4 lettres ou chiffres
 - type d'ouvrage : 2 lettres
@@ -16,7 +16,7 @@ Exemple : ouvrage **XTSTRV01**, équipement **XTSTRV01PM01** (longueur maximale 
 
 ## 2. Noms de variables
 
-Une variable se nomme **FAMILLE_REPÈRE_CODE** : la famille, le repère court de l'équipement dans l'ouvrage (sans le lieu), puis le code du signal du référentiel.
+Une variable se nomme **FAMILLE_REPÈRE_CODE** : la famille, le repère court de l'équipement dans l'ouvrage (sans le lieu), puis le code du signal du référentiel. Ce format, ses préfixes de familles et ses longueurs sont ceux de l'exemple livré ; ils ne sont pas encore réglables par standard (lot O2 prévu, voir `docs/AUDIT_OUVERTURE.md`).
 
 Exemple, pompe XTSTRV01PM01 :
 

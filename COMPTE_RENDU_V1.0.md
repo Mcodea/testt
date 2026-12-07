@@ -50,6 +50,14 @@ comparaison à la référence initiale, rapport documentaire) ; elle n'est pas u
 preuve de conformité fonctionnelle. L'avancement au tableau de conformité (§ 1) n'est pas réévalué par ces lots : ils
 répondent à des décisions postérieures au cahier des charges.
 
+Point du 07/12/2026, lot O1 « outil ouvert » (`docs/AUDIT_OUVERTURE.md`) : audit du propre à un client codé dans le
+produit (33 éléments classés : à retirer, à rendre réglable, exemple nommé, légitime), puis neutralisation de ce qui
+était sans risque. Une installation neuve ne contient plus aucune commune d'un client (un seul lieu fictif EXPL) ; le
+standard livré s'appelle « Exemple OGIAS » ; les installations existantes gardent leurs lieux ; les sorties des
+ouvrages anciens sont identiques à l'octet (empreintes relevées avant le lot). Restent figés et documentés : le
+format des noms de variables, ses préfixes et longueurs (lot O2), les défauts de classe automate et supervision, le
+nom historique du dossier de données. Suite complète : 1 412 tests réussis, 0 échec, 0 ignoré.
+
 ## 4. Mesures de performance
 
 Banc `bench/performance.py` : ouvrage synthétique de 300 équipements et 5 000 variables, aucune donnée réelle.

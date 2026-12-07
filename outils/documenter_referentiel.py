@@ -13,7 +13,10 @@ from genvar.catalogue import Catalogue, DOMAINES
 
 def main():
     cat = Catalogue.charger(chemins.fichier_catalogue_origine())
-    l = [f"# Référentiel SOREP livré — {cat.version}", "",
+    l = [f"# Référentiel métier d'exemple livré avec OGIAS — {cat.version}", "",
+         "Ce référentiel (types d'équipements, signaux, codes, règles) est un EXEMPLE pour démarrer, pas une norme : "
+         "chaque utilisateur crée, adapte et publie son propre référentiel (Outils › Référentiel métier, référentiels "
+         "par client).", "",
          f"{len(cat.types)} types · {len(cat.signaux)} signaux · {len(cat.regles)} règles. "
          "Document généré par `outils/documenter_referentiel.py` : ne pas modifier à la main.", "",
          "Lecture : **ES** = E/S physique (ET/ST/EA/SA) ; un signal fonctionnel avec « ← ES_x » est acquis ou "

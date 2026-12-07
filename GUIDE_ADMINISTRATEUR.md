@@ -41,6 +41,11 @@ Dossier de données par défaut :
 La variable d'environnement `SOREP_DATA_DIR` choisit un autre dossier (par exemple un dossier partagé par l'atelier,
 voir § 5).
 
+Ces noms (`SOREP`, `SOREP_DATA_DIR`) sont historiques : ils sont conservés pour que les installations existantes
+retrouvent leurs données et n'impliquent aucun client ni réglage particulier. Une installation neuve ne contient
+aucune donnée d'un client : un standard « Exemple OGIAS » et un lieu fictif d'exemple (EXPL), à remplacer par les
+vôtres (`docs/AUDIT_OUVERTURE.md`).
+
 | Élément | Contenu |
 | --- | --- |
 | `Projets/*.ouvrage.json` | Les ouvrages. |

@@ -1066,7 +1066,7 @@ function arbre() {
   const o = E.ouvrage, q = E.recherche.toLowerCase();
   const visibles = o.equipements.filter(e => !q || (e.pcf + " " + e.libelle + " " + e.type + " " + e.designation).toLowerCase().includes(q));
   const sel = (n, v) => E.sel.nature === n && E.sel.valeur === v ? " sel" : "";
-  const charte = o.format_repere === "12";        // charte ESB/RESO : repère sans sous-ensemble
+  const charte = o.format_repere === "12";        // format compact à 12 caractères : repère sans sous-ensemble
   const listeEq = (eqs, sansUf) => {
     let h = "", se = null;
     eqs.forEach(e => {
@@ -1210,6 +1210,7 @@ function vueGrille() {
    plan d'adressage, chaîne d'outils). Choisi à la création de l'ouvrage, copié dans l'ouvrage. Étape 2 : bibliothèques
    de plans d'adressage et de chaînes d'outils, création d'un standard, nouvelle version (motif), archivage. Aucune de
    ces actions ne modifie un ouvrage ; une brique ne se modifie pas (on en crée une autre). */
+const STANDARD_EXEMPLE = "standard-initial";        // ident technique stable du standard livré « Exemple OGIAS »
 function vueStandards() {
   Coque.ruban(null);
   const d = E.standards || {standards: [], familles: {}, bibliotheque: {}, choisissables: []};
@@ -1234,7 +1235,8 @@ function vueStandards() {
       ? `<span class="mono">${Object.entries(b.plages).map(([x, [deb, fin]]) => `${esc(x)} ${deb}–${fin}`).join(" · ")}</span>${b.decalage_modbus ? ` · décalage ${esc(String(b.decalage_modbus))}` : ""}`
       : `Supervision ${esc(b.supervision || "aucune")} · IHM ${esc(b.ihm || "aucune")}`}</td><td class="num">${b.standards}</td></tr>`).join("")}</tbody></table></div>`;
   $("#vue").innerHTML = `<section class="contenu standards">
-   <div class="std-intro"><p>Un standard d'ingénierie réunit les réglages d'un client : référentiel métier, charte de nommage, plan d'adressage et chaîne d'outils. On le choisit à la création d'un ouvrage ; l'ouvrage en garde une copie, qui ne change pas si le standard évolue ensuite. Plusieurs standards peuvent partager une même brique.</p></div>
+   <div class="std-intro"><p>Un standard d'ingénierie réunit les réglages d'un client : référentiel métier, charte de nommage, plan d'adressage et chaîne d'outils. On le choisit à la création d'un ouvrage ; l'ouvrage en garde une copie, qui ne change pas si le standard évolue ensuite. Plusieurs standards peuvent partager une même brique.</p>
+    <p class="std-exemple-avis">OGIAS est un outil ouvert : « Exemple OGIAS » et ses briques ne sont qu'un exemple livré pour démarrer, pas une norme. Chacun définit son propre standard : créez vos briques (charte de nommage, plan d'adressage, chaîne d'outils), puis « Nouveau standard… » ; vos lieux et listes se gèrent dans la fiche ouvrage (« Gérer les listes »).</p></div>
    <div class="std-grille">
     <div class="bloc std-liste"><div class="bloc-tete"><h2>Standards</h2><button type="button" class="prim" id="std-nouveau">Nouveau standard…</button></div>
      <table data-o-tableau="sans-selection" data-o-cle="standards"><thead><tr><th>Standard</th><th>Version</th><th>État</th><th>Ouvrages</th></tr></thead><tbody>
@@ -1880,6 +1882,10 @@ async function choixStandard(c) {
   const lie = E.ouvrage?.referentiel?.rattachement;
   if (ref) ref.textContent = lie && !lie.implicite ? `Référentiel de l'ouvrage : ${lie.nom} (déjà rattaché).`
     : choisi ? `Référentiel de l'ouvrage : ${referentielDuStandard(choisi)} (déterminé par le standard).` : "";
+  // Lot O1 : le standard livré n'est qu'un exemple ; le dire sans rien imposer (aucune étape obligatoire).
+  const avisExemple = c.querySelector("#standard-exemple");
+  if (avisExemple) avisExemple.innerHTML = choisi && choisi.ident === STANDARD_EXEMPLE
+    ? `Exemple livré avec OGIAS, à copier et adapter : définissez votre propre standard (codification, plan d'adressage, outils) dans <a href="#/standards">Outils › Standards d'ingénierie</a>.` : "";
   if (premiere && charteCourante().charte) detailOuvrage(c);
 }
 /* Appliquer un standard à un ouvrage existant (19/11) : seulement à la demande, après aperçu de ce qui change. */
@@ -1961,12 +1967,12 @@ function selectListe(id, label, valeur, options, vide = "— Non défini —") {
   const entries = options.map(o => typeof o === "string" ? {code: o, libelle: o} : o);
   const ancien = valeur && !entries.some(o => o.code === valeur) ? `<option value="${esc(valeur)}" selected>${esc(valeur)} (valeur historique)</option>` : "";
   const opt = o => `<option value="${esc(o.code)}" ${o.code === valeur ? "selected" : ""}>${esc(o.code)}${o.libelle && o.libelle !== o.code ? " — " + esc(o.libelle) : ""}</option>`;
-  // Les 15 communes restent classées par régie, sans introduire de fausses données d'ouvrage.
+  // Lieux classés par leur regroupement (choisi par l'utilisateur : exploitant, secteur...), « Autres lieux » en dernier.
+  const groupesLieux = [...new Set(entries.map(o => (o.regie || "AUTRE").toUpperCase()))].sort((a, b) => (a === "AUTRE") - (b === "AUTRE"));
   const choix = id === "lieu"
-    ? [["ESB", "Régie Eau Seine & Bièvre (ESB)"], ["RESO", "Régie RESO"], ["AUTRE", "Autres lieux"]]
-        .map(([code, nom]) => {
+    ? groupesLieux.map(code => {
           const lignes = entries.filter(o => (o.regie || "AUTRE").toUpperCase() === code);
-          return lignes.length ? `<optgroup label="${esc(nom)}">${lignes.map(opt).join("")}</optgroup>` : "";
+          return lignes.length ? `<optgroup label="${esc(code === "AUTRE" ? "Autres lieux" : code)}">${lignes.map(opt).join("")}</optgroup>` : "";
         }).join("")
     : id === "automate"
     // Sources classées : automate, télégestion, E/S déportées (catégories du référentiel d'identification).
@@ -2038,7 +2044,8 @@ function detailOuvrage(c) {
        </details>
        <div class="creation-champ creation-standard"><label for="standard-choix">Standard d'ingénierie</label><select id="standard-choix"><option value="">Chargement…</option></select>
          <small>Réglages du client copiés dans l'ouvrage à sa création. <a href="#/standards">Voir les standards</a></small>
-         <small class="rc-reference-creation" id="standard-referentiel" aria-live="polite"></small></div>
+         <small class="rc-reference-creation" id="standard-referentiel" aria-live="polite"></small>
+         <small class="std-exemple-avis" id="standard-exemple" aria-live="polite"></small></div>
       </div>` : `<div class="formulaire formulaire-ouvrage">
        ${selectListe("lieu", "Lieu", i.lieu, l.lieux, "— Sélectionner un lieu —")}
        <label for="type_ouvrage">Type d'ouvrage</label><select id="type_ouvrage"><option value="">— Sélectionner un type —</option>${l.types_ouvrage.map(t => `<option value="${esc(t.code)}" ${t.code === i.code_ouvrage ? "selected" : ""}>${esc(t.libelle)} (${esc(t.code)})</option>`).join("")}${ancienType}</select>
@@ -2734,14 +2741,14 @@ function modaleListes(groupe = "lieux", edition = "") {
   const old = enEdition ? (codeLibelle ? enEdition.code : enEdition) : "";
   const m = ouvrirModale(`<div class="boite-tete"><h2>Référentiel — identification de l'ouvrage</h2><p>Les changements de liste ne modifient jamais les ouvrages déjà enregistrés.</p></div>
     <div class="boite-corps"><div class="onglets-listes">${GROUPES_LISTES.map(([id, nom]) => `<button class="${groupe === id ? "active" : ""}" data-liste="${id}">${nom}</button>`).join("")}</div>
-    <div class="liste-config">${tab.length ? `<table><thead><tr><th>${codeLibelle ? "Code" : "Valeur"}</th>${codeLibelle ? `<th>${groupe === "lieux" ? "Commune" : "Libellé"}</th>` : ""}${groupe === "lieux" ? "<th>Régie</th>" : ""}${groupe === "automates" ? "<th>Catégorie</th>" : ""}<th>Actions</th></tr></thead><tbody>
-      ${tab.map(x => { const v = codeLibelle ? x.code : x; return `<tr><td class="mono">${esc(v)}</td>${codeLibelle ? `<td>${esc(x.libelle)}</td>` : ""}${groupe === "lieux" ? `<td>${esc(x.regie || "Autre")}</td>` : ""}${groupe === "automates" ? `<td>${esc(categorieSource(v))}</td>` : ""}<td><button data-edit-ref="${esc(v)}">Modifier</button> <button class="danger" data-sup-ref="${esc(v)}">Retirer</button></td></tr>`; }).join("")}</tbody></table>` : `<div class="vide-bloc">Liste vide : ajoutez la première valeur.</div>`}</div>
+    <div class="liste-config">${tab.length ? `<table><thead><tr><th>${codeLibelle ? "Code" : "Valeur"}</th>${codeLibelle ? `<th>${groupe === "lieux" ? "Nom du lieu" : "Libellé"}</th>` : ""}${groupe === "lieux" ? "<th>Regroupement</th>" : ""}${groupe === "automates" ? "<th>Catégorie</th>" : ""}<th>Actions</th></tr></thead><tbody>
+      ${tab.map(x => { const v = codeLibelle ? x.code : x; return `<tr><td class="mono">${esc(v)}</td>${codeLibelle ? `<td>${esc(x.libelle)}</td>` : ""}${groupe === "lieux" ? `<td>${esc((x.regie || "AUTRE").toUpperCase() === "AUTRE" ? "—" : x.regie)}</td>` : ""}${groupe === "automates" ? `<td>${esc(categorieSource(v))}</td>` : ""}<td><button data-edit-ref="${esc(v)}">Modifier</button> <button class="danger" data-sup-ref="${esc(v)}">Retirer</button></td></tr>`; }).join("")}</tbody></table>` : `<div class="vide-bloc">Liste vide : ajoutez la première valeur.</div>`}</div>
     <h3>${enEdition ? "Modifier une valeur" : "Ajouter une valeur"}</h3><div class="champs">
-      ${groupe === "lieux" ? `<label for="ref-libelle">Commune</label><input id="ref-libelle" value="${esc(enEdition ? enEdition.libelle : "")}" maxlength="100" placeholder="ex. Athis-Mons">` : ""}
-      <label for="ref-code">${codeLibelle ? "Code" : "Valeur"}</label><div class="code-lieu"><input id="ref-code" value="${esc(old)}" ${groupe === "lieux" ? 'maxlength="8" style="text-transform:uppercase" placeholder="4 lettres (charte OGIAS)"' : groupe === "types_ouvrage" ? 'maxlength="8" style="text-transform:uppercase" placeholder="2 lettres (charte OGIAS)"' : 'maxlength="100"'}>${groupe === "lieux" ? '<span class="aide" id="ref-prop">Le code est proposé par la charte à partir du nom de la commune.</span>' : ""}</div>
+      ${groupe === "lieux" ? `<label for="ref-libelle">Nom du lieu</label><input id="ref-libelle" value="${esc(enEdition ? enEdition.libelle : "")}" maxlength="100" placeholder="ex. nom de la commune ou du site">` : ""}
+      <label for="ref-code">${codeLibelle ? "Code" : "Valeur"}</label><div class="code-lieu"><input id="ref-code" value="${esc(old)}" ${groupe === "lieux" ? 'maxlength="8" style="text-transform:uppercase" placeholder="code selon votre charte (exemple : 4 caractères)"' : groupe === "types_ouvrage" ? 'maxlength="8" style="text-transform:uppercase" placeholder="code selon votre charte (exemple : 2 lettres)"' : 'maxlength="100"'}>${groupe === "lieux" ? '<span class="aide" id="ref-prop">Un code est proposé à partir du nom (règle d’abréviation d’exemple) ; vous restez libre de saisir le vôtre.</span>' : ""}</div>
       ${groupe === "automates" ? `<label for="ref-regie">Catégorie</label><select id="ref-regie">${CATEGORIES_SOURCES.map(c => `<option ${categorieSource(old) === c ? "selected" : ""}>${c}</option>`).join("")}</select>` : ""}
       ${groupe === "types_ouvrage" ? `<label for="ref-libelle">Libellé</label><input id="ref-libelle" value="${esc(enEdition ? enEdition.libelle : "")}" maxlength="100">` : ""}
-      ${groupe === "lieux" ? `<label>Régie</label><select id="ref-regie"><option value="ESB" ${(enEdition?.regie || "AUTRE").toUpperCase() === "ESB" ? "selected" : ""}>ESB</option><option value="RESO" ${(enEdition?.regie || "AUTRE").toUpperCase() === "RESO" ? "selected" : ""}>RESO</option><option value="AUTRE" ${(enEdition?.regie || "AUTRE").toUpperCase() === "AUTRE" ? "selected" : ""}>Autre</option></select>` : ""}
+      ${groupe === "lieux" ? `<label for="ref-regie">Regroupement</label><input id="ref-regie" list="ref-regroupements" maxlength="40" style="text-transform:uppercase" value="${esc((enEdition?.regie || "AUTRE").toUpperCase() === "AUTRE" ? "" : enEdition.regie)}" placeholder="facultatif : exploitant, secteur..."><datalist id="ref-regroupements">${[...new Set(tab.map(x => (x.regie || "AUTRE").toUpperCase()).filter(x => x !== "AUTRE"))].map(x => `<option value="${esc(x)}">`).join("")}</datalist>` : ""}
     </div><div class="erreur-form" id="ref-err"></div></div>
     <div class="boite-pied"><span class="gauche">Les anciennes valeurs restent dans les projets.</span>${enEdition ? '<button id="ref-annuler">Annuler la modification</button>' : ""}<button data-fermer>Fermer</button><button id="ref-ok" class="prim">${enEdition ? "Enregistrer" : "Ajouter"}</button></div>`, true);
   const actualiser = async () => { E.listes = await api("/api/listes-ouvrage"); if (E.vue === "ouvrage") await recharger(); modaleListes(groupe); };
@@ -2759,14 +2766,14 @@ function modaleListes(groupe = "lieux", edition = "") {
     catch (e) { m.querySelector("#ref-err").textContent = e.message; }
   };
 }
-// Proposition du code lieu selon la charte (règle d'abréviation, exceptions, doublons refusés).
+// Proposition du code lieu (règle d'abréviation d'exemple, doublons refusés) : une aide, jamais une obligation.
 function proposerCodeLieu(m, ancien) {
   const lib = m.querySelector("#ref-libelle"), code = m.querySelector("#ref-code"), aide = m.querySelector("#ref-prop");
   let auto = "", minuterie = null, demande = 0;
   const afficher = r => {
-    if (!r.code) { aide.className = "aide"; aide.textContent = r.message || "Saisissez le nom de la commune."; return; }
+    if (!r.code) { aide.className = "aide"; aide.textContent = r.message || "Saisissez le nom du lieu."; return; }
     if (!code.value || code.value.toUpperCase() === auto) { code.value = r.code; auto = r.code; }
-    const origine = r.origine === "exception" ? "exception validée de la charte" : "règle de la charte";
+    const origine = r.origine === "exception" ? "exception enregistrée" : "règle d'abréviation d'exemple";
     if (r.conflit) {
       aide.className = "aide al";
       aide.innerHTML = `${esc(r.code)} (${origine}) est déjà utilisé. Codes libres : ${r.variantes.map(v => `<button type="button" class="lien" data-var="${esc(v)}">${esc(v)}</button>`).join(" ") || "aucun, saisissez un code"}`;
@@ -2844,7 +2851,7 @@ function modaleEquipement(eq, ufDefaut, depuisCatalogue) {
       <label>Modèle</label><select id="q-modele"></select>
       <label>Unité fonctionnelle</label><select id="q-uf"><option value="">— aucune (hors UF) —</option>${o.unites.map(u => `<option value="${esc(u.code)}">${esc(u.code)} — ${esc(u.libelle)}</option>`).join("")}</select>
       <label>Sous-ensemble</label><input id="q-se" maxlength="2" list="liste-se2" style="text-transform:uppercase" placeholder="${o.format_repere === "12" ? "facultatif" : "ex. P1"}">
-      ${o.format_repere === "12" ? '<span class="aide">Regroupement dans l’inventaire : n’entre pas dans le repère (charte ESB / RESO).</span>' : ""}
+      ${o.format_repere === "12" ? '<span class="aide">Regroupement dans l’inventaire : n’entre pas dans le repère (format à 12 caractères).</span>' : ""}
       <label>Numéro</label><input id="q-num" maxlength="2" placeholder="01">
       ${eq ? "" : `<label for="q-qte">Quantité</label><input id="q-qte" type="number" min="1" max="50" value="1" aria-describedby="q-qte-aide"><span class="aide" id="q-qte-aide">Plus de 1 : crée plusieurs équipements du même type, à partir de ce numéro (ou du premier libre), avec le même libellé.</span>`}
       <label>Libellé</label><input id="q-lib" maxlength="32" placeholder="32 caractères au plus">

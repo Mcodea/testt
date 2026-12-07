@@ -1,4 +1,8 @@
-"""Emplacements des données SOREP.
+"""Emplacements des données d'OGIAS.
+
+Le dossier par défaut (« SOREP/GenerateurVariables_Atelier ») et la variable SOREP_DATA_DIR portent un nom historique :
+ils sont CONSERVÉS tels quels pour que les installations existantes retrouvent leurs données (lot O1,
+docs/AUDIT_OUVERTURE.md). Ce nom n'implique aucun client ni réglage particulier.
 
 La distribution vierge démarre dans un espace de travail propre, séparé des
 anciens essais : aucun ouvrage ni catalogue utilisateur n'est importé au

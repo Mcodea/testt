@@ -53,13 +53,17 @@ def generer() -> str:
          f"Document généré par `outils/documenter_regles_nommage.py` depuis le code et le référentiel livrés "
          f"(« {cat.version} ») : ne pas modifier à la main. Les exemples sont fictifs (lieu XTST).", "",
          "## 1. Repères", "",
-         "La charte de nommage est un réglage du client (Outils › Standards d'ingénierie). Charte OGIAS par défaut :", ""]
+         "La charte de nommage est un réglage propre à chaque utilisateur (Outils › Standards d'ingénierie). OGIAS "
+         "livre seulement une charte d'EXEMPLE (standard « Exemple OGIAS »), à copier et adapter ; ce n'est pas une "
+         "norme :", ""]
     l += [f"- {x}" for x in charte.decrire(c)]
     l += ["", f"Exemple : ouvrage **{ex['ouvrage']}**, équipement **{ex['equipement']}** "
           f"(longueur maximale d'un repère : {charte.LONGUEUR_MAX_REPERE} caractères).", ""]
     l += ["## 2. Noms de variables", "",
           "Une variable se nomme **FAMILLE_REPÈRE_CODE** : la famille, le repère court de l'équipement dans l'ouvrage "
-          "(sans le lieu), puis le code du signal du référentiel.", "",
+          "(sans le lieu), puis le code du signal du référentiel. Ce format, ses préfixes de familles et ses longueurs "
+          "sont ceux de l'exemple livré ; ils ne sont pas encore réglables par standard (lot O2 prévu, voir "
+          "`docs/AUDIT_OUVERTURE.md`).", "",
           f"Exemple, pompe {repere} :", "", "| Famille | Signification | Nom produit |", "|---|---|---|"]
     for f in familles:
         if f in exemples:

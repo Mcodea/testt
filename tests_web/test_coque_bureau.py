@@ -401,7 +401,7 @@ class TestCoqueBureau(ServeurNavigateur):
         self.api('/api/ouvrir', {'chemin': str(self.projet)})
         self.api('/api/outils/action', {'ihm': 'Vijeo Designer'})
         self.page.reload(wait_until='networkidle')                      # même adresse : rechargement explicite
-        self.page.wait_for_function("() => document.querySelector('.outils-standard')?.innerText.includes('Standard initial')")
+        self.page.wait_for_function("() => document.querySelector('.outils-standard')?.innerText.includes('Exemple OGIAS')")
         self.assertIn('IHM : Vijeo Designer', self.page.locator('.outils-standard').inner_text())
 
     def test_standards_bibliotheque_et_application(self):

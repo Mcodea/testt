@@ -1129,3 +1129,28 @@ generation, repere, nom}`. Rapport d'un retour (`rapport.json`) : `format` `ogia
 - Stockage collaboratif multiposte : interface documentée (§ 14.8), non implémentée.
 - Listes techniques de la fiche ouvrage non transportées par les packages (§ 14.10).
 - `ouvrages_utilisant()` et `standards.utilisation()` comptent tous les référentiels (§ 11.6, § 13.7).
+
+## 24. Lot O1 : outil ouvert, réglages livrés présentés comme un exemple (07/12/2026)
+
+Audit et plan complets : `docs/AUDIT_OUVERTURE.md`. Principe : OGIAS n'embarque la norme d'aucun client ; ce qui est
+livré est un exemple nommé, chacun définit son standard.
+
+- **Socle des listes de la fiche ouvrage** (`sorep_web/referentiel_ouvrage.py`) : `DEFAUT["lieux"]` ne contient plus
+  que `LIEU_EXEMPLE` (EXPL, fictif). Les 15 communes historiques (`COMMUNES_HISTORIQUES`) ne servent plus qu'à la
+  compatibilité. Lecture sans fichier (`_sans_fichier`) : aucun ouvrage → listes livrées, rien d'écrit ; des ouvrages
+  (projets et corbeille) → liste historique si l'un d'eux emploie un de ses codes (ou un code du 6 novembre), sinon
+  listes livrées, et dans les deux cas la liste est **enregistrée** pour ne plus jamais basculer. Un fichier enregistré
+  n'est jamais modifié par ce lot ; s'il n'a pas de clé `lieux`, la liste historique s'applique. Les lieux restent
+  communs à tous les référentiels (§ 13).
+- **Regroupement d'un lieu** : la clé `regie` est conservée, mais sa valeur est libre (1 à 40 caractères) au lieu de
+  l'énumération ESB / RESO / AUTRE.
+- **Standards** (`genvar/standards.py`) : le standard livré `standard-initial` s'appelle « Exemple OGIAS », ses
+  briques « … d'exemple » ; identifiants inchangés. Renommage d'affichage d'un fichier existant par
+  `_presenter_exemple`, seulement sur les noms et la description d'origine, sans écriture à la lecture. Les ouvrages
+  gardent la référence copiée à leur création.
+- **Codification** (`genvar/codification.py`) : règle d'abréviation conservée comme exemple ; aucune exception livrée.
+- **Inchangé** : moteurs de génération (empreintes à l'octet, `tests/test_ouverture_o1.py`), charte d'exemple et
+  format « 12 », dossier de données `SOREP/GenerateurVariables_Atelier` et `SOREP_DATA_DIR` (noms historiques gardés
+  pour retrouver les données).
+- **Lot O2** (prévu) : brique « nommage des variables » du standard (modèles à jetons, préfixes, séparateur, casse,
+  longueurs par outil cible, collisions), défaut identique à l'octet au nommage actuel (`docs/AUDIT_OUVERTURE.md` § 4).

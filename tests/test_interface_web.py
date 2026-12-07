@@ -48,20 +48,22 @@ class TestInterfaceWeb(unittest.TestCase):
             return e.code, json.loads(e.read())
 
     def test_z_communes_reference_et_selection_http(self):
-        """Test bout-en-bout de la liste préchargée via l'API web, sans ouvrage réel."""
+        """Test bout-en-bout de la liste préchargée via l'API web, sans ouvrage réel. Lot O1 : la liste livrée ne
+        contient que le lieu fictif d'exemple (plus les 15 communes d'un client) ; le lieu de l'essai est déclaré."""
         code, resultat = self.appel("/api/listes-ouvrage")
         self.assertEqual(code, 200)
-        self.assertGreaterEqual(len(resultat["lieux"]), 15)
-        self.assertEqual(sum(x["regie"] == "ESB" for x in resultat["lieux"]), 11)
-        self.assertEqual(sum(x["regie"] == "RESO" for x in resultat["lieux"]), 4)
+        self.assertEqual([x["code"] for x in resultat["lieux"]], ["EXPL"])
+        self.assertFalse({x["regie"] for x in resultat["lieux"]} & {"ESB", "RESO"})
+        self.assertEqual(self.appel("/api/listes-ouvrage/action", {"action": "ajouter", "groupe": "lieux",
+                                                                  "code": "XTSZ", "libelle": "Lieu fictif"})[0], 200)
         self.assertEqual(self.appel("/api/nouveau", {"mode": "Neuf"})[0], 200)
-        self.assertEqual(self.appel("/api/identification/selection", {"champ":"lieu", "valeur":"MRGS"})[0], 200)
+        self.assertEqual(self.appel("/api/identification/selection", {"champ":"lieu", "valeur":"XTSZ"})[0], 200)
         self.assertEqual(self.appel("/api/identification/type", {"code":"RV"})[0], 200)
         code, ouvrage = self.appel("/api/ouvrage")
-        self.assertEqual((ouvrage["identification"]["lieu"], ouvrage["prefixe"]), ("MRGS", "MRGSRV"))
+        self.assertEqual((ouvrage["identification"]["lieu"], ouvrage["prefixe"]), ("XTSZ", "XTSZRV"))
         self.assertEqual(self.appel("/api/accueil")[1]["ouvrages"], [])  # aucune création implicite
         self.assertEqual(self.appel("/api/fiche-ouvrage", {"action": "creer", "identification": {
-            "lieu":"MRGS", "code_ouvrage":"RV", "numero_ouvrage":"01", "libelle":"Ouvrage de test", "automate":"",
+            "lieu":"XTSZ", "code_ouvrage":"RV", "numero_ouvrage":"01", "libelle":"Ouvrage de test", "automate":"",
             "localisation":"", "communication":"", "revision":"A"}})[0], 200)
         ouvrage = self.appel("/api/ouvrage")[1]
         # Nettoyage du projet FICTIF utilisé uniquement par cet essai HTTP.

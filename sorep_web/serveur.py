@@ -2421,7 +2421,7 @@ class Application:
         c = self._charte_cible()
         if c is None:                                 # charte OGIAS : saisie d'avant, écart connu compris
             motifs = {"lieu": charte.LIEU_SAISIE, "code_ouvrage": charte.CODE_OUVRAGE_SAISIE, "numero_ouvrage": charte.NUMERO_OUVRAGE}
-            messages = {"lieu": "Le lieu fait 4 caractères (lettres ou chiffres), ex. ATMS.",
+            messages = {"lieu": "Le lieu fait 4 caractères (lettres ou chiffres), ex. EXPL.",
                         "code_ouvrage": "Le code ouvrage fait 2 caractères, ex. RV.", "numero_ouvrage": "Numéro d’ouvrage invalide : 01 à 99."}
         else:
             motifs = {k: charte.motif(c, k) for k in ("lieu", "code_ouvrage", "numero_ouvrage")}
@@ -2452,7 +2452,7 @@ class Application:
     def _equipement_depuis(self, d, base=None):
         se = (d.get("se") or "").strip().upper()
         if not se and self.s.ouvrage.format_repere == "12":
-            se = "00"                                   # charte ESB/RESO : le sous-ensemble n'entre pas dans le repère
+            se = "00"                                   # format à 12 caractères : le sous-ensemble n'entre pas dans le repère
         if not charte.conforme(charte.SOUS_ENSEMBLE, se):
             raise RegleMetier("Sous-ensemble : 2 caractères (ex. 11, E0, P1).")
         if se not in {x.code for x in self.s.ouvrage.sous_ensembles}:

@@ -83,7 +83,8 @@ def decouper_repere(rep, charte_12):
     """(préfixe d'ouvrage, sous-ensemble, fin type+numéro) selon le format du repère.
 
     - 14 caractères : préfixe 8 + sous-ensemble 2 + type/numéro 4 (ouvrages numérotés avant le 9 novembre) ;
-    - 12 caractères, ouvrage à la charte ESB/RESO : préfixe 8 + type/numéro 4, sans sous-ensemble
+    - 12 caractères, ouvrage au format compact (charte d'exemple, `format_repere` « 12 ») : préfixe 8 + type/numéro 4,
+      sans sous-ensemble
       (le sous-ensemble est alors « 00 », simple regroupement) ;
     - 12 caractères, ouvrage historique : préfixe 6 + sous-ensemble 2 + type/numéro 4."""
     if len(rep) == 14:
@@ -126,7 +127,7 @@ def analyser(feuilles, session):
             resultat.append(l)
             continue
         elif charte and len(rep) == 14:
-            l.etat, l.motif = "à coder", ("repère à 14 caractères (avec sous-ensemble) : la charte ESB/RESO "
+            l.etat, l.motif = "à coder", ("repère à 14 caractères (avec sous-ensemble) : le format de l'ouvrage "
                                           "en compte 12 ; à recoder, aucun renommage automatique")
             resultat.append(l)
             continue
@@ -143,7 +144,7 @@ def analyser(feuilles, session):
         l.type, l.numero = typ or "", num or ""
         t = session.modeles["types"].get(l.type)
         modele_fichier = g(r, "modele")
-        # Le modèle doit exister dans le référentiel SOREP ; un nom venu du fichier n'est jamais créé d'office.
+        # Le modèle doit exister dans le référentiel métier ; un nom venu du fichier n'est jamais créé d'office.
         l.modele = modele_fichier if (t and modele_fichier in t["modeles"]) else ""
         if not l.modele and t and len(t["modeles"]) == 1:
             l.modele = t["modeles"][0]

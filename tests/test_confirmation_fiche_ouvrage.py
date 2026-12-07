@@ -10,7 +10,7 @@ from genvar.session import RegleMetier
 from sorep_web.serveur import Application
 
 
-def donnees(lieu="MRGS", code="RV", libelle="Ouvrage de recette fictif", **kw):
+def donnees(lieu="XTST", code="RV", libelle="Ouvrage de recette fictif", **kw):
     d = {"lieu": lieu, "code_ouvrage": code, "numero_ouvrage": "01", "libelle": libelle,
          "automate": "Sch - M580", "localisation": "", "communication": "Modbus TCP/IP",
          "revision": "A"}
@@ -24,6 +24,8 @@ class TestConfirmationFicheOuvrage(unittest.TestCase):
         self.env = patch.dict(os.environ, {"SOREP_DATA_DIR": self.temp.name})
         self.env.start()
         self.app = Application()
+        # Lot O1 : aucune commune d'un client n'est livrée ; le lieu fictif de la recette est déclaré explicitement.
+        self.app.listes_ouvrage_action({"action": "ajouter", "groupe": "lieux", "code": "XTST", "libelle": "Lieu fictif"})
         self.app.nouveau({"mode": "Neuf"})
 
     def tearDown(self):
@@ -34,7 +36,7 @@ class TestConfirmationFicheOuvrage(unittest.TestCase):
         return self.app.fiche_ouvrage({"action": action, "identification": donnees(**kw)})
 
     def test_creation_non_implicite(self):
-        self.app.identifier_selection({"champ": "lieu", "valeur": "MRGS"})
+        self.app.identifier_selection({"champ": "lieu", "valeur": "XTST"})
         self.app.identifier_type({"code": "RV"})
         self.app.definir({"champ": "libelle", "valeur": "Test non confirmé"})
         self.assertTrue(self.app.ouvrage({})["creation_en_attente"])
@@ -42,7 +44,7 @@ class TestConfirmationFicheOuvrage(unittest.TestCase):
         self.assertFalse(self.app.s.chemin)
 
     def test_annulation_n_enregistre_rien(self):
-        self.app.identifier_selection({"champ": "lieu", "valeur": "MRGS"})
+        self.app.identifier_selection({"champ": "lieu", "valeur": "XTST"})
         self.app.identifier_type({"code": "RV"})
         self.app.fermer({})
         self.assertEqual(projets.lister(), [])
@@ -77,7 +79,7 @@ class TestConfirmationFicheOuvrage(unittest.TestCase):
     def test_creer_ouvrage_explicite(self):
         fin = self.save("creer")
         self.assertEqual(fin["statut"], "En cours")
-        self.assertEqual(self.app.ouvrage({})["prefixe"], "MRGSRV01")
+        self.assertEqual(self.app.ouvrage({})["prefixe"], "XTSTRV01")
         self.assertTrue(Path(fin["chemin"]).is_file())
         self.assertFalse(self.app.ouvrage({})["creation_en_attente"])
         self.assertEqual(len(projets.lister()), 1)

@@ -1,4 +1,11 @@
-"""Régression liste de communes, codification 4 caractères, migration sans perte."""
+"""Régression de la liste des lieux, codification 4 caractères, migration sans perte.
+
+Lot O1 (07/12/2026, outil ouvert) : une installation neuve ne propose plus les 15 communes d'un client mais un seul
+lieu fictif d'exemple ; ces communes ne servent plus qu'à la compatibilité des installations existantes
+(`COMMUNES_HISTORIQUES`). Les tests ci-dessous vérifient le même comportement (liste, repère, ajout, suppression,
+migration, ancienne valeur) sur l'exemple ou sur un lieu ajouté explicitement ; le regroupement d'un lieu (ancienne
+« régie » limitée à ESB / RESO / Autre) est désormais un texte libre.
+"""
 import json
 import os
 import tempfile
@@ -19,32 +26,37 @@ class TestCommunes(unittest.TestCase):
         self.p.stop()
         self.tmp.cleanup()
 
-    def test_quinze_communes_regies_et_codes_uniques(self):
+    def test_installation_neuve_lieu_exemple_et_liste_historique_intacte(self):
         lieux = ref.lire()["lieux"]
-        self.assertEqual(len(lieux), 15)
-        self.assertEqual(sum(x["regie"] == "ESB" for x in lieux), 11)
-        self.assertEqual(sum(x["regie"] == "RESO" for x in lieux), 4)
-        self.assertEqual(len({x["code"] for x in lieux}), 15)
-        self.assertTrue(all(len(x["code"]) == 4 and x["code"].isalpha() for x in lieux))
-        self.assertEqual(next(x for x in lieux if x["libelle"] == "Morangis")["code"], "MRGS")
+        self.assertEqual(lieux, [ref.LIEU_EXEMPLE])
+        self.assertIn("exemple", lieux[0]["libelle"].lower())
+        historiques = ref.COMMUNES_HISTORIQUES                 # compatibilité : 15 codes uniques de 4 lettres
+        self.assertEqual(len(historiques), 15)
+        self.assertEqual(len({x["code"] for x in historiques}), 15)
+        self.assertTrue(all(len(x["code"]) == 4 and x["code"].isalpha() for x in historiques))
+        self.assertEqual(next(x for x in historiques if x["libelle"] == "Morangis")["code"], "MRGS")
 
-    def test_lieu_exemple_morg_repere(self):
+    def test_lieu_exemple_repere(self):
         app = Application()
         app.nouveau({"mode": "Neuf"})
-        app.identifier_selection({"champ": "lieu", "valeur": "MRGS"})
+        app.identifier_selection({"champ": "lieu", "valeur": "EXPL"})
         app.identifier_type({"code": "RV"})
-        self.assertEqual(app.ouvrage({})["prefixe"], "MRGSRV")
+        self.assertEqual(app.ouvrage({})["prefixe"], "EXPLRV")
         self.assertEqual(app.ouvrage({})["equipements"], [])
 
-    def test_lieu_personnalise_rattache_a_regie(self):
-        result = ref.modifier("ajouter", "lieux", "ZZZZ", "Lieu complémentaire", regie="RESO")
-        self.assertIn({"code": "ZZZZ", "libelle": "Lieu complémentaire", "regie": "RESO"}, result["lieux"])
+    def test_lieu_personnalise_rattache_a_un_regroupement_libre(self):
+        result = ref.modifier("ajouter", "lieux", "ZZZZ", "Lieu complémentaire", regie="Secteur nord")
+        self.assertIn({"code": "ZZZZ", "libelle": "Lieu complémentaire", "regie": "SECTEUR NORD"}, result["lieux"])
+        result = ref.modifier("ajouter", "lieux", "ZZZY", "Lieu sans regroupement")
+        self.assertIn({"code": "ZZZY", "libelle": "Lieu sans regroupement", "regie": "AUTRE"}, result["lieux"])
         with self.assertRaises(RegleMetier):
             ref.modifier("ajouter", "lieux", "TROP-LONG", "Lieu invalide")
         with self.assertRaises(RegleMetier):
-            ref.modifier("ajouter", "lieux", "ABCD", "Lieu 2", regie="INCONNUE")
+            ref.modifier("ajouter", "lieux", "ABCD", "Lieu 2", regie="A;B")
         with self.assertRaises(RegleMetier):
-            ref.modifier("ajouter", "lieux", "ABCD", "Arcueil")
+            ref.modifier("ajouter", "lieux", "ABCD", "Lieu 2", regie="X" * 41)
+        with self.assertRaises(RegleMetier):
+            ref.modifier("ajouter", "lieux", "ABCD", "Lieu complémentaire")
 
     def test_migration_v1_ajoute_sans_remplacer(self):
         os.makedirs(os.path.dirname(ref.chemin()), exist_ok=True)
@@ -59,11 +71,13 @@ class TestCommunes(unittest.TestCase):
         self.assertEqual(len(ref.lire()["lieux"]), 16)
 
     def test_une_suppression_ne_reapparait_pas(self):
-        ref.modifier("supprimer", "lieux", ancien="VLJF")
-        self.assertNotIn("VLJF", {x["code"] for x in ref.lire()["lieux"]})
+        ref.modifier("supprimer", "lieux", ancien="EXPL")
+        self.assertNotIn("EXPL", {x["code"] for x in ref.lire()["lieux"]})
+        self.assertEqual(ref.lire()["lieux"], [])               # ni l'exemple, ni aucun lieu d'un client
         self.assertEqual(ref.lire()["version"], ref.VERSION)
 
     def test_ancienne_valeur_lieu_reste_dans_projet(self):
+        ref.modifier("ajouter", "lieux", "ORLY", "Orly", regie="ESB")   # lieu déclaré par l'utilisateur
         app=Application()
         app.nouveau({"mode":"Neuf"})
         app.identifier_selection({"champ":"lieu", "valeur":"ORLY"})

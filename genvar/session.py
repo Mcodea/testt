@@ -433,7 +433,7 @@ class Session:
         décision du 5 novembre) ; l'option reste modifiable par ouvrage."""
         self.ouvrage, self.chemin, self.modifie = Ouvrage(), None, False
         self.ouvrage.lieu_dans_le_nom = lieu_dans_le_nom
-        self.ouvrage.format_repere = "12"             # charte ESB/RESO : ATMSRV01HV01
+        self.ouvrage.format_repere = "12"             # format compact d'exemple (sans sous-ensemble) : EXPLRV01HV01
         if self._referentiel != chemins.REFERENTIEL_DEFAUT:   # sans ouvrage : référentiel par défaut (lot 2)
             self._charger_referentiel(chemins.REFERENTIEL_DEFAUT)
         self.catalogue = copy.deepcopy(self._catalogue_commun)
@@ -1048,7 +1048,7 @@ class Session:
 
     # ================================================================== référentiel des modèles
     def types_disponibles(self):
-        """Types proposés à la création d'un équipement : référentiel des modèles + types du catalogue SOREP."""
+        """Types proposés à la création d'un équipement : référentiel des modèles + types du catalogue livré."""
         types = {}
         for code, t in self.modeles["types"].items():
             if t.get("archive"):                       # type archivé : non proposé aux nouveaux équipements

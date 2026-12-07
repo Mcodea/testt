@@ -1,5 +1,11 @@
-"""Charte de codification ESB / RESO : code lieu par règle, exceptions, doublons, migration des
-codes proposés le 6 novembre (remplacés seulement s'ils ne sont utilisés par aucun ouvrage)."""
+"""Règle d'abréviation d'exemple du code lieu (issue de la première charte réelle appliquée) : code par règle,
+exceptions, doublons, migration des codes proposés le 6 novembre (remplacés seulement s'ils ne sont utilisés par
+aucun ouvrage).
+
+Lot O1 (07/12/2026) : l'exception « Cachan → CACH », décision propre à un client, n'est plus livrée (EXCEPTIONS vide) ;
+le mécanisme d'exception reste vérifié avec une exception posée par le test. Les 15 communes ne sont plus une liste
+livrée : le doublon signalé par HTTP se vérifie sur un lieu déclaré par le test.
+"""
 import json
 import os
 import tempfile
@@ -11,7 +17,7 @@ from genvar.modele import Ouvrage
 from sorep_web import referentiel_ouvrage as ref
 from sorep_web.serveur import Application
 
-VALIDES = {"Arcueil": "ARCL", "Athis-Mons": "ATMS", "Cachan": "CACH", "Chevilly-Larue": "CVLR",
+VALIDES = {"Arcueil": "ARCL", "Athis-Mons": "ATMS", "Chevilly-Larue": "CVLR",
            "Fresnes": "FRSN", "Gentilly": "GTLY", "Ivry-sur-Seine": "IVSN", "Le Kremlin-Bicêtre": "KRBC",
            "Orly": "ORLY", "Villejuif": "VLJF", "Vitry-sur-Seine": "VTSN", "Morangis": "MRGS",
            "Paray-Vieille-Poste": "PVPS", "Savigny-sur-Orge": "SVOR", "Villeneuve-Saint-Georges": "VSGR"}
@@ -20,14 +26,21 @@ VALIDES = {"Arcueil": "ARCL", "Athis-Mons": "ATMS", "Cachan": "CACH", "Chevilly-
 class TestRegleCodeLieu(unittest.TestCase):
     def test_seize_codes_valides(self):
         self.assertEqual({n: c.code_propose(n) for n in VALIDES}, VALIDES)
+        self.assertEqual(c.code_propose("Cachan"), "")           # sans exception livrée : saisie à la main
 
     def test_registre_initial_conforme_a_la_regle(self):
-        for x in ref.COMMUNES_DEFAUT:
+        for x in ref.COMMUNES_HISTORIQUES:
+            if x["code"] == "CACH":                              # exception de la charte d'origine, plus livrée
+                continue
             self.assertEqual(c.code_propose(x["libelle"]), x["code"], x["libelle"])
 
     def test_exception_cachan_et_regle_insuffisante(self):
-        self.assertEqual(c.code_par_regle("Cachan"), "")         # 3 lettres seulement : exception écrite
-        self.assertEqual(c.proposition("Cachan")["origine"], "exception")
+        self.assertEqual(c.EXCEPTIONS, {})                       # aucune exception d'un client n'est livrée
+        self.assertEqual(c.code_par_regle("Cachan"), "")         # 3 lettres seulement : la règle ne suffit pas
+        self.assertEqual(c.proposition("Cachan")["origine"], "")
+        with patch.dict(c.EXCEPTIONS, {"CACHAN": "CACH"}):       # exception décidée par un utilisateur
+            self.assertEqual(c.proposition("Cachan")["origine"], "exception")
+            self.assertEqual(c.code_propose("Cachan"), "CACH")
         self.assertIn("à la main", c.proposition("Eu")["message"])
 
     def test_mots_ignores_et_saint_conserve(self):
@@ -81,6 +94,7 @@ class TestRegistreEtMigration(unittest.TestCase):
         self.assertIn("ATHM", {x["code"] for x in ref.lire()["lieux"]})
 
     def test_proposition_http_signale_le_doublon(self):
+        ref.modifier("ajouter", "lieux", "ORLY", "Orly")         # lieu déclaré par l'utilisateur (lot O1)
         app = Application()
         self.assertEqual(app.lieu_proposition({"nom": "Le Kremlin-Bicêtre"})["code"], "KRBC")
         r = app.lieu_proposition({"nom": "Orly"})

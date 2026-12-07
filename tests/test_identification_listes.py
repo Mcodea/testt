@@ -25,7 +25,7 @@ class TestListesIdentification(unittest.TestCase):
     def test_ouvrages_sans_lieu_precharge_ni_automate_impose(self):
         self.assertEqual(self.app.ouvrage({})["identification"]["lieu"], "")
         self.assertEqual(self.app.ouvrage({})["identification"]["automate"], "")
-        self.assertEqual(len(ref.lire()["lieux"]), 15)
+        self.assertEqual(ref.lire()["lieux"], [ref.LIEU_EXEMPLE])   # lot O1 : un seul lieu fictif d'exemple
         self.assertTrue(ref.lire()["types_ouvrage"])
         self.assertFalse(os.path.isfile(ref.chemin()))
 

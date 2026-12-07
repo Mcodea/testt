@@ -3,7 +3,7 @@
 1. Lecture du fichier .XSY exporté du programme (Control Expert / Unity Pro).
 2. Identification automatique de chaque variable à partir de son nom :
        TS_RV11MV03_OUV  ->  sous-ensemble 11, vanne motorisée MV03, signal TS_OUV
-   Les noms ne sont jamais modifiés : SOREP les reprend tels quels.
+   Les noms ne sont jamais modifiés : OGIAS les reprend tels quels.
 3. Correction manuelle de ce qui n'a pas été reconnu.
 4. Contrôle des oublis : signaux du catalogue attendus mais absents de l'automate.
 5. Table Excel de correspondance pour l'intégration dans Topkapi.

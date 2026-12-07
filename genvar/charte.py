@@ -1,16 +1,16 @@
 """Charte de nommage de l'ouvrage, en un seul endroit (19/11/2026).
 
 Ces règles étaient répétées dans une dizaine d'endroits (moteur, serveur, référentiel d'identification). Elles sont
-regroupées ici SANS changer leur effet : c'est le préalable pour les rendre réglables par maître d'ouvrage, le jour
-où une charte réelle d'un autre maître d'ouvrage servira d'exemple (rien n'est supposé d'ici là).
+regroupées ici SANS changer leur effet ; elles se règlent par standard (chartes de nommage des Standards d'ingénierie).
 
-Repère d'un ouvrage : lieu (4) + code d'ouvrage (2) + numéro (2), ex. ATMS RV 01.
+CHARTE_OGIAS (identifiant historique conservé) est la charte d'EXEMPLE livrée (lot O1, docs/AUDIT_OUVERTURE.md) :
+lieu (4) + code d'ouvrage (2) + numéro (2), ex. EXPL RV 01. Ce n'est pas une norme : chacun crée sa charte.
 """
 from __future__ import annotations
 
 import re
 
-LIEU = r"[A-Z0-9]{4}"                        # lieu : 4 lettres majuscules ou chiffres, ex. ATMS
+LIEU = r"[A-Z0-9]{4}"                        # lieu : 4 lettres majuscules ou chiffres, ex. EXPL
 CODE_OUVRAGE = r"[A-Z]{2}"                   # type d'ouvrage : 2 lettres majuscules, ex. RV
 NUMERO_OUVRAGE = r"(?:0[1-9]|[1-9][0-9])"    # numéro : 01 à 99
 SOUS_ENSEMBLE = r"[A-Z0-9]{2}"               # sous-ensemble : 2 lettres majuscules ou chiffres
@@ -203,7 +203,7 @@ def motif(c, champ: str) -> str:
 def consigne(c, champ: str) -> str:
     """Texte de l'attendu pour un champ, pour les messages et l'aide de saisie."""
     if c is None:
-        return {"lieu": "4 caractères (lettres majuscules ou chiffres), ex. ATMS",
+        return {"lieu": "4 caractères (lettres majuscules ou chiffres), ex. EXPL",
                 "code_ouvrage": "2 lettres majuscules, ex. RV", "numero_ouvrage": "01 à 99"}[champ]
     s = next((x for x in c["ouvrage"] if x["type"] == CHAMPS[champ]), None)
     if s is None:

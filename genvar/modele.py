@@ -1,14 +1,17 @@
 """Données d'un ouvrage et génération de ses variables.
 
 Repère d'un équipement : LIEU + OUVRAGE + SOUS-ENSEMBLE + TYPE + N°
-    exemple : ATMS + RV + 11 + MV + 03  ->  ATMSRV11MV03
+    exemple : EXPL + RV + 11 + MV + 03  ->  EXPLRV11MV03
 
 Nom d'une variable d'échange : FAMILLE_REPÈRE_CODE
-    exemple : TS_ATMSRV11MV03_FER
+    exemple : TS_EXPLRV11MV03_FER
 
 Nom d'une entrée / sortie physique : POINT_REPÈRE_[ORGANE_]CODE
-    exemples : ET_ATMSRV11MV03_FDC_FER (fin de course), ET_ATMSRV11MV03_BP_FER (bouton local),
-               ET_ATMSRV11PM01_MA (retour de marche), ST_ATMSRV11MV03_OUV, EA_ATMSRV11LT01_NIV
+    exemples : ET_EXPLRV11MV03_FDC_FER (fin de course), ET_EXPLRV11MV03_BP_FER (bouton local),
+               ET_EXPLRV11PM01_MA (retour de marche), ST_EXPLRV11MV03_OUV, EA_EXPLRV11LT01_NIV
+
+Ces formats sont ceux de l'EXEMPLE livré (lot O1, docs/AUDIT_OUVERTURE.md) : la charte du repère se règle par standard
+(genvar/charte.py) ; le format des noms de variables est encore figé ici et deviendra réglable (lot O2).
 
 Deux modes :
     Projet neuf     : on part du catalogue et de la liste des équipements, on génère
@@ -42,8 +45,9 @@ ORDRE_ZONES = ["TR", "TS", "TC", "TM", "CP", "RTR"]      # les TR avant les RTR 
 TAILLE_MOTS = {"BOOL": 0, "EBOOL": 0, "INT": 1, "UINT": 1, "WORD": 1, "DINT": 2, "UDINT": 2, "DWORD": 2,
                "REAL": 2, "TIME": 2, "LREAL": 4}
 
-LONGUEUR_MAX_NOM = 32          # Control Expert : 32 caractères pour une variable élémentaire
-LONGUEUR_MAX_LIBELLE = 40      # standard de supervision : libellé d'alarme de 40 caractères au plus
+# Longueurs encore figées (lot O2 : réglables par standard et par outil cible, voir docs/AUDIT_OUVERTURE.md § 4).
+LONGUEUR_MAX_NOM = 32          # Control Expert : 32 caractères pour une variable élémentaire (limite de l'outil)
+LONGUEUR_MAX_LIBELLE = 40      # libellé d'alarme de supervision : 40 caractères au plus (valeur de l'exemple)
 
 RE_NOM = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
@@ -81,7 +85,7 @@ class Equipement:
     motifs: dict = field(default_factory=dict)         # clé écartée -> justification écrite par l'automaticien
     traces: dict = field(default_factory=dict)         # « niveau:clé » -> {origine, regle, le, par} (moteur d'adressage)
     es_meta: dict = field(default_factory=dict)        # clé de l'E/S -> {designation, type, raccordement, module, voie, validee}
-    modele: str = ""                                   # modèle d'équipement du référentiel SOREP
+    modele: str = ""                                   # modèle d'équipement du référentiel métier
     lignes_ajoutees: list = field(default_factory=list)  # lignes propres à l'équipement
     lignes_retirees: list = field(default_factory=list)  # identifiants des lignes du modèle retirées
     lignes_modifiees: dict = field(default_factory=dict) # identifiant -> ligne modifiée
@@ -149,8 +153,9 @@ class Ouvrage:
     lieu: str = ""
     code_ouvrage: str = ""
     numero_ouvrage: str = ""  # 01..99 pour nouveau code ; vide = ouvrage historique conservé
-    # Format du repère d'équipement : « 12 » = charte ESB/RESO du 9 novembre 2026
-    # (lieu + type d'ouvrage + numéro + type + numéro, SANS sous-ensemble : ATMSRV01HV01).
+    # Format du repère d'équipement : « 12 » = format compact à 12 caractères, celui de l'exemple livré (première
+    # charte réelle appliquée, 9 novembre 2026) : lieu + type d'ouvrage + numéro + type + numéro, SANS sous-ensemble
+    # (EXPLRV01HV01).
     # Vide = format enregistré auparavant, conservé sans renommage (historique 12 avec sous-ensemble,
     # ou 14 caractères pour un ouvrage numéroté avant le 9 novembre).
     format_repere: str = ""
@@ -1054,7 +1059,7 @@ def controler(ouvrage, catalogue, variables=None):
     # --- ouvrage
     c = ouvrage.charte_client()                      # None : charte OGIAS, messages et motifs d'avant inchangés
     if not charte.conforme(charte.motif(c, "lieu"), ouvrage.lieu):
-        err("Ouvrage", "Le lieu doit faire 4 caractères (lettres majuscules ou chiffres), ex. ATMS." if c is None else
+        err("Ouvrage", "Le lieu doit faire 4 caractères (lettres majuscules ou chiffres), ex. EXPL." if c is None else
             f"Lieu selon la charte de l'ouvrage : {charte.consigne(c, 'lieu')}.", "", "R-OUV-02")
     if not charte.conforme(charte.motif(c, "code_ouvrage"), ouvrage.code_ouvrage):
         err("Ouvrage", "Le code de l'ouvrage doit faire 2 lettres majuscules, ex. RV." if c is None else

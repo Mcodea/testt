@@ -10,7 +10,9 @@ Plusieurs clients peuvent partager une brique ; un réglage vient toujours d'une
 À la création, l'ouvrage COPIE les réglages du standard et garde sa référence (nom, version) : un ouvrage déjà créé
 n'est jamais modifié quand le standard évolue (décision du 19/11) ; OGIAS signale l'écart.
 
-Étape 1 : le « Standard initial », qui reproduit exactement le comportement d'OGIAS d'avant les standards.
+Étape 1 : le standard livré, qui reproduit exactement le comportement d'OGIAS d'avant les standards. Lot O1 (07/12) :
+il s'appelle « Exemple OGIAS » (identifiant technique `standard-initial` inchangé, pour la compatibilité) et n'est
+qu'un EXEMPLE à copier et adapter : OGIAS n'impose la charte, le plan mémoire ni les outils d'aucun client.
 Étape 2 : bibliothèques de plans d'adressage et de chaînes d'outils ; création d'un standard en choisissant une brique
 par famille ; nouvelle version d'un standard (motif tracé) ; archivage ; application d'un standard à un ouvrage
 existant, après aperçu et confirmation. Une brique ne se modifie pas : on en crée une autre, pour que rien ne change
@@ -43,26 +45,61 @@ BRIQUES_FIXES = {
     "referentiel": {"ident": "referentiel-atelier", "nom": "Référentiel publié de l'atelier", "source": "atelier"},
 }
 ATELIER = BRIQUES_FIXES["referentiel"]["source"]
-AVIS_CHARTE_CLIENT = ("Charte différente de la charte OGIAS : les exports n'ont pas été qualifiés avec cette charte "
+AVIS_CHARTE_CLIENT = ("Charte différente de la charte d'exemple OGIAS : les exports n'ont pas été qualifiés avec cette charte "
                       "(aucun fichier de référence du client).")
 NOMS_BRIQUE = {"charte": "charte de nommage", "adressage": "plan d'adressage", "outils": "chaîne d'outils"}
+
+# Lot O1 (07/12/2026) : le standard et les briques livrés sont présentés comme un EXEMPLE. Les identifiants techniques
+# ne changent pas (compatibilité des fichiers et des ouvrages) ; seuls les noms affichés et la description changent.
+NOM_EXEMPLE = "Exemple OGIAS"
+DESCRIPTION_EXEMPLE = ("Exemple livré avec OGIAS, à copier et adapter : ce n'est pas une norme. Il reprend les réglages "
+                       "d'OGIAS d'avant les standards (référentiel métier publié de l'atelier, charte d'exemple lieu 4 + "
+                       "type 2 + numéro 2, plan mémoire d'exemple, supervision TOPKAPI). Définissez votre propre "
+                       "standard en créant vos briques puis « Nouveau standard… ».")
+NOMS_EXEMPLE = {"charte": "Charte d'exemple OGIAS (lieu 4, type 2, numéro 2)", "adressage": "Plan mémoire d'exemple",
+                "outils": "Supervision TOPKAPI (exemple)"}
+# Noms et description livrés avant le lot O1 : un fichier existant qui les porte encore (jamais modifiés par
+# l'utilisateur, les briques du socle étant figées) est présenté sous les nouveaux noms, sans autre changement.
+ANCIEN_NOM_EXEMPLE = "Standard initial"
+ANCIENNE_DESCRIPTION_EXEMPLE = ("Réglages d'OGIAS avant l'introduction des standards : référentiel métier publié de "
+                                "l'atelier, charte OGIAS, plan mémoire par défaut, supervision TOPKAPI.")
+ANCIENS_NOMS_EXEMPLE = {"charte": "Charte OGIAS (lieu 4, type 2, numéro 2)", "adressage": "Plan mémoire par défaut",
+                        "outils": "Supervision TOPKAPI"}
+
+
+def _presenter_exemple(donnees: dict) -> None:
+    """Renomme à l'affichage le standard et les briques livrés d'une installation existante (lot O1), seulement s'ils
+    portent encore exactement les noms d'origine : un nom ou une description choisis par l'utilisateur ne changent
+    jamais, les identifiants non plus. Rien n'est écrit ici : le fichier prend ces noms à sa prochaine écriture."""
+    noms = {str(s.get("nom", "")).casefold() for s in donnees["standards"]}
+    for s in donnees["standards"]:
+        if s.get("ident") == IDENT_INITIAL and s.get("nom") == ANCIEN_NOM_EXEMPLE and NOM_EXEMPLE.casefold() not in noms:
+            s["nom"] = NOM_EXEMPLE
+            if s.get("description") == ANCIENNE_DESCRIPTION_EXEMPLE:
+                s["description"] = DESCRIPTION_EXEMPLE
+    socle = {b["ident"]: fam for fam, b in _briques_initiales().items()}
+    briques = [b for s in donnees["standards"] for b in (s.get("briques") or {}).values()]
+    briques += [b for liste in (donnees.get("bibliotheque") or {}).values() for b in liste]
+    for b in briques:
+        fam = socle.get(b.get("ident")) if isinstance(b, dict) else None
+        if fam and b.get("nom") == ANCIENS_NOMS_EXEMPLE[fam]:
+            b["nom"] = NOMS_EXEMPLE[fam]
 
 
 def _briques_initiales() -> dict:
     return {
-        "charte": {"ident": "charte-ogias", "nom": "Charte OGIAS (lieu 4, type 2, numéro 2)", **copy.deepcopy(charte.CHARTE_OGIAS)},
-        "adressage": {"ident": "adressage-defaut", "nom": "Plan mémoire par défaut",
+        "charte": {"ident": "charte-ogias", "nom": NOMS_EXEMPLE["charte"], **copy.deepcopy(charte.CHARTE_OGIAS)},
+        "adressage": {"ident": "adressage-defaut", "nom": NOMS_EXEMPLE["adressage"],
                       "plages": {f: list(PLAN_DEFAUT[f]) for f in ORDRE_ZONES}, "decalage_modbus": 0},
-        "outils": {"ident": "outils-topkapi", "nom": "Supervision TOPKAPI", "supervision": "TOPKAPI", "ihm": ""},
+        "outils": {"ident": "outils-topkapi", "nom": NOMS_EXEMPLE["outils"], "supervision": "TOPKAPI", "ihm": ""},
     }
 
 
 def standard_initial() -> dict:
-    """Le comportement d'OGIAS avant les standards, décrit comme un assemblage de briques."""
+    """Le standard livré (« Exemple OGIAS ») : le comportement d'OGIAS avant les standards, en assemblage de briques."""
     return {
-        "ident": IDENT_INITIAL, "nom": "Standard initial", "version": 1, "statut": "actif",
-        "description": "Réglages d'OGIAS avant l'introduction des standards : référentiel métier publié de l'atelier, "
-                       "charte OGIAS, plan mémoire par défaut, supervision TOPKAPI.",
+        "ident": IDENT_INITIAL, "nom": NOM_EXEMPLE, "version": 1, "statut": "actif",
+        "description": DESCRIPTION_EXEMPLE,
         "briques": {**copy.deepcopy(BRIQUES_FIXES), **_briques_initiales()},
         "cree_le": "", "historique": [],
     }
@@ -112,6 +149,7 @@ def _charger() -> dict:
         for fam, b in BRIQUES_FIXES.items():
             s.setdefault("briques", {}).setdefault(fam, copy.deepcopy(b)).setdefault("ident", b["ident"])
     donnees["bibliotheque"] = biblio
+    _presenter_exemple(donnees)
     return donnees
 
 

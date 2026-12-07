@@ -1,7 +1,8 @@
 """Référentiels contrôlés pour la fiche ouvrage de l'interface web.
 
 Le fichier utilisateur est distinct des ouvrages et des modèles de signaux.
-La livraison ne contient aucun lieu ni ouvrage réel prérempli.
+La livraison ne contient aucun lieu ni ouvrage réel prérempli : une installation neuve ne propose qu'un lieu fictif
+d'exemple (lot O1, docs/AUDIT_OUVERTURE.md) ; une installation existante garde exactement ses lieux.
 Les valeurs existantes des anciens ouvrages ne sont jamais modifiées par la gestion des listes.
 
 Lot 3 du référentiel par client (genvar/perimetres.py) : deux niveaux. Le SOCLE est la liste livrée (DEFAUT). Les
@@ -23,10 +24,16 @@ from genvar import chemins, perimetres
 from genvar.session import RegleMetier
 from genvar import charte
 
-# Registre initial des lieux : les 15 communes ESB / RESO, codes obtenus par la règle de la
-# charte de codification (genvar/codification.py), validés le 9 novembre 2026 ; CACH = exception.
-# Il s'agit de lieux possibles, et NON de projets ou ouvrages précréés.
-COMMUNES_DEFAUT = [
+# Lot O1 (07/12/2026) : OGIAS est un outil OUVERT. Une installation NEUVE ne contient aucun lieu d'un client : un seul
+# lieu fictif, clairement présenté comme un exemple à remplacer. Chacun déclare ses propres lieux (Gérer les listes).
+LIEU_EXEMPLE = {"code": "EXPL", "libelle": "Lieu d'exemple (à remplacer par vos lieux)", "regie": "AUTRE"}
+LIEUX_DEFAUT = [LIEU_EXEMPLE]
+# COMPATIBILITÉ SEULEMENT, jamais proposé à une installation neuve : liste de lieux que les versions antérieures au lot
+# O1 présentaient d'office (15 communes de la première charte réelle appliquée, codes validés le 9 novembre 2026). Elle
+# sert uniquement à (1) conserver à l'identique la liste d'une installation existante qui n'avait jamais enregistré
+# ses listes mais dont des ouvrages emploient ces codes (`_installation_historique`), (2) les migrations des fichiers
+# des versions 1 et 2 ci-dessous. Une installation existante ne perd ainsi aucun lieu.
+COMMUNES_HISTORIQUES = [
     {"code": "ARCL", "libelle": "Arcueil", "regie": "ESB"},
     {"code": "ATMS", "libelle": "Athis-Mons", "regie": "ESB"},
     {"code": "CACH", "libelle": "Cachan", "regie": "ESB"},
@@ -43,11 +50,14 @@ COMMUNES_DEFAUT = [
     {"code": "SVOR", "libelle": "Savigny-sur-Orge", "regie": "RESO"},
     {"code": "VSGR", "libelle": "Villeneuve-Saint-Georges", "regie": "RESO"},
 ]
-# Codes proposés par la version précédente (6 novembre), remplacés par la charte s'ils ne sont
-# utilisés par aucun ouvrage enregistré.
+# Codes proposés par la version du 6 novembre, remplacés lors de la migration de version 3 s'ils ne sont utilisés par
+# aucun ouvrage enregistré (compatibilité seulement).
 ANCIENS_CODES = {"ARCU": "ARCL", "ATHM": "ATMS", "CHEV": "CVLR", "FRES": "FRSN", "GENT": "GTLY",
                  "IVRY": "IVSN", "KREM": "KRBC", "VJUI": "VLJF", "VITR": "VTSN", "MORG": "MRGS",
                  "PARV": "PVPS", "SAVI": "SVOR", "VSGE": "VSGR"}
+# Regroupement d'un lieu (ancien champ « régie ») : texte libre choisi par l'utilisateur (exploitant, secteur,
+# périmètre...). « AUTRE » : aucun regroupement. Les valeurs déjà enregistrées sont conservées telles quelles.
+REGROUPEMENT_AUCUN = "AUTRE"
 VERSION = 3
 
 # Abréviations génériques d'ouvrages d'eau potable (modifiables par l'utilisateur).
@@ -88,7 +98,7 @@ VERSION_SOURCES = 2                  # 2 : Siemens S7-1500 (22/11/2026), ajout s
 
 DEFAUT = {
     "version": VERSION,
-    "lieux": COMMUNES_DEFAUT,
+    "lieux": LIEUX_DEFAUT,
     "types_ouvrage": TYPES_DEFAUT,
     "automates": [v for liste in SOURCES_DEFAUT.values() for v in liste],
     "protocoles": list(PROTOCOLES_DEFAUT),
@@ -118,7 +128,7 @@ def lire(referentiel=None):
         return _lire_perimetre(referentiel)
     fichier = chemin()
     if not os.path.exists(fichier):
-        return deepcopy(DEFAUT)
+        return _sans_fichier()
     try:
         with open(fichier, encoding="utf-8") as f:
             valeurs = json.load(f)
@@ -126,6 +136,9 @@ def lire(referentiel=None):
             raise ValueError("Le document doit contenir un objet JSON.")
         # Conserver les valeurs enregistrées, ne jamais les remplacer par des valeurs par défaut.
         resultat: dict[str, Any] = deepcopy(DEFAUT)
+        # Un fichier enregistré est celui d'une installation existante : s'il ne porte pas (ou plus) de liste de lieux,
+        # c'est la liste que ces versions présentaient qui s'applique, jamais l'exemple d'une installation neuve.
+        resultat["lieux"] = deepcopy(COMMUNES_HISTORIQUES)
         for groupe in GROUPES:
             if groupe in valeurs:
                 if not isinstance(valeurs[groupe], list):
@@ -137,7 +150,7 @@ def lire(referentiel=None):
         if valeurs.get("version", 1) < 2:
             codes = {str(x.get("code", "")).casefold() for x in resultat["lieux"] if isinstance(x, dict)}
             noms = {str(x.get("libelle", "")).casefold() for x in resultat["lieux"] if isinstance(x, dict)}
-            for ville in COMMUNES_DEFAUT:
+            for ville in COMMUNES_HISTORIQUES:
                 if ville["code"].casefold() not in codes and ville["libelle"].casefold() not in noms:
                     resultat["lieux"].append(deepcopy(ville))
                     codes.add(ville["code"].casefold())
@@ -174,12 +187,51 @@ def lire(referentiel=None):
         raise RegleMetier(f"Référentiel d'identification illisible : {exc}. Aucun écrasement effectué.") from exc
 
 
-def codes_utilises():
+def _sans_fichier():
+    """Listes d'une installation qui n'a jamais enregistré son référentiel d'identification.
+
+    Installation NEUVE (aucun ouvrage) : listes livrées, avec le seul lieu d'exemple ; rien n'est écrit.
+    Installation EXISTANTE (des ouvrages sont enregistrés) : avant le lot O1, ces versions présentaient les 15 lieux
+    historiques sans les écrire. Si un ouvrage, brouillons et corbeille compris, emploie un de leurs codes (ou un code
+    du 6 novembre), cette liste est conservée telle quelle ; sinon les listes livrées s'appliquent. Dans les deux cas
+    la liste est alors ENREGISTRÉE, pour qu'elle ne change plus jamais (aucune suppression, aucune bascule ultérieure).
+    """
+    resultat = deepcopy(DEFAUT)
+    if not _ouvrages_presents():
+        return resultat
+    utilises = codes_utilises(avec_corbeille=True)
+    if utilises is None:                     # utilisation illisible : prudence, la liste historique est conservée
+        historique = True
+    else:
+        historique = bool(utilises & ({x["code"] for x in COMMUNES_HISTORIQUES} | set(ANCIENS_CODES)))
+    if historique:
+        resultat["lieux"] = deepcopy(COMMUNES_HISTORIQUES)
+    try:
+        ecrire(resultat)
+    except OSError:                          # dossier en lecture seule : la liste reste calculée à chaque lecture
+        pass
+    return resultat
+
+
+def _ouvrages_presents():
+    """Vrai si un fichier d'ouvrage est enregistré (dossier des projets ou corbeille), sans l'ouvrir."""
+    try:
+        from genvar import projets
+        for dossier in (projets.repertoire(), projets.corbeille()):
+            if dossier.exists() and any(dossier.glob("*.ouvrage.json")):
+                return True
+    except Exception:                                          # noqa: BLE001 — sans certitude, on suppose des ouvrages
+        return True
+    return False
+
+
+def codes_utilises(avec_corbeille=False):
     """Codes lieu portés par des ouvrages enregistrés (brouillons et archivés compris).
     None si le dossier des projets ne peut pas être lu : la migration ne remplace alors rien."""
     try:
         from genvar import projets
-        return {str(p.repere)[:4].upper() for p in projets.lister() if p.repere}
+        fiches = projets.lister() + (projets.lister_corbeille() if avec_corbeille else [])
+        return {str(p.repere)[:4].upper() for p in fiches if p.repere}
     except Exception:                                          # noqa: BLE001 — la migration reste prudente
         return None
 
@@ -191,7 +243,7 @@ def _migrer_codes_charte(lieux):
     utilises = codes_utilises()
     if utilises is None:
         return []
-    libelles = {c["libelle"].casefold(): c for c in COMMUNES_DEFAUT}
+    libelles = {c["libelle"].casefold(): c for c in COMMUNES_HISTORIQUES}
     codes = {str(x.get("code", "")).upper() for x in lieux if isinstance(x, dict)}
     remplaces = []
     for x in lieux:
@@ -244,6 +296,16 @@ def _valider(groupe, code, libelle=""):
     return code, libelle
 
 
+def _regroupement(valeur):
+    """Regroupement d'un lieu (exploitant, secteur, périmètre... : choix de l'utilisateur, ancien champ « régie »).
+    Texte libre de 1 à 40 caractères, rangé en majuscules ; vide : « AUTRE » (aucun regroupement). Lot O1 : OGIAS
+    n'impose plus de liste de régies d'un client ; les valeurs déjà enregistrées (ex. ESB, RESO) restent valides."""
+    v = " ".join(str(valeur or "").split()).upper() or REGROUPEMENT_AUCUN
+    if len(v) > 40 or any(c in v for c in ",;\t\r\n"):
+        raise RegleMetier("Regroupement du lieu : 1 à 40 caractères, sans virgule ni point-virgule.")
+    return v
+
+
 def modifier(action, groupe, code="", libelle="", ancien="", regie="", referentiel=None):
     """Ajoute, modifie ou supprime une valeur. Les lieux sont communs (fichier de l'Atelier) ; les autres listes
     sont celles du périmètre `referentiel` (l'Atelier par défaut)."""
@@ -258,9 +320,7 @@ def modifier(action, groupe, code="", libelle="", ancien="", regie="", referenti
         valeurs = lire()
     liste = valeurs[groupe]
     if groupe == "lieux":
-        regie = str(regie or "Autre").strip().upper()
-        if regie not in ("ESB", "RESO", "AUTRE"):
-            raise RegleMetier("La régie du lieu doit être ESB, RESO ou Autre.")
+        regie = _regroupement(regie)
     if groupe == "automates":
         categorie = str(regie or "Autres").strip()
         if categorie not in CATEGORIES_SOURCES:
@@ -271,7 +331,7 @@ def modifier(action, groupe, code="", libelle="", ancien="", regie="", referenti
         if groupe == "types_ouvrage" and any(x["libelle"].casefold() == libelle.casefold() for x in liste):
             raise RegleMetier("Ce type d'ouvrage existe déjà sous un autre code.")
         if groupe == "lieux" and any(x["libelle"].casefold() == libelle.casefold() for x in liste):
-            raise RegleMetier("Cette commune existe déjà sous un autre code.")
+            raise RegleMetier("Ce lieu existe déjà sous un autre code.")
         if code.casefold() in [x.casefold() for x in anciens_codes]:
             raise RegleMetier("Cette valeur existe déjà dans le référentiel.")
         liste.append({"code": code, "libelle": libelle, "regie": regie} if groupe == "lieux"
@@ -290,7 +350,7 @@ def modifier(action, groupe, code="", libelle="", ancien="", regie="", referenti
             if groupe == "types_ouvrage" and any(x["libelle"].casefold() == libelle.casefold() for j, x in enumerate(liste) if j != index):
                 raise RegleMetier("Ce type d'ouvrage existe déjà sous un autre code.")
             if groupe == "lieux" and any(x["libelle"].casefold() == libelle.casefold() for j, x in enumerate(liste) if j != index):
-                raise RegleMetier("Cette commune existe déjà sous un autre code.")
+                raise RegleMetier("Ce lieu existe déjà sous un autre code.")
             if code != ancien and code.casefold() in [v.casefold() for j, v in enumerate(anciens_codes) if j != index]:
                 raise RegleMetier("Cette valeur existe déjà dans le référentiel.")
             liste[index] = ({"code": code, "libelle": libelle, "regie": regie} if groupe == "lieux"

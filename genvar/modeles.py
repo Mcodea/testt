@@ -82,7 +82,7 @@ def verifier_ligne(champs):
 
 
 def lignes_depuis_catalogue(catalogue, code_type_):
-    """Lignes de départ issues des signaux du référentiel SOREP (catalogue) du type : TS, TC, TM, TR, RTR, CP."""
+    """Lignes de départ issues des signaux du référentiel métier (catalogue) du type : TS, TC, TM, TR, RTR, CP."""
     lignes = []
     for s in catalogue.signaux_du_type(code_type_):
         if s["famille"] not in ROLES:
@@ -90,18 +90,18 @@ def lignes_depuis_catalogue(catalogue, code_type_):
         fmt = s.get("type_logique", "BOOL")
         fmt = "BOOL" if fmt in ("BOOL", "EBOOL") else (fmt if fmt in FORMATS else "INT")
         lignes.append(nouvelle_ligne(s["famille"], s["information"], s["code"], fmt, s.get("unite", ""),
-                                     "Issu du référentiel SOREP du type"))
+                                     "Issu du référentiel métier du type"))
     return lignes
 
 
 # ====================================================================== stockage
 def vide():
-    return {"version": "", "origine": "Référentiel SOREP (construit dans l'outil)", "types": {}, "modeles": {},
+    return {"version": "", "origine": "Référentiel métier (construit dans l'outil)", "types": {}, "modeles": {},
             "lexique": [], "dictionnaire_es": [], "correspondances": []}
 
 
 def fichier_origine():
-    """Modèles de départ livrés avec l'outil (à valider par SOREP)."""
+    """Modèles de départ livrés avec l'outil : un exemple, à valider et adapter par chaque utilisateur."""
     return os.path.join(chemins.dossier_ressources(), "referentiel_modeles.json")
 
 
@@ -186,7 +186,7 @@ def lexique_livre():
 
 
 def extraire(feuilles, origine="", renommer=None, lexique=None, catalogue=None):
-    """Modèles tirés d'une base de supervision fournie par l'utilisateur, au format SOREP (rôle, libellé, suffixe,
+    """Modèles tirés d'une base de supervision fournie par l'utilisateur, au format OGIAS (rôle, libellé, suffixe,
     format). `renommer` : {ancien nom: nouveau nom} pour ne pas reprendre les noms d'origine. Aucune donnée
     d'ouvrage ni numéro de signification n'est repris ; un suffixe absent est proposé à partir du libellé."""
     _, col, lignes = trouver_table(feuilles)

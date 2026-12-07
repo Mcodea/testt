@@ -1,6 +1,10 @@
-"""Code lieu sur 4 lettres tiré du nom d'une commune (charte de codification ESB / RESO).
+"""Code lieu sur 4 lettres proposé à partir du nom d'une commune : règle d'abréviation d'EXEMPLE.
 
-Règle (charte, section 2) :
+Cette règle est celle de la première charte réelle appliquée dans OGIAS ; elle n'est qu'une aide à la saisie, livrée
+comme exemple (lot O1, docs/AUDIT_OUVERTURE.md). Le code d'un lieu reste libre : chacun saisit les codes de son
+propre standard dans Gérer les listes › Lieux ; la longueur exacte est contrôlée par la charte de l'ouvrage.
+
+Règle d'exemple :
 1. Majuscules, accents retirés, tirets et apostrophes remplacés par des espaces.
    On retire les petits mots et les mots génériques d'ouvrage ; « Saint » est conservé.
 2. « Consonne suivante » = première consonne après la lettre déjà prise, en sautant H et N,
@@ -9,7 +13,8 @@ Règle (charte, section 2) :
    - 2 mots : pour chaque mot, initiale + consonne suivante ;
    - 3 mots ou plus : initiales des 3 premiers mots + consonne suivante du 3e.
 3. Secours : si un mot manque de consonnes, on reprend H et N à leur place.
-4. Exceptions décidées : écrites dans EXCEPTIONS (nom normalisé → code).
+4. Exceptions : écrites dans EXCEPTIONS (nom normalisé → code). Aucune n'est livrée : une exception est une
+   décision propre à un client, pas une règle d'OGIAS.
 
 Le code est une PROPOSITION : le registre des lieux décide (unicité, exception notée).
 """
@@ -21,12 +26,13 @@ MOTS_GENERIQUES = {"RESERVOIR", "RESERVOIRS", "CHATEAU", "EAU", "STATION", "POMP
                    "BACHE", "PUITS", "FORAGE", "SURPRESSEUR", "SITE"}
 VOYELLES = set("AEIOU")
 SAUTEES = set("HN")
-# Exceptions validées (charte, section 2) : nom normalisé → code retenu.
-EXCEPTIONS = {"CACHAN": "CACH"}
+# Exceptions : nom normalisé → code retenu. Vide à la livraison (lot O1 : l'exception de la première charte réelle,
+# propre à un client, est retirée ; les lieux déjà enregistrés gardent leur code).
+EXCEPTIONS: dict[str, str] = {}
 
 
 def normaliser(nom):
-    """« Le Kremlin-Bicêtre » → « LE KREMLIN BICETRE »."""
+    """« Le Mont-Saint-Éloi » → « LE MONT SAINT ELOI »."""
     t = unicodedata.normalize("NFKD", str(nom or "")).encode("ascii", "ignore").decode("ascii").upper()
     return " ".join(re.sub(r"[^A-Z0-9]+", " ", t).split())
 

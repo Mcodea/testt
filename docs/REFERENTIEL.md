@@ -1,4 +1,6 @@
-# Référentiel SOREP livré — 2026-11-11 référentiel V2 (noms physiques, CT consolidé dans FT, règles documentaires, profil VANNE_MV) + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts) + décisions du 06/12/2026
+# Référentiel métier d'exemple livré avec OGIAS — 2026-11-11 référentiel V2 (noms physiques, CT consolidé dans FT, règles documentaires, profil VANNE_MV) + A1 (38 renommages approuvés, 39 clés renommées, 48 ajouts) + décisions du 06/12/2026
+
+Ce référentiel (types d'équipements, signaux, codes, règles) est un EXEMPLE pour démarrer, pas une norme : chaque utilisateur crée, adapte et publie son propre référentiel (Outils › Référentiel métier, référentiels par client).
 
 56 types · 474 signaux · 119 règles. Document généré par `outils/documenter_referentiel.py` : ne pas modifier à la main.
 

@@ -1,0 +1,148 @@
+# Audit d'ouverture d'OGIAS (lot O1) — du propre à un client à l'exemple
+
+Établi le 07/12/2026 sur le commit `7b65850`, puis mis à jour avec la neutralisation du lot O1 (même date).
+
+## 1. Principe
+
+OGIAS est un outil **ouvert**, indépendant des clients, exploitants, intégrateurs et constructeurs. Ce qui est livré
+est un **exemple**, nommé et présenté comme tel (standard « Exemple OGIAS »), jamais « la » norme. Chacun définit
+**son** standard : codification des ouvrages et des équipements, format des variables, longueurs, préfixes, listes.
+
+Demande de l'utilisateur (verbatim) : « Je veux un outil professionnel sur lequel définir le format des variables,
+codifier les équipements. Donc logiquement au début juste un exemple, mais que chacun fait son standard selon ce qu'il
+veut choisir. Là on a intégré plein de choses propres à un seul client alors que l'outil doit être ouvert. »
+
+Classes utilisées dans le tableau :
+
+- **(a)** à retirer des défauts ;
+- **(b)** à rendre configurable par standard ;
+- **(c)** à garder comme **exemple** nommé ;
+- **(d)** légitime : format d'un constructeur ou d'un outil (adaptateur), pas un défaut client.
+
+État : **fait O1** (neutralisé dans ce lot), **O2** (prévu au lot O2, nommage des variables), **plus tard** (laissé,
+avec la raison), **conservé** (compatibilité ou légitime).
+
+Méthode : `grep -rIniE "ESB|RESO|SOREP|Athis|Morangis|Cachan|Arcueil|Ivry|TOPKAPI|régie"` sur `genvar`, `sorep_web`,
+`docs`, `*.md`, `tests`, `tests_web`, puis lecture des constantes par défaut (charte, plan mémoire, outils, longueurs,
+noms de variables) et de leurs usages. Les mentions de TOPKAPI sont presque toutes des règles de l'outil TOPKAPI
+(classe d) ; seules celles qui en font un **défaut** sont listées.
+
+## 2. Tableau d'audit
+
+| N° | Élément | Fichier | Classe | Action | Risque de compatibilité |
+|---|---|---|---|---|---|
+| L-1 | 15 communes ESB / RESO préremplies (codes ARCL… VSGR, champ « régie ») comme liste de lieux par défaut | `sorep_web/referentiel_ouvrage.py` (`COMMUNES_DEFAUT`, `DEFAUT["lieux"]`) | a | **fait O1** : une installation neuve ne propose qu'un lieu fictif `EXPL` « Lieu d'exemple (à remplacer par vos lieux) » (`LIEU_EXEMPLE`). La liste est renommée `COMMUNES_HISTORIQUES`, marquée « COMPATIBILITÉ SEULEMENT », et ne sert plus qu'aux installations existantes et aux migrations. Elle n'est **pas** proposée comme package d'exemple : ce sont les lieux réels d'un client, pas un exemple neutre | Élevé si mal fait. Traité : (1) un fichier `referentiel_identification.json` enregistré n'est jamais modifié ; un fichier sans clé `lieux` reprend la liste historique ; (2) une installation qui n'avait jamais enregistré ses listes mais dont un ouvrage (brouillons et corbeille compris) emploie un code historique (ou un code du 6 novembre) garde la liste historique, alors **enregistrée** pour ne plus jamais basculer ; (3) aucune suppression ni migration destructive |
+| L-2 | Migrations des versions 1 à 3 du fichier des lieux (ajout des communes, codes du 6 novembre → charte du 9 novembre) | idem (`ANCIENS_CODES`, `_migrer_codes_charte`, migration `version < 2`) | conservé | inchangé, sur `COMMUNES_HISTORIQUES` | aucun : comportement identique pour un ancien fichier |
+| L-3 | « Régie » d'un lieu limitée à ESB, RESO ou Autre (validation serveur, liste déroulante, regroupement « Régie Eau Seine & Bièvre ») | `referentiel_ouvrage.py` (`modifier`), `sorep_web/static/app.js` (`selectListe`, `modaleListes`) | a → b | **fait O1** : « Regroupement » libre (1 à 40 caractères, sans `,` ni `;`, rangé en majuscules ; vide = aucun). Les lieux se regroupent dans la liste par les valeurs réellement présentes ; « Autres lieux » en dernier. Clé JSON `regie` conservée | aucun : ESB, RESO et AUTRE restent valides ; seule une valeur auparavant refusée est désormais acceptée |
+| L-4 | Exception de codification « Cachan → CACH » | `genvar/codification.py` (`EXCEPTIONS`) | a | **fait O1** : `EXCEPTIONS = {}` ; le mécanisme reste | aucun sur les données : seule la proposition de code pour le nom « Cachan » change (saisie à la main). Les lieux enregistrés gardent leur code |
+| L-5 | Règle d'abréviation d'une commune en 4 lettres (charte ESB / RESO, section 2) | `genvar/codification.py` | c | **fait O1** : présentée comme « règle d'abréviation d'exemple », aide à la saisie jamais imposée (textes de l'interface et docstring) | aucun |
+| L-6 | Exemples de saisie « ex. ATMS », « ex. Athis-Mons », « 4 lettres (charte OGIAS) » | `genvar/charte.py`, `genvar/modele.py` (R-OUV-02), `sorep_web/serveur.py`, `app.js` | a | **fait O1** : « ex. EXPL », « ex. nom de la commune ou du site », « code selon votre charte (exemple : 4 caractères) » | aucun : ces messages ne sortent que pour une saisie non conforme ; aucune sortie d'ouvrage valide ne change (empreintes, § 3) |
+| S-1 | Standard livré « Standard initial », décrit comme « les réglages d'OGIAS » | `genvar/standards.py` | c | **fait O1** : nom « Exemple OGIAS », description « Exemple livré avec OGIAS, à copier et adapter : ce n'est pas une norme… ». Identifiant `standard-initial` **inchangé** | faible. Fichier existant : renommage **à l'affichage** seulement si le nom (et, pour la description, le texte) sont encore exactement ceux d'origine (`_presenter_exemple`) ; rien n'est écrit à la lecture. Les ouvrages gardent la référence copiée (nom d'origine). Un package exporté avant O1 qui contient ce standard est vu « en conflit » (empreinte du nom) au lieu d'« identique » : rien n'est remplacé, signalé seulement |
+| S-2 | Briques livrées « Charte OGIAS (lieu 4, type 2, numéro 2) », « Plan mémoire par défaut », « Supervision TOPKAPI » | `genvar/standards.py` (`_briques_initiales`) | c | **fait O1** : « Charte d'exemple OGIAS (…) », « Plan mémoire d'exemple », « Supervision TOPKAPI (exemple) » ; identifiants `charte-ogias`, `adressage-defaut`, `outils-topkapi` inchangés | idem S-1 |
+| S-3 | Charte par défaut `CHARTE_OGIAS` = lieu 4 + type 2 + numéro 2, sans séparateur | `genvar/charte.py` | c (déjà b) | **fait O1** (textes) : nommée « charte d'exemple » ; elle était déjà réglable par standard (chartes de nommage). Nom de constante conservé | aucun |
+| S-4 | Format de repère « 12 » (sans sous-ensemble) imposé à tout nouvel ouvrage, commenté « charte ESB/RESO » | `genvar/session.py` (`nouveau`), `genvar/modele.py` (`format_repere`, `charte_12`), `sorep_web/serveur.py` (`_equipement_depuis` : sous-ensemble « 00 »), `genvar/inventaire.py` | c → b | **fait O1** (textes) : « format compact à 12 caractères, celui de l'exemple ». **O2** : le porter par la brique « charte » (le choix « sous-ensemble dans le repère » existe déjà pour une charte client) | élevé si on change la valeur : non modifiée |
+| S-5 | Plan mémoire par défaut (`PLAN_DEFAUT` : TR 100-499, TS 1000-1999…) | `genvar/modele.py` | c (déjà b) | conservé comme exemple ; déjà réglable par standard (brique plan d'adressage) | aucun |
+| S-6 | Supervision TOPKAPI supposée (`Ouvrage.supervision = "TOPKAPI"`, `outils.SUPERVISION_DEFAUT`) et libellé 40 caractères | `genvar/modele.py`, `genvar/outils.py` | c / d | **plus tard** : la règle de 40 caractères est celle de l'outil TOPKAPI (d) ; le défaut d'un ouvrage sans champ doit rester TOPKAPI, sinon les anciens ouvrages changeraient de libellés. Un nouvel ouvrage prend la supervision de son standard (brique outils) | élevé si on change le défaut de la classe |
+| S-7 | Automate « M580 » par défaut de la classe `Ouvrage` ; calcul du matériel « M340 retenu » si l'automate est absent ou inconnu | `genvar/modele.py`, `genvar/materiel.py` | c | **plus tard** : la fiche ouvrage n'impose aucun automate (vérifié par `test_identification_listes`) ; le défaut de classe ne sert qu'aux anciens fichiers. Le repli M340 du calcul est annoncé à l'utilisateur (« à vérifier ») | élevé si on change le défaut de classe (anciens ouvrages) |
+| S-8 | Listes techniques livrées : types d'ouvrage d'eau potable (RV, SP…), sources Schneider / SOFREL / Siemens, protocoles, supervision TOPKAPI, IHM Vijeo Designer | `referentiel_ouvrage.py` (`TYPES_DEFAUT`, `SOURCES_DEFAUT`, …) | c / d | conservé comme socle d'exemple, déjà personnalisable par référentiel (lot 3) ; produits de constructeurs = d | aucun |
+| N-1 | Format du nom d'une variable d'échange `FAMILLE_REPÈRE_CODE`, d'une E/S `POINT_REPÈRE_[ORGANE_]CODE`, d'une variable interne | `genvar/modele.py` (`generer`, `generer_points`, `generer_internes`) | b | **O2** (§ 4) | élevé : moteur de génération |
+| N-2 | Préfixes de familles TS_, TM_, TC_, TR_, RTR_, CP_ (référentiel) et de points ET_, ST_, EA_, SA_ (moteur) | catalogue (`genvar/data/catalogue_defaut.json`, champ `famille`), `genvar/modele.py` (`TYPES_POINT`, `_point_de`) | b | **O2** | élevé |
+| N-3 | Longueur maximale d'un nom : 32 (`LONGUEUR_MAX_NOM`, « Control Expert ») | `genvar/modele.py`, `genvar/session.py`, `genvar/formats_appris.py` | d → b | **O2** : limite par outil cible (32 est celle de Control Expert : d) | moyen |
+| N-4 | Longueur maximale d'un libellé : 40 (`LONGUEUR_MAX_LIBELLE`, « standard de supervision ») | `genvar/modele.py`, `genvar/session.py`, `genvar/outils.py` | b | **O2** (commentaire corrigé en O1 : « valeur de l'exemple ») | moyen |
+| N-5 | Caractères permis d'un nom `RE_NOM` (lettre puis lettres, chiffres, `_`) | `genvar/modele.py` | d | conservé (contrainte des outils cibles) | aucun |
+| R-1 | Docstring du paquet : « outil … des régies ESB et RESO » | `genvar/__init__.py` | a | **fait O1** : « outil ouvert … indépendant des clients … les réglages livrés ne sont qu'un exemple » | aucun |
+| R-2 | Mentions « référentiel SOREP », « à valider par SOREP », « format SOREP », « SOREP les reprend » | `genvar/modeles.py`, `genvar/modele.py`, `genvar/inventaire.py`, `genvar/session.py`, `genvar/existant.py`, `sorep_web/__init__.py`, `genvar/chemins.py` | a | **fait O1** : « référentiel métier », « OGIAS ». Note : la ligne « Issu du référentiel métier du type » n'est écrite que dans un **nouveau** modèle de supervision | aucun sur les ouvrages existants |
+| R-3 | Dossier de données `SOREP/GenerateurVariables_Atelier`, variable `SOREP_DATA_DIR`, paquet `sorep_web` | `genvar/chemins.py`, `GUIDE_ADMINISTRATEUR.md` | conservé | **conservé** à l'identique (les installations existantes retrouvent leurs données) ; docstring : « nom historique, n'implique aucun client » | changer le nom perdrait les données : exclu |
+| R-4 | Titre « ANALYSE DOCUMENTAIRE PDF — SOREP » du bilan de l'outil annexe d'analyse PL7 | `genvar/analyse_pdf_pl7.py` | a | **plus tard** : c'est une sortie, comparée aux résultats de `validation/pdf_pl7/` ; à renommer avec ces références | faible |
+| R-5 | Référentiel livré (types PM, HV…, clés de signaux, règles) présenté comme « Référentiel SOREP livré » | `outils/documenter_referentiel.py`, `docs/REFERENTIEL.md` | c | **fait O1** : « Référentiel métier d'exemple livré avec OGIAS », avec la phrase « un EXEMPLE pour démarrer, pas une norme » ; documentation régénérée (seul l'en-tête change) | aucun |
+| R-6 | Remarques du catalogue « élaborée par SOREP (§ 2.4) », « calculé par SOREP » | `genvar/data/catalogue_defaut.json` | c | **plus tard** (liste blanche du test O1) : modifier le catalogue change les données livrées et leur empreinte ; à reformuler à la prochaine révision publiée du référentiel d'exemple | faible |
+| R-7 | Règles de nommage documentées « Charte OGIAS par défaut » | `outils/documenter_regles_nommage.py`, `REGLES_DE_NOMMAGE.md` | c | **fait O1** : « OGIAS livre seulement une charte d'EXEMPLE… ce n'est pas une norme » ; format des noms annoncé comme non encore réglable (O2) ; document régénéré | aucun |
+| U-1 | Textes d'interface : « charte ESB / RESO » (aide du sous-ensemble, commentaires), en-têtes « Commune », « Régie » | `sorep_web/static/app.js` | a | **fait O1** : « format à 12 caractères », « Nom du lieu », « Regroupement » | aucun (aucun test d'interface ne lisait ces libellés) |
+| U-2 | Premier lancement : rien ne dit que les réglages livrés sont un exemple | `app.js` (création d'ouvrage, Standards d'ingénierie) | — | **fait O1** : sous le choix du standard, « Exemple livré avec OGIAS, à copier et adapter : définissez votre propre standard… » (lien Outils › Standards d'ingénierie) ; en tête des Standards, un paragraphe « OGIAS est un outil ouvert… ». Aucune étape obligatoire ajoutée : le lieu d'exemple permet de créer un ouvrage tout de suite | aucun |
+| D-1 | `LISEZ-MOI.md` : « Codification (charte ESB / RESO du 9 novembre 2026) », « Les 15 communes sont préremplies » | `LISEZ-MOI.md` | a | **fait O1** : section « Codification : un exemple, votre standard » | aucun |
+| D-2 | Comptes rendus datés, CHANGELOG, `docs/historique/` (mentions ESB / RESO) | docs | conservé | **non réécrits** (historique) | — |
+| D-3 | `docs/CAHIER_DES_CHARGES_V1.md` (« régies et intégrateurs de l'eau » : cible commerciale, générique) | docs | conservé | **non modifié** (empreinte vérifiée par `tests/test_references_v1.py`) | — |
+| F-1 | Formats appris et adaptateurs : Control Expert (XSY/TXT), TOPKAPI 6.3 (SOFTLINK), SOFREL S4W, matériels Schneider / SOFREL / STB | `genvar/formats_*.py`, `genvar/data/materiel_*.json`, `genvar/data/gammes_livrees.json` | d | conservé (formats de constructeurs, pas un défaut client) | — |
+| T-1 | Tests qui supposaient les 15 communes, l'exception Cachan, le nom « Standard initial » | `tests/` (§ 5) | — | **fait O1** : adaptés un par un, avec la raison dans le test | — |
+
+## 3. Preuve : ouvrages existants inchangés
+
+`tests/test_ouverture_o1.py::TestOuvragesAnciensIdentiques` calcule l'empreinte SHA-256 des sorties du moteur
+(variables d'échange, E/S, variables internes, contrôles, repères, XSY à date fixée, TXT) pour trois ouvrages
+anciens : l'exemple livré (`exemples/OGIAS_exemple_XTSTRV01.ouvrage.json`), une variante historique (lieu ATMS,
+sous-ensemble dans le repère, lieu dans le nom) et une variante au format compact « 12 » (lieu MRGS). Les empreintes
+ont été relevées sur le commit `7b65850` (copie de travail séparée, même fonction) et sont identiques après le lot.
+
+## 4. Ce qui reste figé et plan du lot O2 (nommage des variables)
+
+### 4.1 Où se construisent les noms aujourd'hui
+
+- **Repère** d'un équipement : `genvar/modele.py`, `Ouvrage.prefixe`, `repere`, `repere_nom` (l. ~245-280) ; pour une
+  charte client, `genvar/charte.py` (`prefixe`, `repere`, `decouper`). `repere_nom` retire le lieu si
+  `lieu_dans_le_nom` est faux. Le format « 12 » (`charte_12`) retire le sous-ensemble.
+- **Variable d'échange** : `genvar/modele.py`, `generer` (l. ~577-632) : `nom = f"{fam}_{rep_nom}_{code}"`, où `fam`
+  est la famille du signal du référentiel (TS, TM, TC, TR, RTR, CP) et `code` son code.
+- **E/S physique** : `generer_points` (l. ~635-705) : `nom = f"{es}_{rep_nom}_{suffixe}"`, `es` ∈ ET, ST, EA, SA
+  (`TYPES_POINT`), `suffixe = suffixe_physique(s)` (organe + code, ou `suffixe_es` du référentiel en cas de collision) ;
+  même construction pour `v.nom_es` dans `generer` (l. ~620-626).
+- **Variable interne** : `generer_internes` (l. ~710-730) : `f"{fam}_{rep_nom}_{code}"`.
+- **Libellé de supervision** : `libelle_propose` (l. ~560) : `"<repère court> — <information>"`, limité par
+  `outils.libelle_max` (40 pour TOPKAPI).
+- **Contrôles** : `controler` (R-NOM-01, `LONGUEUR_MAX_NOM` = 32, `RE_NOM`), `coherence.py` (R-VAR-10, collisions),
+  `session.py` (l. ~2283 libellé, ~3470 nom d'E/S), `formats_appris.py` (l. ~734).
+
+### 4.2 Brique « nommage des variables » du standard (proposition)
+
+Une cinquième famille de briques, `nommage`, choisie par standard et **copiée dans l'ouvrage** à sa création comme les
+autres (un ouvrage n'est jamais modifié quand le standard évolue) :
+
+```json
+{"ident": "nommage-exemple", "nom": "Nommage d'exemple OGIAS",
+ "modeles": {"echange": "{famille}_{repere}_{code}", "es": "{point}_{repere}_{suffixe}",
+             "interne": "{famille}_{repere}_{code}"},
+ "prefixes": {"familles": {"TS": "TS", "TM": "TM", "TC": "TC", "TR": "TR", "RTR": "RTR", "CP": "CP"},
+              "points": {"ET": "ET", "ST": "ST", "EA": "EA", "SA": "SA"}},
+ "separateur": "_", "casse": "conserver",
+ "longueur_max": {"Control Expert": 32, "TOPKAPI": null}, "libelle_max": {"TOPKAPI": 40},
+ "collisions": "signaler"}
+```
+
+- **Jetons** : `{famille}`, `{point}`, `{repere}` (repère dans le nom, selon `lieu_dans_le_nom`), `{repere_complet}`,
+  `{lieu}`, `{ouvrage}`, `{sous_ensemble}`, `{equipement}` (type + numéro), `{code}`, `{suffixe}`, `{organe}`,
+  texte fixe. Un modèle est validé à la saisie (jetons connus, au moins `{repere}` ou `{equipement}` et `{code}` ou
+  `{suffixe}` pour garantir l'unicité, caractères permis par `RE_NOM` une fois remplacés).
+- **Préfixes par famille et par nature** : table de correspondance (ex. `TS` → `DI`, `ET` → `I`), vide = la famille.
+- **Séparateur** et **casse** (`conserver`, `majuscules`) appliqués à l'assemblage.
+- **Longueur maximale par outil cible** : contrôle R-NOM-01 paramétré par l'outil de l'ouvrage (automate,
+  supervision) ; la limite de l'outil (d) reste un plancher non contournable.
+- **Collisions** : le moteur ne renomme jamais ; deux noms identiques sont signalés (règle existante), avec la clé
+  `suffixe_es` du référentiel comme aujourd'hui.
+
+### 4.3 Rétro-compatibilité exacte
+
+- Le **défaut** est la brique « Nommage d'exemple OGIAS » ci-dessus, dont la sortie doit être **identique à l'octet**
+  à celle d'aujourd'hui : les empreintes de `tests/test_ouverture_o1.py` servent de garde-fou, à étendre aux autres
+  exports (TOPKAPI, Excel, cartes d'E/S).
+- Un ouvrage **sans** brique `nommage` (tous les ouvrages existants) garde le chemin de code actuel, comme pour la
+  charte (`de_ouvrage` renvoie `None` pour la charte d'exemple) : aucune migration, aucun renommage.
+- Un ouvrage « Existant » (repris d'un programme automate) ne voit jamais ses noms recalculés (règle inchangée).
+- La brique est exportable en package comme les autres (empreinte, provenance, périmètre du référentiel).
+
+### 4.4 Autres réglages restant figés après O1
+
+Format « 12 » des nouveaux ouvrages de la charte d'exemple (S-4), sous-ensemble sur 2 caractères pour toutes les
+chartes (`charte._segment`), longueur maximale d'un repère 32 (`LONGUEUR_MAX_REPERE`), défauts de classe
+`Ouvrage.automate` et `Ouvrage.supervision` (S-6, S-7), titre de l'analyse PDF (R-4), remarques du catalogue (R-6).
+
+## 5. Tests adaptés (justification)
+
+| Test | Changement | Raison |
+|---|---|---|
+| `tests/test_lieux_communes.py` | 15 communes → lieu d'exemple + intégrité de `COMMUNES_HISTORIQUES` ; repère sur EXPL ; regroupement libre (au lieu du refus d'une régie inconnue) ; suppression de l'exemple ; ORLY déclaré avant usage | L-1, L-3 ; même couverture (liste, repère, ajout, refus, migration v1 inchangée, suppression, ancienne valeur) |
+| `tests/test_charte_codes_lieux.py` | Cachan hors de la table des codes par règle ; exception vérifiée avec une exception posée par le test ; `COMMUNES_HISTORIQUES` ; ORLY déclaré pour le doublon HTTP | L-4 ; migrations des codes du 6 novembre inchangées |
+| `tests/test_identification_listes.py` | 15 lieux → `[LIEU_EXEMPLE]` | L-1 |
+| `tests/test_interface_web.py` | liste HTTP : le seul lieu EXPL, aucun regroupement ESB/RESO ; le lieu de l'essai (XTSZ) est déclaré par l'API | L-1 |
+| `tests/test_confirmation_fiche_ouvrage.py`, `tests/test_codification_ogias.py` | lieu MRGS → lieu fictif XTST déclaré dans `setUp` | L-1 (le lieu n'est plus livré) ; mêmes assertions |
+| `tests/test_standards.py` | nom « Exemple OGIAS » ; doublon de nom de brique testé sur « Plan mémoire d'exemple » | S-1, S-2 |
+| `tests_web/test_coque_bureau.py` | texte attendu « Exemple OGIAS » | S-1 |
+| `tests/test_ouverture_o1.py` (nouveau) | installation neuve, installation existante, standard d'exemple, ouvrages anciens à l'octet, non-régression des motifs client | lot O1 |

@@ -36,6 +36,20 @@ industrielle du 16/11) et sortent du calcul.
 
 **Avancement : 71 % au sens strict (104 / 147), 79 % en comptant un « partiel » pour moitié.**
 
+### Point au 07/12/2026 : outil ouvert, lot O1 (audit et neutralisation)
+
+Demande de l'utilisateur : OGIAS doit être ouvert ; ce qui est livré n'est qu'un exemple, chacun définit son standard.
+Audit : `docs/AUDIT_OUVERTURE.md` (33 éléments classés a/b/c/d, avec action et risque). Fait : plus aucune commune d'un
+client dans une installation neuve (lieu fictif EXPL seul), lieux des installations existantes conservés (y compris
+la liste jamais enregistrée dès qu'un ouvrage en emploie un code), standard « Exemple OGIAS » (identifiant inchangé),
+regroupement de lieu libre, aucune exception de codification d'un client, textes et documentation reformulés, avis
+« exemple » à la création et dans les Standards. Preuve : `tests/test_ouverture_o1.py` (dont empreintes à l'octet des
+sorties de trois ouvrages anciens relevées sur `7b65850`). Non fait dans ce lot : nommage des variables réglable
+(lot O2, plan au § 4 de l'audit), défauts de classe automate / supervision, titre de l'analyse PDF, remarques
+« SOREP » du catalogue livré (liste blanche du test), nom du dossier de données (gardé pour la compatibilité). Le
+pourcentage du tableau ci-dessous n'est pas réévalué. Suite complète après le lot : **1 412 tests réussis** (1 394 + 18), 1 794 sous-cas, 0 échec, 0 ignoré ;
+`outils/ci.py static` et `outils/verifier_donnees.py` sans détection.
+
 ### Point au 07/12/2026 : référentiel par client (lots 1 à 6)
 
 Décisions de l'utilisateur du 06/12/2026 (`docs/NOTE_CONCEPTION_REFERENTIEL_CLIENT.md` § 8), postérieures au cahier

@@ -16,6 +16,8 @@ Double-cliquez sur `OGIAS.bat`. OGIAS s'ouvre sur **Mes ouvrages**.
 
 - **Nouvel ouvrage neuf** (menu Fichier) : un ouvrage à concevoir. Choisissez le standard d'ingénierie du client,
   puis renseignez la fiche : lieu, type et numéro d'ouvrage, libellé, automate, révision.
+  À la première utilisation, le seul standard proposé est **« Exemple OGIAS »** et le seul lieu est **EXPL** « Lieu
+  d'exemple » : ce sont des exemples pour démarrer tout de suite, pas une norme (voir § 5).
 - **Reprendre un ouvrage existant** : un ouvrage dont le programme automate existe déjà. Ses noms et adresses d'origine
   sont conservés ; OGIAS ne les recalcule jamais.
 - Cliquez un ouvrage de la liste pour l'ouvrir.
@@ -100,6 +102,24 @@ Un export « non qualifié » doit être importé une fois dans le logiciel cibl
 - **Un seul poste à la fois** sur un même ouvrage (verrou, § 1).
 
 ## 5. Adapter OGIAS à chaque client
+
+OGIAS est un outil **ouvert** : il n'impose la norme d'aucun client, exploitant, intégrateur ou constructeur. Ce qui
+est livré n'est qu'un **exemple** :
+
+- le standard **« Exemple OGIAS »** et ses briques (charte d'exemple lieu 4 + type 2 + numéro 2, plan mémoire
+  d'exemple, supervision TOPKAPI) ;
+- le lieu fictif **EXPL** « Lieu d'exemple », la règle d'abréviation qui propose un code à partir du nom d'un lieu,
+  les listes de types d'ouvrage, de sources et de protocoles ;
+- le référentiel métier livré (types d'équipements, signaux, codes).
+
+Pour définir **votre** standard : créez vos briques (charte de nommage, plan d'adressage, chaîne d'outils) puis
+« Nouveau standard… » ; déclarez vos lieux dans la fiche ouvrage (« Gérer les listes… › Lieux » : code, nom et
+regroupement libre, par exemple l'exploitant ou le secteur) et retirez le lieu d'exemple ; adaptez votre référentiel
+métier (ci-dessous). Rien de cela n'est obligatoire pour commencer. Le format des noms de variables est encore celui
+de l'exemple (`REGLES_DE_NOMMAGE.md`) ; il deviendra réglable par standard.
+
+Une installation existante garde ses réglages : ses lieux enregistrés ne changent jamais, et le standard livré
+s'affiche sous son nouveau nom « Exemple OGIAS » sans autre changement.
 
 Menu Outils › **Standards d'ingénierie**.
 

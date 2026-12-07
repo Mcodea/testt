@@ -51,20 +51,28 @@ se termine par « précédent / étape suivante » avec ce qui reste à faire.
   Proposition **indicative** : l'implantation et l'export S4W-Tools attendent un fichier S4W-Tools de référence.
 - Les cartes se modifient en cliquant dessus ; toute modification remet le matériel « à valider ».
 
-## Codification (charte ESB / RESO du 9 novembre 2026)
+## Codification : un exemple, votre standard
 
-- **Lieu** = commune, 4 lettres tirées du nom par règle : Athis-Mons → ATMS, Morangis → MRGS
-  (exception écrite : Cachan → CACH). Dans *Gérer les listes… > Lieux*, le code est proposé dès que l'on
-  tape le nom de la commune ; un code déjà pris est refusé avec des variantes libres.
-- **Code ouvrage** = lieu + type d'ouvrage + numéro : ATMSRV01.
-- **Repère d'équipement** = code ouvrage + type + numéro, **12 caractères, sans sous-ensemble** : ATMSRV01HV01.
+OGIAS est un outil **ouvert** : il ne porte la norme d'aucun client, exploitant, intégrateur ou constructeur. Ce qui
+est livré n'est qu'un **exemple** (standard « Exemple OGIAS »), à copier et adapter ; chacun définit son propre
+standard dans *Outils › Standards d'ingénierie* (charte de nommage, plan d'adressage, chaîne d'outils) et ses propres
+listes dans la fiche ouvrage (*Gérer les listes…* : lieux, types d'ouvrage, sources, protocoles).
+
+Charte d'exemple livrée (première charte réelle appliquée, conservée comme exemple) :
+
+- **Lieu** = 4 caractères. Une installation neuve ne contient qu'un lieu fictif, **EXPL** « Lieu d'exemple », à
+  remplacer par vos lieux. Dans *Gérer les listes… > Lieux*, un code est proposé à partir du nom (règle d'abréviation
+  d'exemple, ex. « Le Mont-Saint-Éloi » → MSEL) ; vous restez libre de saisir le vôtre ; un code déjà pris est refusé
+  avec des variantes libres. Chaque lieu peut porter un **regroupement** libre (exploitant, secteur…).
+- **Code ouvrage** = lieu + type d'ouvrage + numéro : EXPLRV01.
+- **Repère d'équipement** = code ouvrage + type + numéro, **12 caractères, sans sous-ensemble** : EXPLRV01HV01.
   Le numéro est unique par type dans l'ouvrage ; le sous-ensemble reste un regroupement facultatif.
-- **Noms automate** (sans le lieu, 32 caractères au plus) : ET_RV01HV01_FDC_OUV, TS_RV01HV01_OUV.
+- **Noms automate** (sans le lieu, 32 caractères au plus) : ET_RV01HV01_FDC_OUV, TS_RV01HV01_OUV. Le format des noms
+  de variables est encore celui de l'exemple (réglable par standard au lot O2 : `docs/AUDIT_OUVERTURE.md`).
 - Les ouvrages enregistrés avant la charte gardent leurs repères : **aucun renommage automatique**.
-- Les 15 communes sont préremplies avec les codes de la charte. Une installation qui contenait les
-  anciennes propositions (ATHM, MORG…) les voit remplacées, **sauf** si un ouvrage enregistré utilise déjà l'ancien code.
-
-Charte complète : document « Charte de codification ESB / RESO ».
+- **Installations existantes** : les lieux déjà enregistrés ne changent jamais. Une installation qui utilisait la
+  liste de lieux présentée d'office par les versions antérieures, sans l'avoir enregistrée, la conserve telle quelle
+  dès qu'un de ses ouvrages en emploie un code.
 
 ## Statut des exports
 

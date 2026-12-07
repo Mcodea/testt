@@ -49,7 +49,8 @@ class TestBibliotheque(AvecDossier):
             self.assertEqual(json.load(fh), {"standards": []})
 
     def test_trouver(self):
-        self.assertEqual(standards.trouver(standards.IDENT_INITIAL)["nom"], "Standard initial")
+        # Lot O1 : le standard livré s'appelle « Exemple OGIAS » (identifiant technique inchangé).
+        self.assertEqual(standards.trouver(standards.IDENT_INITIAL)["nom"], "Exemple OGIAS")
         self.assertIsNone(standards.trouver("client-inexistant"))
 
 
@@ -122,7 +123,7 @@ class TestBibliothequeEtVersions(AvecDossier):
         with self.assertRaisesRegex(RegleMetier, "Décalage"):
             standards.creer_brique("adressage", "Plan client B", {"plages": self.plages(), "decalage_modbus": "x"})
         with self.assertRaisesRegex(RegleMetier, "déjà le nom"):
-            standards.creer_brique("adressage", "plan mémoire PAR DÉFAUT", {"plages": self.plages()})
+            standards.creer_brique("adressage", "plan mémoire D'EXEMPLE", {"plages": self.plages()})   # lot O1 : nom livré
         b, alertes = standards.creer_brique("adressage", "Plan client B", {"plages": self.plages(TS=[5000, 5999]), "decalage_modbus": -1})
         self.assertEqual((b["ident"], b["plages"]["TS"], b["decalage_modbus"], alertes), ("plan-client-b", [5000, 5999], -1, []))
         self.assertEqual(len(standards.bibliotheque()["adressage"]), 2)
