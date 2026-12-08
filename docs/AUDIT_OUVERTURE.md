@@ -212,3 +212,11 @@ segment). Message d'avertissement après un export qui dépasse la limite de sa 
 - Import de package : une brique de nommage est contrôlée (`nommage.controler`) ; un package exporté avant O2 est
   inchangé (pas de brique `nommage`).
 - Aucune capture du manuel n'a été refaite pour la nouvelle fenêtre.
+
+## 7. Supervision choisie par ouvrage (08/12/2026)
+
+OGIAS ne dépend d'aucun constructeur. `genvar/cibles.py` décrit désormais les supervisions connues
+(`SUPERVISIONS`) : PcVue (nom de variable 255 caractères, branche comprise), InTouch/AVEVA (nom 128, commentaire 160,
+versions récentes) et TOPKAPI (libellé 40, inchangé). Une supervision non décrite n'impose rien. Le choix reste libre
+par ouvrage ; la limite du nom apparaît dans les contraintes de l'ouvrage. Non établi en ligne : limites TOPKAPI du nom
+et du libellé au-delà de la valeur relevée, limite de libellé PcVue. À confirmer sur les manuels des versions utilisées.

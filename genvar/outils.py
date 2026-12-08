@@ -33,8 +33,17 @@ def est_topkapi(ouvrage) -> bool:
 
 
 def libelle_max(ouvrage) -> int | None:
-    """Longueur maximale du libellé de supervision, si la supervision choisie en impose une."""
+    """Longueur maximale du libellé de supervision, si la supervision choisie en impose une.
+    Reste 40 pour TOPKAPI (comportement inchangé) ; InTouch décrit 160 mais le libellé d'OGIAS ne dépasse pas 40 par
+    défaut : seule TOPKAPI contraint la saisie."""
     return LIBELLE_MAX_TOPKAPI if est_topkapi(ouvrage) else None
+
+
+def nom_max_supervision(ouvrage) -> int | None:
+    """Longueur maximale du nom de variable dans la supervision choisie, si elle est décrite (PcVue, InTouch)."""
+    from .cibles import supervision_connue
+    d = supervision_connue(getattr(ouvrage, "supervision", ""))
+    return d["nom_max"] if d else None
 
 
 def resume(ouvrage) -> dict:
@@ -44,6 +53,10 @@ def resume(ouvrage) -> dict:
         contraintes.append(f"{gamme_automate(ouvrage)} : valeur 32 bits sur une adresse %MW paire.")
     if libelle_max(ouvrage):
         contraintes.append(f"TOPKAPI : libellé de {libelle_max(ouvrage)} caractères au plus.")
+    from .cibles import supervision_connue
+    d = supervision_connue(getattr(ouvrage, "supervision", ""))
+    if d and d["nom_max"]:
+        contraintes.append(f"{d['nom']} : nom de variable de {d['nom_max']} caractères au plus.")
     return {"automate": getattr(ouvrage, "automate", ""), "gamme": gamme_automate(ouvrage) or "",
             "telegestion": getattr(ouvrage, "communication", ""), "supervision": getattr(ouvrage, "supervision", ""),
             "ihm": getattr(ouvrage, "ihm", ""), "contraintes": contraintes}

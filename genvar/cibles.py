@@ -29,6 +29,26 @@ CIBLES = {
 EXPORTS = {"xsy": "control_expert", "es_xsy": "control_expert", "es_txt": "control_expert", "topkapi": "topkapi"}
 MAXI_CITES = 5
 
+# Supervisions connues (OGIAS ne dépend d'aucun constructeur : la supervision se choisit par ouvrage, TOPKAPI n'est
+# qu'une possibilité). Seules les limites publiées sont renseignées ; None = aucune limite connue, rien n'est supposé.
+# - PcVue : nom de variable, branche comprise, 1 à 255 caractères (aide en ligne PcVue, « Rules for naming ») ;
+# - InTouch (AVEVA) : nom de 128 caractères et commentaire de 160 dans les versions récentes (aide AVEVA 2023/2026) ;
+#   les anciennes versions (≤ 9.x) sont plus courtes (32 / 50, sources non officielles) : non retenues ici.
+# - TOPKAPI : libellé de 40 caractères relevé sur un projet réel ; la limite du nom n'est pas publiée.
+SUPERVISIONS: dict[str, dict] = {
+    "TOPKAPI": {"nom": "TOPKAPI", "nom_max": None, "libelle_max": LIBELLE_MAX_TOPKAPI},
+    "PCVUE": {"nom": "PcVue", "nom_max": 255, "libelle_max": None},
+    "INTOUCH": {"nom": "InTouch", "nom_max": 128, "libelle_max": 160},
+}
+
+
+def supervision_connue(valeur) -> dict | None:
+    """Limites de la supervision nommée (casse, espaces et tirets ignorés) ; None si elle n'est pas décrite."""
+    cle = "".join(c for c in str(valeur or "").upper() if c.isalnum())
+    cle = "INTOUCH" if cle.startswith(("INTOUCH", "WONDERWAREINTOUCH", "AVEVAINTOUCH")) else cle
+    cle = "PCVUE" if cle.startswith("PCVUE") else cle
+    return SUPERVISIONS.get(cle)
+
 
 def _liste(elements: list[str]) -> str:
     reste = len(elements) - MAXI_CITES
