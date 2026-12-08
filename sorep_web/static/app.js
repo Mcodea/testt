@@ -404,7 +404,7 @@ function etatEtape(v, o) {
   if (v === 'es') return !av.es ? 'à faire' : av.contenu_non_valide ? 'en cours' : 'validée';
   if (v === 'materiel') return !av.cartes ? 'à faire' : (av.materiel_valide && !av.voies_non_validees && !av.sans_adresse) ? 'validée' : 'en cours';
   if (v === 'ouvrage') {
-    if (o.creation_en_attente || !o.identification.lieu || !o.identification.code_ouvrage || !o.identification.libelle) return 'en cours';
+    if (o.creation_en_attente || !ouvrageIdentifie(o) || !o.identification.libelle) return 'en cours';
     if (!o.equipements.length || o.equipements.some(e => !e.valide)) return 'en cours';
     return 'validée';
   }
@@ -1033,7 +1033,7 @@ function rubanEquipements() {
    ne reste que le libellé. « Saisie libre » garde l'ancien formulaire complet. */
 function choisirModele(uf) {
   const o = E.ouvrage;
-  if (!(o.identification.lieu && o.identification.code_ouvrage)) return modaleEquipement(null, uf);
+  if (!ouvrageIdentifie(o)) return modaleEquipement(null, uf);
   const parDomaine = {};
   (o.types || []).forEach(t => (parDomaine[t.domaine || "Autres"] ||= []).push(t));
   const domaines = Object.keys(parDomaine).sort((a, b) => a === "Autres" ? 1 : b === "Autres" ? -1 : a.localeCompare(b, "fr"));
@@ -2164,6 +2164,10 @@ function charteCourante() {
   return {charte: o.charte_client || null, motifs: o.charte_motifs, nom: o.charte_client?.nom || ""};
 }
 const selonMotif = (motif, valeur) => new RegExp(`^(?:${motif})$`).test(valeur || "");
+/* Lot O4 : le lieu n'est obligatoire que si la charte contient un segment lieu (charte d'exemple : toujours). */
+const lieuRequis = motifs => !motifs || motifs.lieu_requis !== false;
+const lieuAccepte = (motifs, lieu) => selonMotif(motifs.lieu.motif, lieu) || (!lieuRequis(motifs) && !lieu);
+const ouvrageIdentifie = o => !!o.identification.code_ouvrage && (!!o.identification.lieu || !lieuRequis(o.charte_motifs));
 function repereSelon(ch, lieu, code, numero, avecEquipement, segments = {}) {
   const v = s => ({lieu, type_ouvrage: code, numero_ouvrage: numero, texte: s.valeur, sous_ensemble: "00", equipement: "PM01"})[s.type] ?? segments[s.type];
   return [...ch.ouvrage, ...(avecEquipement ? ch.equipement : [])].map(v).filter(Boolean).join(ch.separateur || "");
@@ -2171,7 +2175,8 @@ function repereSelon(ch, lieu, code, numero, avecEquipement, segments = {}) {
 function detailOuvrage(c) {
   const o = E.ouvrage, i = E.ficheDraft || o.identification, l = E.listes || {lieux:[], types_ouvrage:[], automates:[], protocoles:[]};
   const cc = charteCourante(), nChiffres = cc.motifs.longueur_numero;
-  const okLieu = selonMotif(cc.motifs.lieu.motif, i.lieu), okCode = selonMotif(cc.motifs.code_ouvrage.motif, i.code_ouvrage);
+  const okLieu = lieuAccepte(cc.motifs, i.lieu), okCode = selonMotif(cc.motifs.code_ouvrage.motif, i.code_ouvrage);
+  const etoileLieu = lieuRequis(cc.motifs) ? " *" : " (facultatif)";
   const placeNumero = cc.charte ? `${nChiffres} chiffre(s)` : "01 à 99";
   const actuelNumero = i.numero_ouvrage || "";
   const parDomaine = {};
@@ -2198,12 +2203,12 @@ function detailOuvrage(c) {
      <a id="ref-sauvegarde" href="/api/export?quoi=sauvegarde_adoption" download>Télécharger la sauvegarde du projet</a>
      ${o.referentiel.adoption_annulable ? `<button id="ref-annuler-adoption">Annuler l'adoption</button>` : ""}
      ${o.referentiel.sauvegarde_annulation_adoption ? `<a href="/api/export?quoi=sauvegarde_annulation_adoption" download>Télécharger l'état avant annulation</a>` : ""}</div>` : ""}
-   ${!o.en_conception && (!okLieu || !okCode) ? `<div class="avert" id="fiche-identification-avert">Pour commencer : sélectionnez un lieu (${cc.charte ? esc(cc.motifs.lieu.consigne) : "4 caractères"}) et un type d'ouvrage (${cc.charte ? esc(cc.motifs.code_ouvrage.consigne) : "code à 2 lettres"}). Vous pouvez enrichir ces listes avec « Gérer les listes ».</div>` : ""}
+   ${!o.en_conception && (!okLieu || !okCode) ? `<div class="avert" id="fiche-identification-avert">Pour commencer : sélectionnez ${lieuRequis(cc.motifs) ? `un lieu (${cc.charte ? esc(cc.motifs.lieu.consigne) : "4 caractères"}) et ` : ""}un type d'ouvrage (${cc.charte ? esc(cc.motifs.code_ouvrage.consigne) : "code à 2 lettres"}). Vous pouvez enrichir ces listes avec « Gérer les listes ».</div>` : ""}
    ${o.en_conception ? `<div class="bloc">` : `<details class="bloc fiche-ouvrage" id="fiche-ouvrage" ${ficheOuverte ? "open" : ""}>`}${o.en_conception ? `<div class="bloc-tete">` : `<summary class="bloc-tete" title="Afficher ou replier la fiche d'identification">`}<h2>Identification de l'ouvrage</h2><span class="aide">${esc(i.mode === "Existant" ? "Projet existant" : "Projet neuf")}</span>${o.en_conception ? "" : `<span class="fiche-resume"><b class="mono">${esc(o.prefixe || "")}</b> · ${esc(i.libelle || "sans libellé")} · source ${esc(i.automate || "non renseignée")} · révision ${esc(i.revision || "—")}</span>`}<div class="droite"><button id="gerer-listes" type="button">${V31.icon("settings",14)} Gérer les listes…</button></div>${o.en_conception ? `</div>` : `</summary>`}
      ${o.en_conception ? `<div class="creation-identite">
        <div class="creation-projet">${esc(i.mode === "Existant" ? "Projet existant — conservation des adresses" : "Projet neuf — génération et adressage")}</div>
        <div class="creation-grille">
-        <div class="creation-champ">${selectListe("lieu", "Lieu *", i.lieu, l.lieux, "— Sélectionner un lieu —")}</div>
+        <div class="creation-champ">${selectListe("lieu", "Lieu" + etoileLieu, i.lieu, l.lieux, lieuRequis(cc.motifs) ? "— Sélectionner un lieu —" : "— Aucun lieu (absent du format) —")}</div>
         <div class="creation-champ"><label for="type_ouvrage">Type d'ouvrage *</label><select id="type_ouvrage"><option value="">— Sélectionner un type —</option>${l.types_ouvrage.map(t => `<option value="${esc(t.code)}" ${t.code === i.code_ouvrage ? "selected" : ""}>${esc(t.libelle)} (${esc(t.code)})</option>`).join("")}${ancienType}</select></div>
         <div class="creation-champ">${champ("libelle", "Libellé de l'ouvrage *", i.libelle, 'placeholder="Désignation de l’ouvrage"')}</div>
         <div class="creation-champ"><label for="numero_ouvrage">Numéro d'ouvrage *</label><div class="numero-ouvrage-choix"><input id="numero_ouvrage" data-champ="numero_ouvrage" value="${esc(E.ficheDraft?.numero_ouvrage ?? actuelNumero)}" maxlength="${nChiffres}" inputmode="numeric" placeholder="${placeNumero}" title="Proposé automatiquement et modifiable"><button type="button" id="proposer-numero">Proposer</button></div></div>
@@ -2223,7 +2228,7 @@ function detailOuvrage(c) {
          <small class="rc-reference-creation" id="standard-referentiel" aria-live="polite"></small>
          <small class="std-exemple-avis" id="standard-exemple" aria-live="polite"></small></div>
       </div>` : `<div class="formulaire formulaire-ouvrage">
-       ${selectListe("lieu", "Lieu", i.lieu, l.lieux, "— Sélectionner un lieu —")}
+       ${selectListe("lieu", lieuRequis(cc.motifs) ? "Lieu" : "Lieu (facultatif)", i.lieu, l.lieux, lieuRequis(cc.motifs) ? "— Sélectionner un lieu —" : "— Aucun lieu (absent du format) —")}
        <label for="type_ouvrage">Type d'ouvrage</label><select id="type_ouvrage"><option value="">— Sélectionner un type —</option>${l.types_ouvrage.map(t => `<option value="${esc(t.code)}" ${t.code === i.code_ouvrage ? "selected" : ""}>${esc(t.libelle)} (${esc(t.code)})</option>`).join("")}${ancienType}</select>
        ${champ("libelle", "Libellé de l’ouvrage", i.libelle, 'placeholder="Désignation de l’ouvrage"')}
        <label for="numero_ouvrage">Numéro d’ouvrage</label><div class="numero-ouvrage-choix"><input id="numero_ouvrage" data-champ="numero_ouvrage" value="${esc(E.ficheDraft?.numero_ouvrage ?? actuelNumero)}" maxlength="${nChiffres}" inputmode="numeric" placeholder="${placeNumero}" title="Proposé automatiquement et modifiable"><button type="button" id="proposer-numero">Proposer</button></div>
@@ -2235,7 +2240,7 @@ function detailOuvrage(c) {
        <label for="communication-choix">Communication</label><button class="selection-multiple" id="communication-choix" data-valeur="${esc(i.communication || "")}" type="button">${esc(i.communication || "— Choisir les protocoles —")} <span aria-hidden="true">▾</span></button>
        ${champ("revision", "Révision", i.revision, 'maxlength="4" title="Règle documentaire à valider : non modifiée automatiquement"')}
 </div>`}
-     <p class="aide-champs">${cc.charte ? `Code selon la charte « ${esc(cc.nom)} » du standard choisi : lieu (${esc(cc.motifs.lieu.consigne)}), type (${esc(cc.motifs.code_ouvrage.consigne)}), numéro (${esc(cc.motifs.numero_ouvrage.consigne)})${segsCharte.map(sg => `, ${esc(sg.libelle.toLowerCase())} (${esc(sg.consigne)})`).join("")}.` : "Code : lieu (4) + type (2) + numéro (2)."} Le numéro est proposé automatiquement et peut être modifié ; aucune modification n'est enregistrée sans confirmation.</p>
+     <p class="aide-champs">${cc.charte ? `Code selon la charte « ${esc(cc.nom)} » du standard choisi : ${lieuRequis(cc.motifs) ? `lieu (${esc(cc.motifs.lieu.consigne)}), ` : "lieu facultatif (absent du format), "}type (${esc(cc.motifs.code_ouvrage.consigne)}), numéro (${esc(cc.motifs.numero_ouvrage.consigne)})${segsCharte.map(sg => `, ${esc(sg.libelle.toLowerCase())} (${esc(sg.consigne)})`).join("")}.` : "Code : lieu (4) + type (2) + numéro (2)."} Le numéro est proposé automatiquement et peut être modifié ; aucune modification n'est enregistrée sans confirmation.</p>
      <div id="fiche-erreur" class="erreur-form" role="alert"></div>
      <div class="fiche-actions">
        <span id="fiche-etat" class="etat-fiche">${o.creation_en_attente ? "Non enregistré — complétez puis confirmez" : (o.en_conception ? "Brouillon enregistré" : "Fiche enregistrée")}</span>
@@ -2283,15 +2288,15 @@ function detailOuvrage(c) {
     if (o.creation_en_attente) E.ficheDirty = true;
     c.querySelector("#fiche-etat").textContent = E.ficheDirty ? "Modifications non enregistrées" : (o.en_conception ? "Brouillon enregistré" : "Fiche enregistrée");
     const avertissement = c.querySelector("#fiche-identification-avert");
-    if (avertissement) avertissement.style.display = selonMotif(cc.motifs.lieu.motif, E.ficheDraft.lieu) && selonMotif(cc.motifs.code_ouvrage.motif, E.ficheDraft.code_ouvrage) ? "none" : "";
+    if (avertissement) avertissement.style.display = lieuAccepte(cc.motifs, E.ficheDraft.lieu) && selonMotif(cc.motifs.code_ouvrage.motif, E.ficheDraft.code_ouvrage) ? "none" : "";
     const bouton = c.querySelector("#fiche-modifier"); if (bouton) bouton.disabled = !E.ficheDirty;
-    const code = E.ficheDraft.code_ouvrage || "??", lieu = E.ficheDraft.lieu || "????", numero = E.ficheDraft.numero_ouvrage || "--";
+    const code = E.ficheDraft.code_ouvrage || "??", lieu = E.ficheDraft.lieu || (lieuRequis(cc.motifs) ? "????" : ""), numero = E.ficheDraft.numero_ouvrage || "--";
     const numValide = selonMotif(cc.motifs.numero_ouvrage.motif, numero);
     const segsOk = segsCharte.every(sg => selonMotif(sg.motif, E.ficheDraft.segments[sg.type]));
-    const complet = selonMotif(cc.motifs.lieu.motif, lieu) && selonMotif(cc.motifs.code_ouvrage.motif, code) && numValide && segsOk;
+    const complet = lieuAccepte(cc.motifs, lieu) && selonMotif(cc.motifs.code_ouvrage.motif, code) && numValide && segsOk;
     const codeAffiche = c.querySelector("#code-ouvrage-affiche");
     codeAffiche.textContent = complet ? (cc.charte ? repereSelon(cc.charte, lieu, code, numero, false, E.ficheDraft.segments) : lieu + code + numero)
-      : segsCharte.length ? `Choisissez ${["le lieu, le type et le numéro", ...segsCharte.map(sg => sg.libelle.toLowerCase())].join(", ")}` : "Choisissez le lieu, le type et le numéro";
+      : segsCharte.length ? `Choisissez ${[lieuRequis(cc.motifs) ? "le lieu, le type et le numéro" : "le type et le numéro", ...segsCharte.map(sg => sg.libelle.toLowerCase())].join(", ")}` : "Choisissez le lieu, le type et le numéro";
     codeAffiche.classList.toggle("en-attente", !complet);
     const apercuRepere = c.querySelector(".repere-live"); if (apercuRepere) apercuRepere.innerHTML = texteRepere(lieu, code, numero, true, true);
   }
@@ -2302,14 +2307,16 @@ function detailOuvrage(c) {
     const lieu = c.querySelector("#lieu").value;
     const type = c.querySelector("#code_ouvrage").value;
     const inp = c.querySelector("#numero_ouvrage");
-    if (!selonMotif(cc.motifs.lieu.motif, lieu) || !selonMotif(cc.motifs.code_ouvrage.motif, type) || (!force && inp.value)) return;
+    if (!lieuAccepte(cc.motifs, lieu) || !selonMotif(cc.motifs.code_ouvrage.motif, type) || (!force && inp.value)) return;
     const attendu = lieu + type;
+    // Lot O4 : numéro proposé selon la clé d'unicité complète (segments élargis de la charte compris).
+    const segs = segsCharte.map(sg => `&seg_${encodeURIComponent(sg.type)}=${encodeURIComponent((c.querySelector(`#seg-${sg.type}`)?.value || "").trim().toUpperCase())}`).join("");
     try {
-      const r = await api("/api/numero-ouvrage?lieu=" + encodeURIComponent(lieu) + "&type=" + encodeURIComponent(type)
+      const r = await api("/api/numero-ouvrage?lieu=" + encodeURIComponent(lieu) + "&type=" + encodeURIComponent(type) + segs
         + (o.en_conception && E.standardCreation ? "&standard=" + encodeURIComponent(E.standardCreation) : ""));
       if (c.querySelector("#lieu").value + c.querySelector("#code_ouvrage").value !== attendu) return;
       if (r.numero && (force || !inp.value)) { inp.value = r.numero; miseAJour(); }
-      else if (!r.disponible) toast(cc.charte ? "Plus aucun numéro libre pour ce lieu et ce type." : "Tous les numéros de 01 à 99 sont déjà attribués pour ce lieu et ce type.", true);
+      else if (!r.disponible) toast(cc.charte ? (lieuRequis(cc.motifs) ? "Plus aucun numéro libre pour ce lieu et ce type." : "Plus aucun numéro libre pour ce type et ces segments.") : "Tous les numéros de 01 à 99 sont déjà attribués pour ce lieu et ce type.", true);
     } catch(e) { toast(e.message, true); }
   }
   c.querySelector("#proposer-numero").onclick = () => suggererNumero(true);
@@ -3026,8 +3033,8 @@ function modaleUF(u) {
 }
 function modaleEquipement(eq, ufDefaut, depuisCatalogue) {
   const o = E.ouvrage;
-  if (!eq && !(o.identification.lieu && o.identification.code_ouvrage)) {
-    toast("Renseignez d'abord le lieu et le code de l'ouvrage (identification).", true);
+  if (!eq && !ouvrageIdentifie(o)) {
+    toast(lieuRequis(o.charte_motifs) ? "Renseignez d'abord le lieu et le code de l'ouvrage (identification)." : "Renseignez d'abord le code de l'ouvrage (identification).", true);
     E.sel = {nature: "ouvrage", valeur: ""}; return rendre();
   }
   const uf = eq ? eq.uf : (ufDefaut || "");

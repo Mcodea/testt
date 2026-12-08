@@ -732,18 +732,22 @@ def apercu_lignes(definition: dict, octets: bytes, maxi: int = 9) -> list[str]:
 def _controler_noms(items, longueur_max=None) -> list[str]:
     """Mêmes refus que la recette (R-NOM-01 à 03) : un nom trop long, mal formé ou en double n'est jamais livré.
     Longueur : celle fixée par le standard de l'ouvrage (lot O2 ; 32 pour le nommage d'exemple)."""
-    from .modele import LONGUEUR_MAX_NOM, RE_NOM
+    from . import identifiants                   # lot O4 : règles IEC 61131-3 / Control Expert
+    from .modele import LONGUEUR_MAX_NOM
     maxi = longueur_max or LONGUEUR_MAX_NOM
     refus, vus = [], set()
     for x in items:
         nom = x.nom
         if len(nom) > maxi:
             refus.append(f"R-NOM-01 {nom} : {len(nom)} caractères, {maxi} au plus.")
-        if not RE_NOM.match(nom) or "__" in nom or nom.endswith("_"):
-            refus.append(f"R-NOM-02 {nom} : caractères non autorisés (lettres, chiffres, _ simple).")
-        if nom in vus:
-            refus.append(f"R-NOM-03 {nom} : nom en double.")
-        vus.add(nom)
+        probleme = identifiants.probleme_caracteres(nom)
+        if probleme:
+            refus.append(f"R-NOM-02 {nom} : caractères non autorisés, {probleme} (lettres, chiffres, _ simple).")
+        if identifiants.mot_reserve(nom):
+            refus.append(f"R-NOM-06 {nom} : mot réservé du langage (IEC 61131-3, Control Expert).")
+        if identifiants.cle(nom) in vus:
+            refus.append(f"R-NOM-03 {nom} : nom en double (casse non prise en compte).")
+        vus.add(identifiants.cle(nom))
     return refus
 
 

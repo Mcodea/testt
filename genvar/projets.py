@@ -35,6 +35,8 @@ class FicheProjet:
     lieu: str = ""
     code_ouvrage: str = ""
     numero_ouvrage: str = ""
+    # Lot O4 : clé d'unicité formée de tous les segments d'ouvrage de la charte de l'ouvrage (charte.cle_unicite).
+    cle_unicite: tuple = ()
 
 
 def repertoire():
@@ -52,10 +54,12 @@ def fiche(chemin):
     chemin = Path(chemin)
     try:
         o = Ouvrage.ouvrir(str(chemin))
+        from .charte import cle_unicite
         return FicheProjet(str(chemin), o.prefixe() or chemin.stem, o.libelle or "Sans libellé",
                            o.mode, o.automate, o.statut, o.revision,
                            _date(o.modifie_le or o.cree_le, chemin), o.archive,
-                           len(o.equipements), len(o.existantes), "", o.lieu, o.code_ouvrage, o.numero_ouvrage)
+                           len(o.equipements), len(o.existantes), "", o.lieu, o.code_ouvrage, o.numero_ouvrage,
+                           cle_unicite(o.charte_client(), o))
     except Exception as exc:
         return FicheProjet(str(chemin), chemin.stem, "Fichier à vérifier", "—", "—",
                            "Illisible", "—", _date("", chemin), False, 0, 0,

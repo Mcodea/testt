@@ -312,6 +312,11 @@ def _assembler(donnees: dict, choix: dict, actuel: dict | None = None) -> dict:
             raise RegleMetier(f"{FAMILLES[fam]} « {b.get('nom', voulu)} » : brique d'un autre référentiel. "
                               "Copiez-la d'abord dans ce référentiel (« copier depuis… »).")
         briques[fam] = {k: copy.deepcopy(v) for k, v in b.items() if k not in ("cree_le", "perimetre", "provenance")}
+    # Lot O4 : la charte et le nommage choisis doivent produire ensemble des noms de variables permis (IEC 61131-3,
+    # Control Expert) ; sinon le standard est refusé (jamais de transformation silencieuse du repère).
+    probleme = nommage.verifier_avec_charte(briques.get("nommage"), briques.get("charte"))
+    if probleme:
+        raise RegleMetier(probleme)
     return briques
 
 

@@ -58,6 +58,21 @@ Avec l'exemple, un nom de variable fait au plus **32 caractères**, n'emploie qu
 
 OGIAS ne renomme jamais une variable de lui-même : un nom en collision est signalé, pas modifié.
 
+### Règles d'un identifiant de variable (IEC 61131-3, Control Expert)
+
+Quel que soit le standard, un nom de variable produit par OGIAS respecte les règles d'un identifiant (`genvar/identifiants.py`, lot O4) :
+
+- lettres ASCII, chiffres et « _ » seulement (ni tiret « - », ni point, ni espace, ni accent) ;
+- une lettre en tête ;
+- ni « __ » ni « _ » final ;
+- pas de mot réservé du langage (IEC 61131-3, Control Expert) ;
+- 32 caractères au plus ;
+- unique sans tenir compte de la casse.
+
+Ces règles s'appliquent au gabarit, aux préfixes et au séparateur du nommage (séparateur « - » ou « . » refusé), aux codes qui entrent dans un nom, et aux noms produits (R-NOM-01 à R-NOM-03, R-NOM-06). Un standard dont la charte et le nommage produiraient ensemble un nom refusé (séparateur « - » ou « . » du repère repris par {repere}, repère commençant par un chiffre en tête du nom) est refusé : le repère n'est jamais transformé en silence.
+
+Mots réservés (227, comparés sans tenir compte de la casse ; sources : IEC 61131-3 éd. 2 et 3, mots-clés, types, opérateurs IL, qualificatifs SFC, fonctions et blocs standard ; Control Expert, mots-clés réservés) : `ABS`, `ABSTRACT`, `ACOS`, `ACTION`, `ADD`, `AND`, `ANDN`, `ANY`, `ANY_ARRAY`, `ANY_BIT`, `ANY_CHAR`, `ANY_CHARS`, `ANY_DATE`, `ANY_DERIVED`, `ANY_DURATION`, `ANY_ELEMENTARY`, `ANY_INT`, `ANY_MAGNITUDE`, `ANY_NUM`, `ANY_REAL`, `ANY_SIGNED`, `ANY_STRING`, `ANY_UNSIGNED`, `ARRAY`, `ASIN`, `AT`, `ATAN`, `BOOL`, `BY`, `BYTE`, `CAL`, `CALC`, `CALCN`, `CASE`, `CHAR`, `CLASS`, `CONCAT`, `CONFIGURATION`, `CONSTANT`, `CONTINUE`, `COS`, `CTD`, `CTU`, `CTUD`, `D`, `DATE`, `DATE_AND_TIME`, `DELETE`, `DINT`, `DIV`, `DO`, `DS`, `DT`, `DWORD`, `EBOOL`, `ELSE`, `ELSIF`, `EN`, `END_ACTION`, `END_CASE`, `END_CLASS`, `END_CONFIGURATION`, `END_FOR`, `END_FUNCTION`, `END_FUNCTION_BLOCK`, `END_IF`, `END_INTERFACE`, `END_METHOD`, `END_NAMESPACE`, `END_PROGRAM`, `END_PROPERTY`, `END_REPEAT`, `END_RESOURCE`, `END_STEP`, `END_STRUCT`, `END_TRANSITION`, `END_TYPE`, `END_VAR`, `END_WHILE`, `ENO`, `EQ`, `EXIT`, `EXP`, `EXPT`, `EXTENDS`, `FALSE`, `FINAL`, `FIND`, `FOR`, `FROM`, `FUNCTION`, `FUNCTION_BLOCK`, `F_EDGE`, `F_TRIG`, `GE`, `GT`, `IF`, `IMPLEMENTS`, `INITIAL_STEP`, `INSERT`, `INT`, `INTERFACE`, `INTERNAL`, `JMP`, `JMPC`, `JMPCN`, `L`, `LD`, `LDATE`, `LDN`, `LDT`, `LE`, `LEFT`, `LEN`, `LIMIT`, `LINT`, `LN`, `LOG`, `LREAL`, `LT`, `LTIME`, `LTOD`, `LWORD`, `MAX`, `METHOD`, `MID`, `MIN`, `MOD`, `MOVE`, `MUL`, `MUX`, `N`, `NAMESPACE`, `NE`, `NON_RETAIN`, `NOT`, `NULL`, `OF`, `ON`, `OR`, `ORN`, `OVERLAP`, `OVERRIDE`, `P`, `P0`, `P1`, `PRIVATE`, `PROGRAM`, `PROPERTY`, `PROTECTED`, `PUBLIC`, `R`, `R1`, `READ_ONLY`, `READ_WRITE`, `REAL`, `REF`, `REF_TO`, `REPEAT`, `REPLACE`, `RESOURCE`, `RET`, `RETAIN`, `RETC`, `RETCN`, `RETURN`, `RIGHT`, `ROL`, `ROR`, `RS`, `R_EDGE`, `R_TRIG`, `S`, `S1`, `SD`, `SEL`, `SHL`, `SHR`, `SIN`, `SINT`, `SL`, `SQRT`, `SR`, `ST`, `STEP`, `STN`, `STRING`, `STRUCT`, `SUB`, `SUPER`, `TAN`, `TASK`, `THEN`, `THIS`, `TIME`, `TIME_OF_DAY`, `TO`, `TOD`, `TOF`, `TON`, `TP`, `TRANSITION`, `TRUE`, `TRUNC`, `TYPE`, `UDINT`, `UINT`, `ULINT`, `UNTIL`, `USING`, `USINT`, `VAR`, `VAR_ACCESS`, `VAR_CONFIG`, `VAR_EXTERNAL`, `VAR_GLOBAL`, `VAR_INPUT`, `VAR_IN_OUT`, `VAR_OUTPUT`, `VAR_TEMP`, `WCHAR`, `WHILE`, `WITH`, `WORD`, `WSTRING`, `XOR`, `XORN`.
+
 ## 3. Règles de contrôle sur les noms
 
 | Règle | Titre | Gravité | Où corriger |
@@ -72,10 +87,11 @@ OGIAS ne renomme jamais une variable de lui-même : un nom en collision est sign
 | R-EQ-06 | Numéro d'équipement mal formé | Erreur | Saisir 2 chiffres (01 à 99). |
 | R-EQ-07 | Repère en double | Erreur | Renuméroter l'un des deux équipements. |
 | R-NOM-01 | Nom trop long | Erreur | Raccourcir le code du signal ou du repère, ou le gabarit de nommage du standard. |
-| R-NOM-02 | Caractères non autorisés dans un nom | Erreur | N'utiliser que lettres, chiffres et _ simple. |
+| R-NOM-02 | Caractères non autorisés dans un nom | Erreur | N'utiliser que lettres, chiffres et _ simple : corriger le code, le préfixe, le segment ou le séparateur du standard qui introduit le caractère (aucun renommage automatique). |
 | R-NOM-03 | Nom en double | Erreur | Renommer l'un des signaux ou renuméroter l'équipement. |
 | R-NOM-04 | Ouvrages du même programme en collision de noms | Erreur | Mettre le lieu dans les noms ou renuméroter l'un des ouvrages (aucun renommage automatique). |
 | R-NOM-05 | Ouvrages sans programme déclaré aux noms identiques | Alerte | Déclarer le nom du programme automate de chaque ouvrage (aucun renommage automatique). |
+| R-NOM-06 | Nom égal à un mot réservé du langage | Erreur | Changer le code du signal ou le gabarit de nommage du standard (aucun renommage automatique). |
 
 ## 4. Types d'équipement du référentiel
 

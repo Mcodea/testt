@@ -243,6 +243,16 @@ class Ouvrage:
         from .charte import de_ouvrage
         return de_ouvrage(self)
 
+    def lieu_requis(self):
+        """Lot O4 : lieu obligatoire si la charte de l'ouvrage contient un segment lieu (charte d'exemple : oui)."""
+        from .charte import lieu_requis
+        return lieu_requis(self.charte_client())
+
+    def identifie(self):
+        """Lieu (quand la charte en demande un) et type d'ouvrage renseignés : comportement d'avant pour la charte
+        d'exemple (lieu ET type)."""
+        return bool(self.code_ouvrage) and (bool(self.lieu) or not self.lieu_requis())
+
     def se_dans_repere(self):
         """Vrai si le sous-ensemble entre dans le repère (la numérotation des équipements est alors par sous-ensemble)."""
         c = self.charte_client()
@@ -1070,6 +1080,7 @@ class Anomalie:
 def controler(ouvrage, catalogue, variables=None):
     from .outils import adresse_paire_32_bits       # règles propres aux outils choisis (18/11)
     from . import nommage                            # longueurs fixées par le standard de l'ouvrage (lot O2)
+    from . import identifiants                       # règles d'un identifiant (lot O4)
     if variables is None:
         variables = generer(ouvrage, catalogue)
     anomalies = []
@@ -1079,7 +1090,8 @@ def controler(ouvrage, catalogue, variables=None):
 
     # --- ouvrage
     c = ouvrage.charte_client()                      # None : charte OGIAS, messages et motifs d'avant inchangés
-    if not charte.conforme(charte.motif(c, "lieu"), ouvrage.lieu):
+    # Lot O4 : lieu facultatif quand la charte de l'ouvrage n'a pas de segment lieu (vide accepté, sinon contrôlé).
+    if (charte.lieu_requis(c) or ouvrage.lieu) and not charte.conforme(charte.motif(c, "lieu"), ouvrage.lieu):
         err("Ouvrage", "Le lieu doit faire 4 caractères (lettres majuscules ou chiffres), ex. EXPL." if c is None else
             f"Lieu selon la charte de l'ouvrage : {charte.consigne(c, 'lieu')}.", "", "R-OUV-02")
     if not charte.conforme(charte.motif(c, "code_ouvrage"), ouvrage.code_ouvrage):
@@ -1168,20 +1180,29 @@ def controler(ouvrage, catalogue, variables=None):
 
     # --- variables et entrées-sorties
     points = generer_points(ouvrage, catalogue)
-    noms: dict[str, bool] = {}
+    noms: dict[str, str] = {}
     adresses_es: dict[str, str] = {}
     internes = generer_internes(ouvrage, catalogue)
     controles_noms = ([(v.repere, v.ident_eq, v.nom) for v in variables] + [(p.repere, p.ident_eq, p.nom) for p in points]
                       + [(x.repere, x.ident_eq, x.nom) for x in internes])
     longueur_nom = nommage.longueur_nom(ouvrage)
+    # Lot O4 : règles d'un identifiant IEC 61131-3 / Control Expert (genvar/identifiants.py) ; unicité sans tenir
+    # compte de la casse. Un ouvrage existant qui s'en écarte est signalé, jamais modifié.
     for rep_, ident, nom in controles_noms:
         if len(nom) > longueur_nom:
             err(rep_, f"{nom} : {len(nom)} caractères, {longueur_nom} au plus.", ident, code="R-NOM-01")
-        if not RE_NOM.match(nom) or "__" in nom or nom.endswith("_"):
-            err(rep_, f"{nom} : caractères non autorisés (lettres, chiffres, _ simple).", ident, code="R-NOM-02")
-        if nom in noms:
-            err(rep_, f"{nom} : nom en double.", ident, code="R-NOM-03")
-        noms[nom] = True
+        probleme = identifiants.probleme_caracteres(nom)
+        if probleme:
+            err(rep_, f"{nom} : caractères non autorisés, {probleme} (lettres, chiffres, _ simple).", ident,
+                code="R-NOM-02")
+        if identifiants.mot_reserve(nom):
+            err(rep_, f"{nom} : mot réservé du langage (IEC 61131-3, Control Expert).", ident, code="R-NOM-06")
+        cle_nom = identifiants.cle(nom)
+        if cle_nom in noms:
+            err(rep_, f"{nom} : nom en double" + ("." if noms[cle_nom] == nom else
+                                                  f" (même nom que {noms[cle_nom]} sans tenir compte de la casse)."),
+                ident, code="R-NOM-03")
+        noms.setdefault(cle_nom, nom)
     for x in internes:
         if x.type_logique not in TAILLE_MOTS:
             err(x.repere, f"{x.nom} : type logique « {x.type_logique} » non pris en charge pour une variable "

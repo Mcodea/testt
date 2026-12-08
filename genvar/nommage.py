@@ -23,6 +23,7 @@ import copy
 import functools
 import re
 
+from . import identifiants
 from .catalogue import FAMILLES, FAMILLES_INTERNES
 
 NATURES = {"echange": "variables d'échange", "es": "entrées / sorties physiques", "interne": "variables internes"}
@@ -53,7 +54,7 @@ LONGUEUR_NOM = (8, 32)      # plafond commun à toutes les cibles (décision du 
 LONGUEUR_LIBELLE = (10, 60)      # plafond : le texte écrit dans le fichier TOPKAPI est de 60 caractères (décision du 08/12)
 RE_TEXTE = re.compile(r"[A-Za-z0-9]{1,12}")
 RE_PREFIXE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,7}")
-RE_NOM = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")      # même règle que modele.RE_NOM (R-NOM-02)
+RE_NOM = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")      # conservé ; règles complètes : genvar/identifiants.py (lot O4)
 
 NOMMAGE_EXEMPLE: dict = {
     "modeles": {"echange": "{famille}{repere}{code}", "es": "{point}{repere}{suffixe}",
@@ -124,8 +125,9 @@ def analyser(gabarit, nature: str) -> list[tuple[str, str]]:
                 raise _erreur(f"{quoi} : accolade non fermée (« {valeur} »). Un jeton s'écrit entre accolades, "
                               "ex. {code}.")
             if not RE_TEXTE.fullmatch(valeur):
-                raise _erreur(f"{quoi} : texte fixe « {valeur} » refusé : 1 à 12 lettres ou chiffres. Le séparateur "
-                              "s'ajoute de lui-même entre deux éléments ; ne l'écrivez pas dans le gabarit.")
+                raise _erreur(f"{quoi} : texte fixe « {valeur} » refusé : 1 à 12 lettres ou chiffres (ni tiret « - », "
+                              "ni point, ni espace, ni accent). Le séparateur s'ajoute de lui-même entre deux "
+                              "éléments ; ne l'écrivez pas dans le gabarit.")
             continue
         if valeur not in JETONS:
             raise _erreur(f"{quoi} : champ inconnu « {{{valeur}}} ». Champs permis : "
@@ -159,7 +161,8 @@ def _prefixes(table, permis, quoi: str, inconnu: str) -> dict:
         if not valeur or valeur == cle:
             continue                                # vide ou identique : le code lui-même (rien à enregistrer)
         if not RE_PREFIXE.fullmatch(valeur):
-            raise _erreur(f"Préfixe de {cle} « {valeur} » : 1 à 8 lettres ou chiffres, commençant par une lettre.")
+            raise _erreur(f"Préfixe de {cle} « {valeur} » : 1 à 8 lettres ou chiffres, commençant par une lettre "
+                          "(ni tiret « - », ni point, ni espace, ni accent : il entre dans un nom de variable).")
         sortie[cle] = valeur
     return dict(sorted(sortie.items()))
 
@@ -191,7 +194,14 @@ def controler(b) -> dict:
     prefixes: dict = b["prefixes"] if isinstance(b.get("prefixes"), dict) else {}
     sep = b.get("separateur", "_")
     if sep not in SEPARATEURS:
-        raise _erreur("Séparateur : « _ » ou aucun (un nom d'automate n'admet que lettres, chiffres et « _ »).")
+        # Lot O4 : règles d'un identifiant IEC 61131-3 / Control Expert (genvar/identifiants.py).
+        quoi = {"-": "le tiret « - » est interdit dans un nom de variable (Control Expert le refuse : c'est "
+                     "l'opérateur de soustraction)",
+                ".": "le point « . » est interdit dans un nom de variable (il désigne le champ d'une structure)",
+                " ": "l'espace est interdit dans un nom de variable"}.get(str(sep),
+                                                                     f"« {sep} » est interdit dans un nom de variable")
+        raise _erreur(f"Séparateur refusé : {quoi}. Choisissez « _ » ou aucun séparateur (un nom de variable "
+                      "n'admet que lettres, chiffres et « _ », règles IEC 61131-3 et Control Expert).")
     casse = b.get("casse", "conserver")
     if casse not in CASSES:
         raise _erreur("Casse : conservée, majuscules ou minuscules.")
@@ -301,9 +311,30 @@ class _OuvrageFictif:
 class _EquipementFictif:
     def __init__(self, code):
         self.sous_ensemble, self._code = "11", code
+        self.type, self.numero = code[:2], code[2:]          # lot O4 : segments « code » et « numéro » d'une charte
 
     def code_court(self):
         return self._code
+
+
+class _OuvrageCharte:
+    """Lot O4 : ouvrage d'aperçu dont les repères suivent une charte composée (valeurs d'exemple de la charte)."""
+    def __init__(self, c, lieu_dans_le_nom):
+        from . import charte
+        self._c, self.lieu_dans_le_nom = c, lieu_dans_le_nom
+        valeurs = {s["type"]: charte._valeur_exemple(s) for s in c["ouvrage"] if s["type"] != "texte"}
+        self.lieu = valeurs.get("lieu", "")
+        self.code_ouvrage = valeurs.get("type_ouvrage", "")
+        self.numero_ouvrage = valeurs.get("numero_ouvrage", "")
+        self.segments = {t: v for t, v in valeurs.items() if t in charte.SEGMENTS_LIBRES}
+
+    def repere(self, eq):
+        from . import charte
+        return charte.repere(self._c, self, eq)
+
+    def repere_nom(self, eq):
+        from . import charte
+        return self.repere(eq) if self.lieu_dans_le_nom else charte.repere(self._c, self, eq, avec_lieu=False)
 
 
 ECHANTILLON: dict[str, list] = {
@@ -315,9 +346,9 @@ ECHANTILLON: dict[str, list] = {
 }
 
 
-def exemples(b: dict) -> list[tuple[str, str, str]]:
+def exemples(b: dict, o=None) -> list[tuple[str, str, str]]:
     """Noms produits pour deux pompes fictives (PM01, PM02) : [(nature, origine, nom)]."""
-    o = _OuvrageFictif()
+    o = o or _OuvrageFictif()
     sortie = []
     for code in ("PM01", "PM02"):
         eq = _EquipementFictif(code)
@@ -340,14 +371,49 @@ def verifier_exemples(b: dict) -> str:
             return (f"Gabarit des {NATURES[nature]} : l'exemple « {nom} » ({origine}) fait {len(nom)} caractères ; "
                     f"le standard en fixe {b['longueur_nom']} au plus. Raccourcissez le gabarit ou les préfixes, ou "
                     "augmentez la longueur maximale d'un nom.")
-        if not RE_NOM.match(nom) or "__" in nom or nom.endswith("_"):
-            return (f"Gabarit des {NATURES[nature]} : l'exemple « {nom} » ({origine}) n'est pas un nom permis "
-                    "(une lettre en tête, puis lettres, chiffres et « _ » simple).")
-        cle = nom.upper()
+        probleme = identifiants.probleme_caracteres(nom)
+        if probleme:
+            return (f"Gabarit des {NATURES[nature]} : l'exemple « {nom} » ({origine}) n'est pas un nom permis : "
+                    f"{probleme} (une lettre en tête, puis lettres, chiffres et « _ » simple).")
+        if identifiants.mot_reserve(nom):
+            return (f"Gabarit des {NATURES[nature]} : l'exemple « {nom} » ({origine}) est un mot réservé du langage "
+                    "(IEC 61131-3, Control Expert).")
+        cle = identifiants.cle(nom)
         if cle in vus:
             return (f"Le nommage produit des noms en double : « {nom} » pour {vus[cle]} et pour {origine}. "
                     "Gardez {famille} ou {point} dans les gabarits, ou distinguez les préfixes.")
         vus[cle] = origine
+    return ""
+
+
+def verifier_avec_charte(b: dict | None, c: dict | None) -> str:
+    """Lot O4 : premier nom de variable non permis que produiraient ENSEMBLE la brique de nommage `b` (None : nommage
+    d'exemple) et la charte `c` (None : charte d'exemple) d'un standard, chaîne vide si aucun. Le repère entre dans
+    les noms par {repere} / {repere_complet} : un séparateur « - » ou « . » de la charte, ou un repère qui commence
+    par un chiffre placé en tête du nom, produit un nom refusé (IEC 61131-3, Control Expert). Le standard est alors
+    refusé : OGIAS ne transforme jamais un repère en silence. La longueur relève de R-NOM-01 (signalée, pas refusée)."""
+    from . import charte
+    if c is None or charte.est_ogias(c):
+        return ""                                # charte d'exemple : déjà vérifiée par verifier_exemples (XTST…)
+    b = b if b is not None and "modeles" in b else NOMMAGE_EXEMPLE
+    for avec_lieu in (False, True):
+        for nature, origine, nom in exemples(b, _OuvrageCharte(c, avec_lieu)):
+            probleme = identifiants.probleme_caracteres(nom)
+            if not probleme and not identifiants.mot_reserve(nom):
+                continue
+            sep = c.get("separateur", "")
+            if sep in charte.SEPARATEURS_HORS_NOMS and sep in nom:
+                conseil = (f"Le séparateur « {sep} » de la charte entre dans les noms par le repère ({{repere}}) : "
+                           "choisissez une charte au séparateur « _ » ou sans séparateur, ou un nommage qui ne reprend "
+                           "pas le repère (ex. {famille}{ouvrage}{equipement}{code}).")
+            else:
+                conseil = ("Un segment du repère placé en tête du nom ne commence pas par une lettre : mettez "
+                           "{famille} ou {point} en tête du gabarit, ou changez l'ordre ou les caractères des "
+                           "segments de la charte.")
+            return (f"Standard refusé : la charte et le nommage des variables produiraient le nom « {nom} » "
+                    f"({NATURES[nature]}, {origine}), qui n'est pas un nom de variable permis : "
+                    f"{probleme or 'mot réservé du langage'} (IEC 61131-3, Control Expert). {conseil} "
+                    "Le repère n'est jamais transformé en silence.")
     return ""
 
 

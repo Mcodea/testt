@@ -29,7 +29,8 @@ _OUV, _EQ, _ES, _VAR, _TEL = "Ouvrage", "Équipements", "Liste des E/S et matér
 REGLES: dict[str, Regle] = {r.code: r for r in [
     # --- Ouvrage
     Regle("R-OUV-01", "Identification de l'ouvrage incomplète", _E, _OUV,
-          "Sans lieu, code et libellé, les noms de variables et les fichiers livrés ne sont pas identifiables.",
+          "Sans lieu (quand la charte en contient un), code et libellé, les noms de variables et les fichiers "
+          "livrés ne sont pas identifiables.",
           "Compléter la fiche de l'ouvrage."),
     Regle("R-OUV-02", "Lieu mal formé", _E, _OUV,
           "Le lieu entre dans chaque repère et chaque nom de variable : un format différent casse la charte.",
@@ -113,10 +114,14 @@ REGLES: dict[str, Regle] = {r.code: r for r in [
           "Le nom dépasse la longueur fixée par le standard de l'ouvrage (exemple : 32, limite de Control Expert).",
           "Raccourcir le code du signal ou du repère, ou le gabarit de nommage du standard."),
     Regle("R-NOM-02", "Caractères non autorisés dans un nom", _E, _VAR,
-          "Les logiciels cibles refusent ces caractères à l'import.",
-          "N'utiliser que lettres, chiffres et _ simple."),
+          "Les logiciels cibles refusent ces caractères à l'import (IEC 61131-3, Control Expert : lettres ASCII, "
+          "chiffres et « _ » seulement, une lettre en tête, ni « __ » ni « _ » final ; le tiret « - », le point, "
+          "l'espace et les accents sont interdits).",
+          "N'utiliser que lettres, chiffres et _ simple : corriger le code, le préfixe, le segment ou le séparateur "
+          "du standard qui introduit le caractère (aucun renommage automatique)."),
     Regle("R-NOM-03", "Nom en double", _E, _VAR,
-          "Deux variables de même nom : l'import automate ou supervision échoue ou en écrase une.",
+          "Deux variables de même nom, la casse n'étant pas prise en compte (IEC 61131-3, Control Expert) : l'import "
+          "automate ou supervision échoue ou en écrase une.",
           "Renommer l'un des signaux ou renuméroter l'équipement."),
     Regle("R-NOM-04", "Ouvrages du même programme en collision de noms", _E, _VAR,
           "Deux ouvrages du même programme automate emploient les mêmes noms.",
@@ -125,6 +130,10 @@ REGLES: dict[str, Regle] = {r.code: r for r in [
           "Deux ouvrages au lieu hors du nom, sans programme automate déclaré, emploient les mêmes noms : "
           "s'ils partagent un programme, ces noms se heurteront.",
           "Déclarer le nom du programme automate de chaque ouvrage (aucun renommage automatique)."),
+    Regle("R-NOM-06", "Nom égal à un mot réservé du langage", _E, _VAR,
+          "Un mot réservé (IEC 61131-3, Control Expert : mot-clé, type, opérateur, fonction standard) ne peut pas "
+          "nommer une variable : l'import automate échoue.",
+          "Changer le code du signal ou le gabarit de nommage du standard (aucun renommage automatique)."),
     # --- E/S physiques et matériel
     Regle("R-ES-01", "E/S non validées", _A, _ES,
           "Des E/S restent à valider : leur contenu peut encore changer avant le câblage.",

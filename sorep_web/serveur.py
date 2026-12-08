@@ -193,7 +193,8 @@ def _motifs_identification(c):
         c = None
     return {champ: {"motif": charte.motif(c, champ), "consigne": charte.consigne(c, champ)}
             for champ in ("lieu", "code_ouvrage", "numero_ouvrage")} | {"longueur_numero": charte.longueur_numero(c),
-                                                                        "segments": charte.segments_saisis(c)}
+                                                                        "segments": charte.segments_saisis(c),
+                                                                        "lieu_requis": charte.lieu_requis(c)}
 
 
 class Application:
@@ -345,8 +346,8 @@ class Application:
         if not self.ouvert or self.creation_en_attente:
             return
         o = self.s.ouvrage
-        if not self.s.chemin and not (o.lieu and o.code_ouvrage):
-            return          # le nom du fichier sera le repère de l'ouvrage : attendre lieu + code
+        if not self.s.chemin and not o.identifie():
+            return          # le nom du fichier sera le repère de l'ouvrage : attendre lieu (si la charte en a) + code
         if not self.s.chemin:
             dossier = projets.repertoire()
             dossier.mkdir(parents=True, exist_ok=True)
@@ -398,7 +399,8 @@ class Application:
         return {"utilisateur": getpass.getuser() if os.name == "nt" else ""}
 
     def accueil(self, _):
-        return {"version": VERSION, "ouvrages": [f.__dict__ for f in projets.lister() if not f.archive],
+        return {"version": VERSION, "ouvrages": [{k: v for k, v in f.__dict__.items() if k != "cle_unicite"}
+                                                for f in projets.lister() if not f.archive],
                 "corbeille": len(projets.lister_corbeille()), "ouvert": self.ouvert,
                 "dossier": str(projets.repertoire())}
 
@@ -2146,7 +2148,7 @@ class Application:
         def ajouter(etape, niveau, texte, ident="", regle=""):
             controles.append({"code": etape, "etape": etape, "niveau": niveau, "message": texte, "ident": ident,
                               "regle": regle, "regle_detail": decrire(regle)})
-        if not (o.lieu and o.code_ouvrage and o.libelle):
+        if not (o.identifie() and o.libelle):
             ajouter("Ouvrage", "Erreur", "Identification de l'ouvrage incomplète.", regle="R-OUV-01")
         for e in o.equipements:
             if not e.valide:
@@ -2246,11 +2248,18 @@ class Application:
         lieu = str(q.get("lieu", "")).strip().upper()
         typ = str(q.get("type", "")).strip().upper()
         c = self._charte_cible(q)
-        if not charte.conforme(charte.motif(c, "lieu"), lieu) or not charte.conforme(charte.motif(c, "code_ouvrage"), typ):
+        lieu_ok = charte.conforme(charte.motif(c, "lieu"), lieu) or (not lieu and not charte.lieu_requis(c))
+        if not lieu_ok or not charte.conforme(charte.motif(c, "code_ouvrage"), typ):
             return {"numero": "", "disponible": False}
-        # Même lieu et même type, quelle que soit la charte de l'ouvrage existant (19/11).
+        # Lot O4 : ouvrages de même clé d'unicité hors numéro (tous les segments de la charte : lieu, site, unité…) ;
+        # charte d'exemple : même lieu et même type, comme avant. Segments élargis : paramètres « seg_<segment> ».
+        from types import SimpleNamespace
+        segments = {sg["type"]: str(q.get(f"seg_{sg['type']}", "")).strip().upper() for sg in charte.segments_saisis(c)}
+        sans_numero = lambda cle: tuple(x for x in cle if x[0] != "numero_ouvrage")
+        voulu = sans_numero(charte.cle_unicite(c, SimpleNamespace(lieu=lieu, code_ouvrage=typ, numero_ouvrage="",
+                                                                  segments=segments)))
         existants = [int(f.numero_ouvrage) for f in projets.lister()
-                     if not f.erreur and f.lieu == lieu and f.code_ouvrage == typ and f.numero_ouvrage.isdigit()]
+                     if not f.erreur and sans_numero(f.cle_unicite) == voulu and f.numero_ouvrage.isdigit()]
         n = charte.longueur_numero(c)
         numero = max(existants, default=0) + 1
         return {"numero": str(numero).zfill(n) if numero < 10 ** n else "", "disponible": numero < 10 ** n}
@@ -2387,9 +2396,12 @@ class Application:
             raise RegleMetier("Libellé ou localisation trop long.")
         if not charte.conforme(charte.REVISION, revision):
             raise RegleMetier("Révision invalide : 1 à 4 caractères (lettres/chiffres).")
-        if action == "creer" and (not lieu or not code or not numero or not libelle):
-            raise RegleMetier("Pour créer l'ouvrage, renseignez le lieu, le type d'ouvrage et le libellé.")
-        if action == "modifier" and ancien.statut != "Brouillon" and (not lieu or not code or not libelle or (ancien.numero_ouvrage and not numero)):
+        # Lot O4 : le lieu n'est obligatoire que si la charte du standard contient un segment lieu.
+        lieu_ok = bool(lieu) or not charte.lieu_requis(c)
+        if action == "creer" and (not lieu_ok or not code or not numero or not libelle):
+            raise RegleMetier("Pour créer l'ouvrage, renseignez " + ("le lieu, " if charte.lieu_requis(c) else "")
+                              + "le type d'ouvrage et le libellé.")
+        if action == "modifier" and ancien.statut != "Brouillon" and (not lieu_ok or not code or not libelle or (ancien.numero_ouvrage and not numero)):
             raise RegleMetier("L'identification d'un ouvrage créé doit rester complète.")
         segments = self._segments_fiche(c, champs, ancien, action)       # lot O3 : site, unité, zone…
         changement_code = ((lieu, code, numero) != (ancien.lieu, ancien.code_ouvrage, ancien.numero_ouvrage)
@@ -2398,16 +2410,18 @@ class Application:
             raise RegleMetier("Le nouveau code changerait les repères des équipements : confirmation requise.")
         # Unicité stricte sur le code COMPLET. Les archives réservent le numéro.
         # Un ancien ouvrage à préfixe de 6 caractères reste inchangé (migration explicite).
-        # 19/11 : repère selon la charte ; un même lieu + type + numéro reste réservé quelle que soit la charte.
+        # Lot O4 (décision de l'utilisateur) : la clé d'unicité est formée de TOUS les segments d'ouvrage de la charte
+        # (lieu, site, unité, zone, ligne, fonction, niveau, type, numéro, année, texte fixe) ; avec la charte
+        # d'exemple, lieu + type + numéro exactement comme avant. Un repère identique reste toujours refusé.
         from types import SimpleNamespace
-        identifiant = (charte.prefixe(c, SimpleNamespace(lieu=lieu, code_ouvrage=code, numero_ouvrage=numero,
-                                                         segments=segments))
-                       if c is not None else lieu + code + numero)
-        if action != "brouillon" and lieu and code:
+        identite = SimpleNamespace(lieu=lieu, code_ouvrage=code, numero_ouvrage=numero, segments=segments)
+        identifiant = charte.prefixe(c, identite) if c is not None else lieu + code + numero
+        cle = charte.cle_unicite(c, identite)
+        if action != "brouillon" and lieu_ok and code:
             for fiche in projets.lister():
                 if fiche.chemin == (self.s.chemin or "") or fiche.erreur:
                     continue
-                if fiche.repere == identifiant or (numero and (fiche.lieu, fiche.code_ouvrage, fiche.numero_ouvrage) == (lieu, code, numero)):
+                if fiche.repere == identifiant or (numero and fiche.cle_unicite == cle):
                     raise RegleMetier("Un ouvrage utilise déjà le code " + (fiche.repere or identifiant) +
                                      ". Choisissez un autre numéro ou ouvrez l’ouvrage existant.")
         # Construire une copie : échec de validation => original inchangé.
@@ -2539,16 +2553,20 @@ class Application:
         return e
 
     def ajouter_equipement(self, d):
-        if not (self.s.ouvrage.lieu and self.s.ouvrage.code_ouvrage):
-            raise RegleMetier("Renseignez d'abord le lieu et le code de l'ouvrage (identification).")
+        if not self.s.ouvrage.identifie():
+            raise RegleMetier("Renseignez d'abord le lieu et le code de l'ouvrage (identification)."
+                              if self.s.ouvrage.lieu_requis() else
+                              "Renseignez d'abord le code de l'ouvrage (identification).")
         e = self.s.ajouter_equipement(self._equipement_depuis(d))
         self._sauver()
         return {"ident": e.ident}
 
     def ajouter_equipements_serie(self, d):
         """V1-5-05 : n équipements d'un même type aux numéros libres suivants (tout ou rien)."""
-        if not (self.s.ouvrage.lieu and self.s.ouvrage.code_ouvrage):
-            raise RegleMetier("Renseignez d'abord le lieu et le code de l'ouvrage (identification).")
+        if not self.s.ouvrage.identifie():
+            raise RegleMetier("Renseignez d'abord le lieu et le code de l'ouvrage (identification)."
+                              if self.s.ouvrage.lieu_requis() else
+                              "Renseignez d'abord le code de l'ouvrage (identification).")
         try:
             quantite = int(d.get("quantite"))
             depart = int(d["depart"]) if str(d.get("depart") or "").strip() else None

@@ -112,7 +112,12 @@ SEGMENTS_OUVRAGE = {k: v["libelle"] for k, v in CATALOGUE.items() if v["partie"]
 SEGMENTS_EQUIPEMENT = {k: v["libelle"] for k, v in CATALOGUE.items() if v["partie"] in ("equipement", "les deux")}
 # Segments d'ouvrage dont la valeur est portée par l'ouvrage dans `Ouvrage.segments` (les historiques ont leur champ).
 SEGMENTS_LIBRES = tuple(k for k, v in CATALOGUE.items() if v["partie"] == "ouvrage" and k not in HISTORIQUES)
-SEPARATEURS = {"": "aucun", "_": "« _ »", "-": "« - »", ".": "« . »"}
+SEPARATEURS = {"": "aucun", "_": "« _ »", "-": "« - » (interdit dans les noms de variables)",
+               ".": "« . » (interdit dans les noms de variables)"}
+# Lot O4 : « - » et « . » sont interdits dans un nom de variable (IEC 61131-3, Control Expert ; genvar/identifiants.py).
+# Une charte qui les emploie reste enregistrable (le repère peut ne pas entrer dans les noms), mais un standard dont
+# le nommage reprend le repère ({repere}, {repere_complet}) est refusé (nommage.verifier_avec_charte).
+SEPARATEURS_HORS_NOMS = ("-", ".")
 LONGUEUR_MAX_REPERE = 32           # plafond commun (décision du 08/12) : jamais dépassé, quel que soit le standard
 
 CHARTE_OGIAS: dict = {
@@ -301,11 +306,31 @@ def bilan(c) -> list[str]:
               s["type"] in ("lieu", "type_ouvrage")]
     if listes:
         lignes.append("Valeurs choisies dans les listes du client : " + ", ".join(listes) + ".")
-    if c.get("separateur") in ("-", "."):
-        lignes.append(f"Attention : un nom de variable n'admet que lettres, chiffres et « _ » ; avec le séparateur "
-                      f"« {c['separateur']} », le repère ne peut entrer tel quel dans les noms (contrôle R-NOM-02). "
-                      "Préférez « _ » ou aucun séparateur.")
+    if c.get("separateur") in SEPARATEURS_HORS_NOMS:
+        lignes.append(f"Attention : un nom de variable n'admet que lettres, chiffres et « _ » (IEC 61131-3, Control "
+                      f"Expert) ; le séparateur « {c['separateur']} » y est interdit (contrôle R-NOM-02). Un standard "
+                      "dont le nommage reprend le repère ({repere}) sera refusé avec ce format ; le repère n'est "
+                      "jamais transformé en silence. Préférez « _ » ou aucun séparateur.")
+    if not lieu_requis(c):
+        lignes.append("Sans segment « Lieu » : le lieu est facultatif sur la fiche des ouvrages de ce format.")
     return lignes
+
+
+def lieu_requis(c) -> bool:
+    """Lot O4 : le lieu est obligatoire sur la fiche d'un ouvrage si sa charte contient un segment « lieu » (charte
+    d'exemple ou c=None : toujours, comportement d'avant) ; facultatif sinon."""
+    return c is None or any(s.get("type") == "lieu" for s in (c or {}).get("ouvrage", []))
+
+
+def cle_unicite(c, ouvrage) -> tuple:
+    """Lot O4 : clé d'unicité d'un ouvrage, formée de TOUS les segments d'ouvrage de sa charte (lieu, site, unité,
+    zone, ligne, fonction, niveau, type, numéro, année, texte fixe…), sous la forme ((segment, valeur), …) triée.
+    Charte d'exemple (c=None) : lieu + type + numéro, exactement la clé d'avant. Deux ouvrages sont en conflit si
+    leurs clés sont égales (même charte ou chartes aux mêmes segments)."""
+    segments = (c or CHARTE_OGIAS)["ouvrage"]
+    paires = [(s["type"], s.get("valeur", "")) if s["type"] == "texte" else (s["type"], valeur(s, ouvrage))
+              for s in segments]
+    return tuple(sorted(paires))
 
 
 def longueur_max_repere(c) -> int:
@@ -565,7 +590,8 @@ def decouper(c, ouvrage, rep: str):
     sep = c.get("separateur", "")
     debut = prefixe(c, ouvrage)
     if not ouvrage.code_ouvrage or not ouvrage.numero_ouvrage:
-        return "ouvrage non identifié : renseignez le lieu, le type et le numéro avant l'import"
+        return ("ouvrage non identifié : renseignez " + ("le lieu, " if lieu_requis(c) else "")
+                + "le type et le numéro avant l'import")
     if not rep.startswith(debut + sep):
         return f"autre ouvrage (le repère ne commence pas par {debut + sep})"
     reste, segments = rep[len(debut + sep):], c["equipement"]

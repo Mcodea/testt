@@ -52,10 +52,12 @@ def homonymes(ouvrage, catalogue, autres: Iterable[tuple[str, object, object]]) 
                    and (cible or not getattr(o, "lieu_dans_le_nom", True))]
     if not concurrents:
         return []
+    from .identifiants import cle
     mes_noms = noms_ouvrage(ouvrage, catalogue)
+    mes_cles = {cle(n): n for n in mes_noms}      # lot O4 : collision sans tenir compte de la casse (IEC 61131-3)
     deja: dict[str, list[str]] = {}
     for rep, o, c in concurrents:
-        for nom in sorted(set(noms_ouvrage(o, c)) & set(mes_noms)):
+        for nom in sorted({mes_cles[cle(n)] for n in noms_ouvrage(o, c) if cle(n) in mes_cles}):
             deja.setdefault(nom, []).append(rep)
     # Une anomalie par équipement et par ouvrage concurrent, avec la liste complète des noms en collision.
     groupes: dict[tuple[str, str], list[str]] = {}

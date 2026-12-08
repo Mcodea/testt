@@ -147,6 +147,23 @@ repère trop long, famille manquante…). Le format enregistré est retenu dans 
 ouvrage selon ce standard, la fiche demande les segments du format (site, unité…) et affiche le repère. Un ouvrage
 déjà équipé ne change jamais de format ; une valeur retirée d'une liste reste dans les ouvrages qui l'emploient.
 
+Depuis le 08/12/2026 (lot O4) :
+
+- **Lieu facultatif** : si votre format ne contient pas de segment « Lieu », la fiche de l'ouvrage affiche « Lieu
+  (facultatif) » et l'ouvrage se crée sans lieu ; avec un segment « Lieu » (et avec l'exemple), le lieu reste
+  obligatoire.
+- **Unicité** : deux ouvrages sont le même ouvrage quand TOUS les segments de leur format sont identiques (lieu,
+  site, unité, zone, type, numéro…). Deux réservoirs RV01 de deux unités différentes peuvent donc coexister ; le
+  numéro proposé tient compte de tous les segments saisis. Avec l'exemple : même lieu, même type, même numéro, comme
+  avant.
+- **Noms de variables conformes à IEC 61131-3 et Control Expert** : lettres sans accent, chiffres et « _ » seulement
+  (ni tiret « - », ni point, ni espace), une lettre en tête, ni « __ » ni « _ » final, 32 caractères au plus, aucun
+  mot réservé du langage (IF, BOOL, TON…), et deux noms qui ne diffèrent que par la casse sont en double. Le
+  séparateur « - » ou « . » est refusé dans le nommage des variables ; dans un format de repère il reste possible,
+  mais un standard dont le nommage reprend le repère (`{repere}`) est alors refusé avec un message qui explique
+  quoi changer. OGIAS ne transforme jamais un repère en silence ; un ouvrage existant qui s'écarte de ces règles est
+  signalé dans la recette (R-NOM-02, R-NOM-03, R-NOM-06), jamais modifié. Liste complète : `REGLES_DE_NOMMAGE.md`.
+
 ![Composer le format du repère](docs/manuel/captures/12_format_repere.png)
 
 Une installation existante garde ses réglages : ses lieux enregistrés ne changent jamais, et le standard livré

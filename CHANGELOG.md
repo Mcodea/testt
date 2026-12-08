@@ -8,6 +8,16 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Outil ouvert, lot O4 (08/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 9) : trois décisions sur le lot O3.
+  Unicité d'un ouvrage sur TOUS les segments de sa charte (`charte.cle_unicite` ; exemple : lieu + type + numéro,
+  inchangé), numéro proposé selon la même clé. Lieu facultatif quand la charte n'a pas de segment lieu (fiche,
+  création, recette R-OUV-01/02, ajout d'équipement, import, numéro proposé) ; obligatoire sinon. Noms de variables
+  conformes aux règles d'un identifiant IEC 61131-3 / Control Expert (`genvar/identifiants.py`, sources documentées) :
+  ASCII, lettre en tête, ni « __ » ni « _ » final, 32 caractères, mots réservés (nouvelle règle R-NOM-06), unicité
+  sans tenir compte de la casse (R-NOM-03, collisions entre ouvrages) ; séparateur « - » / « . » du nommage refusé
+  avec un message clair ; standard refusé si sa charte et son nommage produiraient un nom invalide (repère jamais
+  transformé). Ouvrages existants et charte d'exemple identiques à l'octet (empreintes O1, O2) ; un ouvrage existant
+  hors règle est signalé, jamais modifié. `REGLES_DE_NOMMAGE.md` régénéré.
 - **Outil ouvert, lot O3 (08/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 8) : le client compose le format de son repère.
   Catalogue de seize segments (`genvar/charte.py`) : lieu, site / installation, unité de process, zone / atelier,
   ligne / train, fonction / procédé, niveau, type et numéro d'ouvrage, année, texte fixe, sous-ensemble, famille

@@ -10,7 +10,7 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
-from genvar import charte, chemins, cibles, coherence, nommage     # noqa: E402
+from genvar import charte, chemins, cibles, coherence, identifiants, nommage     # noqa: E402
 from genvar.catalogue import DOMAINES, SIGNIFICATION_FAMILLES, Catalogue   # noqa: E402
 from genvar.modele import LONGUEUR_MAX_LIBELLE, LONGUEUR_MAX_NOM          # noqa: E402
 
@@ -91,6 +91,19 @@ def generer() -> str:
           f"pour Control Expert (export refusé au-delà, noms cités), {cibles.LIBELLE_MAX_TOPKAPI} caractères par "
           "libellé pour TOPKAPI (avertissement). Aucun nom n'est tronqué en silence.", "",
           "OGIAS ne renomme jamais une variable de lui-même : un nom en collision est signalé, pas modifié.", "",
+          "### Règles d'un identifiant de variable (IEC 61131-3, Control Expert)", "",
+          "Quel que soit le standard, un nom de variable produit par OGIAS respecte les règles d'un identifiant "
+          "(`genvar/identifiants.py`, lot O4) :", ""]
+    l += [f"- {x} ;" for x in identifiants.REGLES[:-1]] + [f"- {identifiants.REGLES[-1]}.", ""]
+    l += ["Ces règles s'appliquent au gabarit, aux préfixes et au séparateur du nommage (séparateur « - » ou « . » "
+          "refusé), aux codes qui entrent dans un nom, et aux noms produits (R-NOM-01 à R-NOM-03, R-NOM-06). Un "
+          "standard dont la charte et le nommage produiraient ensemble un nom refusé (séparateur « - » ou « . » du "
+          "repère repris par {repere}, repère commençant par un chiffre en tête du nom) est refusé : le repère n'est "
+          "jamais transformé en silence.", "",
+          f"Mots réservés ({len(identifiants.MOTS_RESERVES)}, comparés sans tenir compte de la casse ; sources : "
+          "IEC 61131-3 éd. 2 et 3, mots-clés, types, opérateurs IL, qualificatifs SFC, fonctions et blocs standard ; "
+          "Control Expert, mots-clés réservés) : "
+          + ", ".join(f"`{m}`" for m in sorted(identifiants.MOTS_RESERVES)) + ".", "",
           "## 3. Règles de contrôle sur les noms", "", "| Règle | Titre | Gravité | Où corriger |", "|---|---|---|---|"]
     for r in coherence.REGLES.values():
         if r.code.startswith(("R-NOM-", "R-OUV-0")) or r.code in ("R-EQ-06", "R-EQ-07"):

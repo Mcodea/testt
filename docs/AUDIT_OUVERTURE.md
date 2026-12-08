@@ -308,6 +308,8 @@ segments du format et affiche le repère en direct.
 
 ### 8.6 Restes et questions (non tranchés)
 
+Les trois premiers points sont tranchés par l'utilisateur et réalisés au lot O4 (§ 9).
+
 - Unicité inter-ouvrages : un même lieu + type + numéro reste réservé quelle que soit la charte (décision du 19/11) ;
   deux ouvrages RV01 de deux unités différentes ne peuvent donc pas coexister avec le même lieu. À trancher.
 - Le lieu reste obligatoire à la création, même si la charte ne le contient pas (comportement du 19/11).
@@ -315,3 +317,74 @@ segments du format et affiche le repère en direct.
 - Les segments élargis ne sont pas des champs du gabarit de nommage (`{repere}` les contient déjà).
 - La saisie champ par champ (`/api/definir`) ne couvre pas les segments élargis (la fiche les enregistre).
 - Aucune nouvelle capture du manuel PDF ; le PDF n'est pas régénéré.
+
+## 9. Lot O4 réalisé (08/12/2026) : unicité, lieu facultatif, noms conformes à la norme
+
+Trois décisions de l'utilisateur sur les restes du lot O3 (§ 8.6).
+
+### 9.1 Unicité d'un ouvrage sur tous les segments
+
+`charte.cle_unicite(c, ouvrage)` : couples (segment, valeur) de TOUS les segments d'ouvrage de la charte (lieu, site,
+unité, zone, ligne, fonction, niveau, type, numéro, année, texte fixe), triés. Charte d'exemple (ou ouvrage sans
+standard) : lieu + type + numéro, exactement la clé d'avant. Le registre (`projets.FicheProjet.cle_unicite`, retirée
+de la réponse de l'accueil) porte la clé de chaque ouvrage selon SA charte. À la création ou la modification
+(`fiche_ouvrage`), un ouvrage est refusé si son repère est déjà employé (règle d'avant) ou si sa clé est celle d'un
+autre ouvrage, archives comprises. Le numéro proposé (`/api/numero-ouvrage`, paramètres `seg_<segment>` envoyés par
+la fiche) suit la même clé, hors numéro. Deux RV01 de deux unités différentes coexistent ; un ouvrage d'une charte
+composée et un ouvrage de l'exemple aux mêmes lieu + type + numéro n'ont pas la même clé (segments différents) ;
+deux chartes aux mêmes segments (séparateurs différents) partagent leurs clés.
+
+### 9.2 Lieu facultatif
+
+`charte.lieu_requis(c)` : vrai pour l'exemple et toute charte qui contient un segment lieu, faux sinon. Endroits
+revus : fiche ouvrage (création, modification, message), unicité, numéro proposé, recette R-OUV-01 et R-OUV-02
+(`modele.controler` : un lieu vide est accepté, un lieu saisi reste contrôlé), enregistrement automatique et nom du
+fichier (`Ouvrage.identifie`), ajout d'équipement (un ou en série), message de l'import d'inventaire
+(`charte.decouper`), interface (`lieuRequis`, `lieuAccepte`, `ouvrageIdentifie` dans app.js : « Lieu
+(facultatif) », état de l'étape Ouvrage, ajout d'équipement). Exports, listes et chemins : le lieu n'y est qu'une
+valeur affichée (colonne « Lieu » vide, jeton `{lieu}` omis comme un segment vide) ; les fichiers d'un ouvrage portent
+son repère. Inchangés et toujours sous lieu obligatoire : chemins propres à la charte d'exemple (import d'inventaire
+OGIAS, `inbound/validation._ogias`, `inventaire.appliquer` qui déduit le lieu d'un repère à 12 ou 14 caractères).
+
+### 9.3 Noms conformes aux règles d'un identifiant (IEC 61131-3, Control Expert)
+
+`genvar/identifiants.py` (sources documentées dans le module) : lettres ASCII, chiffres et « _ » seulement (le tiret
+« - » est refusé par Control Expert, le point désigne un champ de structure, accents non supposés) ; une lettre en
+tête ; ni « __ » ni « _ » final ; 32 caractères ; mots réservés (liste prudente de 227 mots : mots-clés, types
+élémentaires et génériques, opérateurs IL, qualificatifs SFC, fonctions et blocs standard, types propres à Control
+Expert), comparés sans tenir compte de la casse ; unicité sans tenir compte de la casse. Application :
+
+- (a) brique de nommage : séparateur « - », « . », espace refusés avec un message qui dit pourquoi ; préfixes et texte
+  fixe du gabarit (lettres et chiffres, préfixe commençant par une lettre) ; exemples produits contrôlés par les
+  règles complètes, mots réservés compris ;
+- (b) recette : R-NOM-02 (message qui cite le caractère ou la règle), R-NOM-03 sans tenir compte de la casse, nouvelle
+  règle **R-NOM-06** « Nom égal à un mot réservé du langage » ; mêmes refus pour les formats appris
+  (`formats_appris._controler_noms`) ; collisions entre ouvrages (R-NOM-04/05) sans tenir compte de la casse ;
+- (c) saisies qui entrent dans un nom : codes des listes, sous-ensembles, texte fixe de charte, codes d'E/S propres :
+  déjà limités à des lettres majuscules et chiffres ASCII (vérifié, inchangé) ;
+- repères : une charte au séparateur « - » ou « . » reste enregistrable (son bilan le dit clairement), mais un
+  standard dont la charte et le nommage produiraient ensemble un nom refusé est REFUSÉ
+  (`nommage.verifier_avec_charte`, appelé par `standards._assembler` à la création et à la révision) : séparateur du
+  repère repris par `{repere}`, ou repère commençant par un chiffre placé en tête du nom. Le message dit quoi changer ;
+  le repère n'est jamais transformé. Libellés des séparateurs de charte : « (interdit dans les noms de variables) ».
+
+### 9.4 Compatibilité
+
+Charte et nommage d'exemple inchangés ; empreintes SHA-256 des lots O1 et O2 inchangées (`tests/test_ouverture_o4.py`
+les recalcule, comme `_o3`). Un ouvrage existant qui violerait une règle nouvelle (ex. charte copiée au séparateur
+« - ») est ouvert, ses noms sont signalés (R-NOM-02), son fichier et ses repères ne changent pas (testé). L'écriture
+XSY (`formats_control_expert`) garde sa règle plus large (jeu étendu de Control Expert) pour ne refuser aucun export
+existant ; la recette, elle, signale.
+
+### 9.5 Tests et restes
+
+`tests/test_ouverture_o4.py` : chaque règle d'identifiant, liste des mots réservés, séparateurs, préfixes et texte
+fixe refusés, standard refusé (séparateur, chiffre en tête) ou accepté (nommage sans repère), R-NOM-02/03/06,
+formats appris, clé d'exemple inchangée, unicité étendue et numéro proposé, lieu facultatif de bout en bout (création,
+équipement, recette, modification, export), lieu obligatoire avec segment lieu, compatibilité à l'octet. Aucun test
+existant modifié.
+
+Restes : une valeur de segment saisie sur la fiche qui commencerait par un chiffre alors que le repère est en tête du
+nom n'est pas refusée à la saisie (signalée par R-NOM-02 à la recette ; le standard ne la laisse passer que si
+l'exemple de la charte commence par une lettre). La longueur d'un nom produite par une charte longue reste signalée
+(R-NOM-01, export Control Expert), pas refusée au standard (décision du lot O2). Pas de nouvelle capture du manuel.
