@@ -16,7 +16,15 @@ Exemple : ouvrage **XTSTRV01**, équipement **XTSTRV01PM01** (longueur maximale 
 
 ## 2. Noms de variables
 
-Une variable se nomme **FAMILLE_REPÈRE_CODE** : la famille, le repère court de l'équipement dans l'ouvrage (sans le lieu), puis le code du signal du référentiel. Ce format, ses préfixes de familles et ses longueurs sont ceux de l'exemple livré ; ils ne sont pas encore réglables par standard (lot O2 prévu, voir `docs/AUDIT_OUVERTURE.md`).
+Avec le nommage d'EXEMPLE livré, une variable se nomme **FAMILLE_REPÈRE_CODE** : la famille, le repère court de l'équipement dans l'ouvrage (sans le lieu), puis le code du signal du référentiel. Ce format, ses préfixes et ses longueurs se règlent par standard (brique « Nommage des variables » : gabarits, préfixes par famille et par nature d'E/S, séparateur, casse, longueurs ; voir `docs/AUDIT_OUVERTURE.md` § 6). Gabarits de l'exemple :
+
+- variable d'échange : {famille}{repere}{code}
+- entrée / sortie : {point}{repere}{suffixe}
+- variable interne : {famille}{repere}{code}
+- séparateur : « _ » · casse : conservée
+- préfixes de familles : les codes des familles
+- préfixes des E/S : ET, ST, EA, SA
+- nom : 32 caractères au plus · libellé : 40 caractères au plus
 
 Exemple, pompe XTSTRV01PM01 :
 
@@ -25,7 +33,7 @@ Exemple, pompe XTSTRV01PM01 :
 | CP | Télécomptage | `CP_RV01PM01_HF` |
 | TS | Télésignalisation | `TS_RV01PM01_MA` |
 
-Un nom de variable fait au plus **32 caractères** (Control Expert), n'emploie que des lettres, des chiffres et le tiret bas simple `_`, et est unique dans l'ouvrage. Le libellé de supervision fait au plus 40 caractères (réglable par ouvrage).
+Avec l'exemple, un nom de variable fait au plus **32 caractères**, n'emploie que des lettres, des chiffres et le tiret bas simple `_`, et est unique dans l'ouvrage. Le libellé de supervision fait au plus 40 caractères. Ces longueurs sont celles du STANDARD ; la limite de chaque logiciel cible est distincte et signalée à l'export : 32 caractères par nom pour Control Expert (export refusé au-delà, noms cités), 40 caractères par libellé pour TOPKAPI (avertissement). Aucun nom n'est tronqué en silence.
 
 OGIAS ne renomme jamais une variable de lui-même : un nom en collision est signalé, pas modifié.
 
@@ -41,7 +49,7 @@ OGIAS ne renomme jamais une variable de lui-même : un nom en collision est sign
 | R-OUV-06 | Sous-ensemble déclaré deux fois | Erreur | Supprimer ou renommer le doublon dans la fiche de l'ouvrage. |
 | R-EQ-06 | Numéro d'équipement mal formé | Erreur | Saisir 2 chiffres (01 à 99). |
 | R-EQ-07 | Repère en double | Erreur | Renuméroter l'un des deux équipements. |
-| R-NOM-01 | Nom trop long | Erreur | Raccourcir le code du signal ou du repère. |
+| R-NOM-01 | Nom trop long | Erreur | Raccourcir le code du signal ou du repère, ou le gabarit de nommage du standard. |
 | R-NOM-02 | Caractères non autorisés dans un nom | Erreur | N'utiliser que lettres, chiffres et _ simple. |
 | R-NOM-03 | Nom en double | Erreur | Renommer l'un des signaux ou renuméroter l'équipement. |
 | R-NOM-04 | Ouvrages du même programme en collision de noms | Erreur | Mettre le lieu dans les noms ou renuméroter l'un des ouvrages (aucun renommage automatique). |

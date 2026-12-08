@@ -105,8 +105,8 @@ REGLES: dict[str, Regle] = {r.code: r for r in [
           "Ajouter les E/S câblées ou confirmer une liaison par communication."),
     # --- Noms
     Regle("R-NOM-01", "Nom trop long", _E, _VAR,
-          "Control Expert et TOPKAPI refusent ou tronquent les noms trop longs.",
-          "Raccourcir le code du signal ou du repère."),
+          "Le nom dépasse la longueur fixée par le standard de l'ouvrage (exemple : 32, limite de Control Expert).",
+          "Raccourcir le code du signal ou du repère, ou le gabarit de nommage du standard."),
     Regle("R-NOM-02", "Caractères non autorisés dans un nom", _E, _VAR,
           "Les logiciels cibles refusent ces caractères à l'import.",
           "N'utiliser que lettres, chiffres et _ simple."),

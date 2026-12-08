@@ -69,7 +69,7 @@ CATEGORIES = ("formats_appris", "modeles_livrables", "profils_import", "gammes_m
 COPIABLES = ("formats_appris", "modeles_livrables", "profils_import")
 ETATS = ("nouveau", "identique", "mise_a_jour", "plus_recent_local", "conflit", "bloque")
 ACTIONS = ("importer", "copie", "ignorer")
-FAMILLES_BRIQUES = ("charte", "adressage", "outils")
+FAMILLES_BRIQUES = ("charte", "adressage", "outils", "nommage")      # = standards.CHOISISSABLES (lot O2)
 JOURNAL_IMPORTS = "Packages/journal_imports.json"
 FICHIER_STANDARDS = "standards_ingenierie.json"
 DOSSIER_PROJETS = "Projets"
@@ -673,6 +673,13 @@ def _controler_contenu(p: Package) -> None:
                     "brique mal formée.")
             _exiger(empreinte_brique(b) == el.get("empreinte"), f"empreinte de la brique « {el.get('nom')} » "
                                                                 "incohérente.")
+            if el["famille"] == "nommage":              # lot O2 : un gabarit invalide ne s'importe jamais
+                from . import nommage
+                from .session import RegleMetier
+                try:
+                    nommage.controler(b)
+                except RegleMetier as exc:
+                    raise PackageRefuse(f"Brique de nommage « {b.get('nom')} » invalide : {exc}") from None
             briques.add(f"{el['famille']}:{el['ident']}")
         elif t == "standard":
             s = objet(entree(el.get("entree"), "standard"), "standard")

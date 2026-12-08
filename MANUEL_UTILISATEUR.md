@@ -112,11 +112,21 @@ est livré n'est qu'un **exemple** :
   les listes de types d'ouvrage, de sources et de protocoles ;
 - le référentiel métier livré (types d'équipements, signaux, codes).
 
-Pour définir **votre** standard : créez vos briques (charte de nommage, plan d'adressage, chaîne d'outils) puis
-« Nouveau standard… » ; déclarez vos lieux dans la fiche ouvrage (« Gérer les listes… › Lieux » : code, nom et
-regroupement libre, par exemple l'exploitant ou le secteur) et retirez le lieu d'exemple ; adaptez votre référentiel
-métier (ci-dessous). Rien de cela n'est obligatoire pour commencer. Le format des noms de variables est encore celui
-de l'exemple (`REGLES_DE_NOMMAGE.md`) ; il deviendra réglable par standard.
+Pour définir **votre** standard : créez vos briques (charte de nommage, plan d'adressage, chaîne d'outils, nommage
+des variables) puis « Nouveau standard… » ; déclarez vos lieux dans la fiche ouvrage (« Gérer les listes… › Lieux » :
+code, nom et regroupement libre, par exemple l'exploitant ou le secteur) et retirez le lieu d'exemple ; adaptez votre
+référentiel métier (ci-dessous). Rien de cela n'est obligatoire pour commencer.
+
+**Nommage des variables** (« Nouveau nommage des variables… ») : un gabarit par nature de nom (variable d'échange,
+entrée / sortie, variable interne) fait de champs entre accolades — `{famille}`, `{point}`, `{repere}`,
+`{repere_complet}`, `{lieu}`, `{ouvrage}`, `{sous_ensemble}`, `{equipement}`, `{code}`, `{organe}`, `{suffixe}` — et
+de texte fixe ; le séparateur (`_` ou aucun) se place entre deux éléments. S'y ajoutent les préfixes par famille
+(TS → DI…) et par nature d'E/S (ET → I…), la casse, et les longueurs maximales d'un nom et d'un libellé **fixées par
+votre standard**. L'aperçu refuse un champ inconnu, un gabarit qui produirait des noms en double ou trop longs. La
+limite de chaque logiciel cible est une autre chose : l'export Control Expert refuse un nom de plus de 32 caractères
+en les citant tous, l'export TOPKAPI avertit d'un libellé de plus de 40 caractères ; aucun nom n'est tronqué en
+silence. Dans une charte de nommage, la longueur du sous-ensemble (1 à 4) et la longueur maximale du repère se
+règlent aussi. Le nommage d'exemple produit exactement les noms d'avant (`REGLES_DE_NOMMAGE.md`).
 
 Une installation existante garde ses réglages : ses lieux enregistrés ne changent jamais, et le standard livré
 s'affiche sous son nouveau nom « Exemple OGIAS » sans autre changement.
@@ -125,7 +135,8 @@ Menu Outils › **Standards d'ingénierie**.
 
 ![Standards d'ingénierie](docs/manuel/captures/09_standards.png)
 
-- **Standards** : la charte de nommage, le plan d'adressage et la chaîne d'outils (supervision, IHM) d'un client.
+- **Standards** : la charte de nommage, le plan d'adressage, la chaîne d'outils (supervision, IHM) et le nommage
+  des variables d'un client.
   Choisi à la création d'un ouvrage, un standard y est copié ; une nouvelle version ne modifie jamais un ouvrage
   déjà créé.
 - **Gammes de matériel** : pour un automate hors des gammes livrées, déclarez sa gamme une fois (texte qui la reconnaît

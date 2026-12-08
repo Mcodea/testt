@@ -8,6 +8,19 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Outil ouvert, lot O2 (08/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 6) : nommage des variables réglable par
+  standard. Nouvelle famille de briques « Nommage des variables » (`genvar/nommage.py`) : gabarits par nature de nom
+  (échange, E/S, interne) en champs `{famille}`, `{repere}`, `{code}`… et texte fixe, préfixes par famille et par
+  nature d'E/S, séparateur, casse, longueurs maximales du nom et du libellé fixées par le standard. Validation à la
+  saisie avec messages en français (champ inconnu ou hors de sa nature, accolade, séparateur écrit dans le gabarit,
+  unicité, noms en double, longueur). Décision « le standard fixe sa longueur, l'export signale » : limites des
+  logiciels cibles distinctes (`genvar/cibles.py`) ; l'export Control Expert (XSY, TXT, E/S) refuse en citant les noms
+  de plus de 32 caractères, l'export TOPKAPI avertit (en-tête `X-OGIAS-Avertissements`, message dans l'interface) des
+  libellés de plus de 40 caractères et de ceux écrits raccourcis à 60 (écriture d'avant conservée). Codification :
+  longueur du sous-ensemble (1 à 4) et longueur maximale du repère réglables par la charte. Interface : bibliothèque
+  et fenêtre de saisie avec aperçu dans Outils › Standards ; choix du nommage dans un standard. Appliquer un autre
+  nommage à un ouvrage équipé est refusé (aucun renommage). Défaut « Nommage d'exemple OGIAS » : ouvrages existants et
+  exports identiques à l'octet (empreintes de tous les exports, `tests/test_ouverture_o2.py`).
 - **Outil ouvert, lot O1 (07/12/2026)** (`docs/AUDIT_OUVERTURE.md`) : audit du propre à un client codé dans le
   produit, puis neutralisation sans risque pour l'existant. Installation neuve : plus aucune commune d'un client ; un
   seul lieu fictif « EXPL — Lieu d'exemple (à remplacer par vos lieux) ». Installation existante : lieux enregistrés

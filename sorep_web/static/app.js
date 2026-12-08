@@ -1223,6 +1223,7 @@ function vueStandards() {
     if (f === "outils") return `<dl class="std-dl"><dt>Supervision</dt><dd>${esc(b.supervision || "aucune")}</dd><dt>IHM</dt><dd>${esc(b.ihm || "aucune")}</dd>
       <dt>Automate</dt><dd>choisi pour chaque ouvrage (il dépend du site)</dd></dl>`;
     if (f === "charte") return blocCharte(b);
+    if (f === "nommage") return blocNommage(b);
     if (f === "referentiel") return `<p>Le référentiel métier publié de l'atelier, copié dans l'ouvrage à sa création. <a href="#/referentiel">Ouvrir le référentiel métier</a></p>`;
     return "";
   };
@@ -1231,12 +1232,14 @@ function vueStandards() {
     <table data-o-tableau="sans-selection" data-o-cle="briques-${f}"><thead><tr><th>Brique</th><th>Contenu</th><th>Standards</th></tr></thead><tbody>
     ${(d.bibliotheque[f] || []).map(b => `<tr><td><b>${esc(b.nom)}</b></td><td>${f === "charte"
       ? `<span class="mono">${esc(b.exemple.equipement)}</span>${b.ogias ? "" : ' · <span class="aide">charte du client</span>'}`
+      : f === "nommage"
+      ? `<span class="mono">${esc(b.apercu?.echange || "")}</span> · <span class="mono">${esc(b.apercu?.es || "")}</span>`
       : f === "adressage"
       ? `<span class="mono">${Object.entries(b.plages).map(([x, [deb, fin]]) => `${esc(x)} ${deb}–${fin}`).join(" · ")}</span>${b.decalage_modbus ? ` · décalage ${esc(String(b.decalage_modbus))}` : ""}`
       : `Supervision ${esc(b.supervision || "aucune")} · IHM ${esc(b.ihm || "aucune")}`}</td><td class="num">${b.standards}</td></tr>`).join("")}</tbody></table></div>`;
   $("#vue").innerHTML = `<section class="contenu standards">
-   <div class="std-intro"><p>Un standard d'ingénierie réunit les réglages d'un client : référentiel métier, charte de nommage, plan d'adressage et chaîne d'outils. On le choisit à la création d'un ouvrage ; l'ouvrage en garde une copie, qui ne change pas si le standard évolue ensuite. Plusieurs standards peuvent partager une même brique.</p>
-    <p class="std-exemple-avis">OGIAS est un outil ouvert : « Exemple OGIAS » et ses briques ne sont qu'un exemple livré pour démarrer, pas une norme. Chacun définit son propre standard : créez vos briques (charte de nommage, plan d'adressage, chaîne d'outils), puis « Nouveau standard… » ; vos lieux et listes se gèrent dans la fiche ouvrage (« Gérer les listes »).</p></div>
+   <div class="std-intro"><p>Un standard d'ingénierie réunit les réglages d'un client : référentiel métier, charte de nommage, plan d'adressage, chaîne d'outils et nommage des variables. On le choisit à la création d'un ouvrage ; l'ouvrage en garde une copie, qui ne change pas si le standard évolue ensuite. Plusieurs standards peuvent partager une même brique.</p>
+    <p class="std-exemple-avis">OGIAS est un outil ouvert : « Exemple OGIAS » et ses briques ne sont qu'un exemple livré pour démarrer, pas une norme. Chacun définit son propre standard : créez vos briques (charte de nommage, plan d'adressage, chaîne d'outils, nommage des variables), puis « Nouveau standard… » ; vos lieux et listes se gèrent dans la fiche ouvrage (« Gérer les listes »).</p></div>
    <div class="std-grille">
     <div class="bloc std-liste"><div class="bloc-tete"><h2>Standards</h2><button type="button" class="prim" id="std-nouveau">Nouveau standard…</button></div>
      <table data-o-tableau="sans-selection" data-o-cle="standards"><thead><tr><th>Standard</th><th>Version</th><th>État</th><th>Ouvrages</th></tr></thead><tbody>
@@ -1254,6 +1257,7 @@ function vueStandards() {
     ${biblio("charte", "Chartes de nommage", "Nouvelle charte de nommage…")}
     ${biblio("adressage", "Plans d'adressage", "Nouveau plan d'adressage…")}
     ${biblio("outils", "Chaînes d'outils", "Nouvelle chaîne d'outils…")}
+    ${biblio("nommage", "Nommages des variables", "Nouveau nommage des variables…")}
    </div>
    ${blocGammesMateriel(E.gammesMateriel)}
    <p class="aide std-renvoi">Les formats d'export des outils des constructeurs s'apprennent dans l'onglet <a href="#/apprentissage">Apprentissage des formats</a>.</p>
@@ -1761,12 +1765,12 @@ function modaleStandard(d, sel, agir) {
     <div class="boite-corps std-formulaire">
      ${sel ? "" : `<label for="std-nom">Nom du standard</label><input id="std-nom" maxlength="60" placeholder="Ex. Client B">`}
      <label for="std-description">Description</label><input id="std-description" maxlength="400" value="${esc(sel?.description || "")}">
-     ${choix("charte", "Charte de nommage")}${choix("adressage", "Plan d'adressage")}${choix("outils", "Chaîne d'outils")}
+     ${choix("charte", "Charte de nommage")}${choix("adressage", "Plan d'adressage")}${choix("outils", "Chaîne d'outils")}${choix("nommage", "Nommage des variables")}
      ${sel ? `<label for="std-motif">Motif de la nouvelle version</label><input id="std-motif" maxlength="200">` : ""}
     </div>
     <div class="boite-pied"><button type="button" data-fermer>Annuler</button><button type="button" class="prim" id="std-ok">${sel ? "Créer la version" : "Créer le standard"}</button></div>`);
   m.querySelector("#std-ok").onclick = () => {
-    const corps = {choix: {charte: m.querySelector("#std-charte").value, adressage: m.querySelector("#std-adressage").value, outils: m.querySelector("#std-outils").value},
+    const corps = {choix: {charte: m.querySelector("#std-charte").value, adressage: m.querySelector("#std-adressage").value, outils: m.querySelector("#std-outils").value, nommage: m.querySelector("#std-nommage").value},
                    description: m.querySelector("#std-description").value};
     if (sel) agir({...corps, action: "reviser", ident: sel.ident, motif: m.querySelector("#std-motif").value}, `« ${sel.nom} » : version ${sel.version + 1} créée.`);
     else agir({...corps, action: "creer", nom: m.querySelector("#std-nom").value}, "Standard créé.");
@@ -1774,6 +1778,7 @@ function modaleStandard(d, sel, agir) {
 }
 function modaleBrique(d, famille, agir) {
   if (famille === "charte") return modaleCharte(d, agir);
+  if (famille === "nommage") return modaleNommage(d, agir);
   const corps = famille === "adressage"
     ? `<label for="brique-nom">Nom du plan d'adressage</label><input id="brique-nom" maxlength="60">
        <label for="brique-depart">Partir de</label><select id="brique-depart">${(d.bibliotheque.adressage || []).map(b => `<option value="${esc(b.ident)}">${esc(b.nom)}</option>`).join("")}</select>
@@ -1810,9 +1815,67 @@ function blocCharte(b) {
     <p class="std-exemple">Exemple : <span class="mono">${esc(b.exemple?.ouvrage || "")}</span> · <span class="mono">${esc(b.exemple?.equipement || "")}</span></p>
 `;
 }
+/* Nommage des variables (lot O2) : gabarits par nature de nom, préfixes, séparateur, casse et longueurs fixées par le
+   standard. Aperçu fictif contrôlé par le serveur (champs inconnus, doublons, longueur) ; rien n'est écrit avant
+   « Ajouter à la bibliothèque ». La limite de chaque logiciel cible est signalée à l'export, pas ici. */
+function blocNommage(b) {
+  return `<ul class="std-segments">${(b.description || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+    <p class="std-exemple">Exemple : <span class="mono">${esc(b.apercu?.echange || "")}</span> · <span class="mono">${esc(b.apercu?.es || "")}</span></p>`;
+}
+function modaleNommage(d, agir) {
+  const meta = d.nommage_meta, briques = d.bibliotheque.nommage || [];
+  const opts = (table, v) => Object.entries(table).map(([k, l]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("");
+  const prefixes = (cle, codes) => `<table class="std-plages"><tbody>${codes.map(c => `<tr><th>${esc(c)}</th><td><input data-prefixe="${cle}" data-code="${esc(c)}" maxlength="8" class="std-court" aria-label="Préfixe ${esc(c)}" placeholder="${esc(c)}"></td></tr>`).join("")}</tbody></table>`;
+  const m = ouvrirModale(`<div class="boite-tete"><h2>Nouveau nommage des variables</h2>
+    <p>Gabarits des noms : jetons entre accolades (${Object.keys(meta.jetons).map(j => `{${esc(j)}}`).join(", ")}) et texte fixe ; le séparateur se place de lui-même entre deux éléments. La longueur fixée ici est celle du standard ; la limite de chaque logiciel cible (Control Expert, TOPKAPI) est signalée à l'export. La brique ne se modifie plus ensuite ; aucun ouvrage n'est touché.</p></div>
+    <div class="boite-corps std-formulaire std-nommage">
+     <label for="brique-nom">Nom du nommage</label><input id="brique-nom" maxlength="60" placeholder="Ex. Nommage client B">
+     <label for="nommage-depart">Partir de</label><select id="nommage-depart">${briques.map(b => `<option value="${esc(b.ident)}">${esc(b.nom)}</option>`).join("")}</select>
+     ${Object.entries(meta.natures).map(([k, l]) => `<label for="nommage-${k}">Gabarit des ${esc(l)}</label><input id="nommage-${k}" data-modele="${k}" maxlength="120" class="mono">`).join("")}
+     <label for="nommage-separateur">Séparateur</label><select id="nommage-separateur">${opts(meta.separateurs)}</select>
+     <label for="nommage-casse">Casse</label><select id="nommage-casse">${opts(meta.casses)}</select>
+     <label for="nommage-longueur-nom">Longueur maximale d'un nom</label><input id="nommage-longueur-nom" inputmode="numeric" class="std-court">
+     <label for="nommage-longueur-libelle">Longueur maximale d'un libellé</label><input id="nommage-longueur-libelle" inputmode="numeric" class="std-court">
+     <label>Préfixes des familles</label>${prefixes("familles", meta.familles)}
+     <label>Préfixes des E/S</label>${prefixes("points", meta.points)}
+     <div id="nommage-apercu" class="std-apercu" aria-live="polite"></div>
+    </div>
+    <div class="boite-pied"><button type="button" data-fermer>Annuler</button><button type="button" class="prim" id="brique-ok">Ajouter à la bibliothèque</button></div>`, true);
+  const lire = () => {
+    const pref = cle => Object.fromEntries([...m.querySelectorAll(`[data-prefixe="${cle}"]`)].filter(x => x.value.trim()).map(x => [x.dataset.code, x.value.trim()]));
+    return {modeles: Object.fromEntries([...m.querySelectorAll("[data-modele]")].map(x => [x.dataset.modele, x.value])),
+            prefixes: {familles: pref("familles"), points: pref("points")},
+            separateur: m.querySelector("#nommage-separateur").value, casse: m.querySelector("#nommage-casse").value,
+            longueur_nom: m.querySelector("#nommage-longueur-nom").value, longueur_libelle: m.querySelector("#nommage-longueur-libelle").value};
+  };
+  const zone = m.querySelector("#nommage-apercu");
+  let minuterie;
+  const apercu = () => { clearTimeout(minuterie); minuterie = setTimeout(async () => {
+    try { const r = await api("/api/standards/nommage-apercu", {nommage: lire()});
+      zone.innerHTML = r.erreur ? `<p class="std-erreur">${esc(r.erreur)}</p>`
+        : `<p>Échange : <span class="mono">${esc(r.apercu.echange)}</span> · E/S : <span class="mono">${esc(r.apercu.es)}</span> · interne : <span class="mono">${esc(r.apercu.interne)}</span> <span class="aide">(exemple fictif)</span></p>`; }
+    catch (e) { zone.textContent = e.message; } }, 150); };
+  const remplir = () => {
+    const b = briques.find(x => x.ident === m.querySelector("#nommage-depart").value) || briques[0] || {};
+    m.querySelectorAll("[data-modele]").forEach(x => { x.value = (b.modeles || {})[x.dataset.modele] || ""; });
+    m.querySelector("#nommage-separateur").value = b.separateur ?? "_";
+    m.querySelector("#nommage-casse").value = b.casse || "conserver";
+    m.querySelector("#nommage-longueur-nom").value = b.longueur_nom ?? 32;
+    m.querySelector("#nommage-longueur-libelle").value = b.longueur_libelle ?? 40;
+    m.querySelectorAll("[data-prefixe]").forEach(x => { x.value = ((b.prefixes || {})[x.dataset.prefixe] || {})[x.dataset.code] || ""; });
+    apercu();
+  };
+  m.querySelectorAll("input, select").forEach(x => { if (x.id !== "brique-nom" && x.id !== "nommage-depart") x.oninput = x.onchange = apercu; });
+  m.querySelector("#nommage-depart").onchange = remplir;
+  remplir();
+  m.querySelector("#brique-ok").onclick = () => {
+    const nom = m.querySelector("#brique-nom").value;
+    agir({action: "brique", famille: "nommage", nom, contenu: lire()}, `« ${nom.trim()} » ajouté à la bibliothèque.`);
+  };
+}
 function modaleCharte(d, agir) {
   const meta = d.charte_meta, chartes = d.bibliotheque.charte || [];
-  const copie = c => JSON.parse(JSON.stringify({ouvrage: c.ouvrage, equipement: c.equipement, separateur: c.separateur || ""}));
+  const copie = c => JSON.parse(JSON.stringify({ouvrage: c.ouvrage, equipement: c.equipement, separateur: c.separateur || "", longueur_max_repere: c.longueur_max_repere || meta.longueur_max}));
   let etat = copie(chartes[0]);
   const optionsCar = v => Object.entries(meta.caracteres).map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("");
   const ligne = (partie, s, i, n) => {
@@ -1833,6 +1896,7 @@ function modaleCharte(d, agir) {
      <label for="charte-depart">Partir de</label><select id="charte-depart">${chartes.map(b => `<option value="${esc(b.ident)}">${esc(b.nom)}</option>`).join("")}</select>
      <div id="charte-parties"></div>
      <label for="charte-separateur">Séparateur entre les segments</label><select id="charte-separateur">${Object.entries(meta.separateurs).map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join("")}</select>
+     <label for="charte-longueur-max">Longueur maximale du repère</label><input id="charte-longueur-max" inputmode="numeric" class="std-court">
      <div id="charte-apercu" class="std-apercu" aria-live="polite"></div>
     </div>
     <div class="boite-pied"><button type="button" data-fermer>Annuler</button><button type="button" class="prim" id="brique-ok">Ajouter à la bibliothèque</button></div>`, true);
@@ -1841,12 +1905,13 @@ function modaleCharte(d, agir) {
   const apercu = () => { clearTimeout(minuterie); minuterie = setTimeout(async () => {
     try { const r = await api("/api/standards/charte-apercu", {charte: etat});
       zoneApercu.innerHTML = r.erreur ? `<p class="std-erreur">${esc(r.erreur)}</p>`
-        : `<p>Repère d'ouvrage : <span class="mono">${esc(r.exemple.ouvrage)}</span> · repère d'équipement : <span class="mono">${esc(r.exemple.equipement)}</span> <span class="aide">(${r.exemple.equipement.length} / ${meta.longueur_max} caractères, exemple fictif)</span></p>
+        : `<p>Repère d'ouvrage : <span class="mono">${esc(r.exemple.ouvrage)}</span> · repère d'équipement : <span class="mono">${esc(r.exemple.equipement)}</span> <span class="aide">(${r.exemple.equipement.length} / ${r.longueur_max || meta.longueur_max} caractères, exemple fictif)</span></p>
            ${r.ogias ? "<p class=\"aide\">Structure de la charte OGIAS.</p>" : `<p class="std-evolue">${esc(r.avis)}</p>`}`; }
     catch (e) { zoneApercu.textContent = e.message; } }, 150); };
   const rendreParties = () => {
     m.querySelector("#charte-parties").innerHTML = partie("ouvrage", "Repère de l'ouvrage", meta.segments_ouvrage) + partie("equipement", "Suite du repère pour un équipement", meta.segments_equipement);
     m.querySelector("#charte-separateur").value = etat.separateur;
+    m.querySelector("#charte-longueur-max").value = etat.longueur_max_repere;
     m.querySelectorAll(".std-seg").forEach(li => {
       const liste = etat[li.dataset.partie], i = +li.dataset.i;
       li.querySelectorAll("[data-champ]").forEach(ch => ch.oninput = ch.onchange = () => { liste[i][ch.dataset.champ] = ch.value; apercu(); });
@@ -1861,6 +1926,7 @@ function modaleCharte(d, agir) {
   };
   m.querySelector("#charte-depart").onchange = ev => { etat = copie(chartes.find(b => b.ident === ev.target.value)); rendreParties(); };
   m.querySelector("#charte-separateur").onchange = ev => { etat.separateur = ev.target.value; apercu(); };
+  m.querySelector("#charte-longueur-max").oninput = ev => { etat.longueur_max_repere = ev.target.value; apercu(); };
   rendreParties();
   m.querySelector("#brique-ok").onclick = () => {
     const nom = m.querySelector("#brique-nom").value;
@@ -4210,9 +4276,13 @@ async function telecharger(quoi) {
     const url = URL.createObjectURL(await r.blob());
     const a = document.createElement("a"); a.href = url; a.download = nom; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+    // Lot O2 : dépassement de la limite du logiciel cible, signalé explicitement (jamais de troncature tue).
+    let avert = [];
+    try { avert = JSON.parse(decodeURIComponent(r.headers.get("X-OGIAS-Avertissements") || "") || "[]"); } catch (_) { avert = []; }
+    if (avert.length) toast(`Fichier ${nom} téléchargé, avec avertissement(s) : ${avert.join(" ")}`, false, true);
     const bilan = (r.headers.get("X-OGIAS-Bilan") || "").split(";");
     if (bilan.length === 2) return toast(`Fichier ${nom} téléchargé : ${bilan[0]} pièce(s) produite(s), ${bilan[1]} non produite(s) — motifs dans 00_journal.html.`);
-    toast(`Fichier ${nom} téléchargé.`);
+    if (!avert.length) toast(`Fichier ${nom} téléchargé.`);
   } catch (e) {
     toast("Export impossible : " + (e && e.message ? e.message : "erreur inattendue") + " Réessayez ; si cela persiste, consultez Aide › Journal technique.", true);
   } finally { indicateurEncours(-1); }

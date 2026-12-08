@@ -329,7 +329,7 @@ Décisions appliquées : note de conception § 8.3 et § 8.4. Module : `genvar/p
 | Modèles de livrables | `modeles_livrables/index.json`, `modeles_livrables/<id>.modele` | Périmètre du référentiel. | `genvar/modeles_livrables.py` |
 | Profils d'import | `profils_import/index.json` | Périmètre du référentiel. | `genvar/profils_import.py` |
 | Standards (conventions de nommage et règles d'ingénierie) | `standards_ingenierie.json` (`standards`) | Un standard appartient au référentiel désigné par sa brique « référentiel » (lot 2) ; `standards.du_referentiel(id)`. Fichier unique, inchangé. | `genvar/standards.py` |
-| Briques des standards (chartes, plans d'adressage, chaînes d'outils) | `standards_ingenierie.json` (`bibliotheque`) | Socle : briques initiales (`charte-ogias`, `adressage-defaut`, `outils-topkapi`). Les autres appartiennent au périmètre pour lequel elles sont créées (champ `perimetre`, absent = Atelier). Un standard n'emploie qu'une brique du socle ou de son référentiel. | `genvar/standards.py` |
+| Briques des standards (chartes, plans d'adressage, chaînes d'outils, nommages des variables — lot O2) | `standards_ingenierie.json` (`bibliotheque`) | Socle : briques initiales (`charte-ogias`, `adressage-defaut`, `outils-topkapi`, `nommage-exemple` ; cette dernière est ajoutée en mémoire à un fichier d'avant O2, sans écriture). Les autres appartiennent au périmètre pour lequel elles sont créées (champ `perimetre`, absent = Atelier). Un standard n'emploie qu'une brique du socle ou de son référentiel. | `genvar/standards.py` |
 
 ### 13.2 Stockage
 
@@ -442,7 +442,7 @@ Module : `genvar/packages.py`. Tests : `tests/test_referentiels_lot4.py`.
 | --- | --- | --- |
 | `referentiel` | TOUTES les révisions publiées (`revisions/Rnnnn.json`, octets d'origine), tête, version, nom, client, statut, provenance d'origine, journal de traçabilité du poste d'origine | `referentiel:<identifiant>` |
 | `bibliotheque` | Un élément d'une bibliothèque du périmètre (formats appris, modèles de livrables, profils d'import, gammes déclarées, attributs) et ses fichiers (gabarit Excel, modèle) | `bibliotheque:<référentiel>:<catégorie>:<identifiant>` |
-| `brique` | Une brique de standard (charte, plan d'adressage, chaîne d'outils) ; les briques livrées (socle) ne voyagent pas | `brique:<famille>:<identifiant>` |
+| `brique` | Une brique de standard (charte, plan d'adressage, chaîne d'outils, nommage des variables ; une brique de nommage est contrôlée à l'import) ; les briques livrées (socle) ne voyagent pas | `brique:<famille>:<identifiant>` |
 | `standard` | Un standard d'ingénierie (version, historique, briques copiées) | `standard:<identifiant>` |
 | `ouvrage` | Le fichier `.ouvrage.json` à l'octet : référence de référentiel, copies figées (`catalogue_snapshot`, `modeles_snapshot`), journaux | `ouvrage:<ident_projet>` |
 

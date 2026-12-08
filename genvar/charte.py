@@ -65,8 +65,14 @@ def _segment(s, permis: dict, partie: str) -> dict:
     if t == "equipement":
         return {"type": t}
     if t == "sous_ensemble":
-        # Les sous-ensembles d'OGIAS ont 2 caractères (codes 00, 11, E0…) : format conservé pour toutes les chartes.
-        return {"type": t, "longueur": 2, "caracteres": "lettres_chiffres"}
+        # Lot O2 : longueur réglable par la charte (1 à 4 ; 2 par défaut, codes 00, 11, E0… de l'exemple).
+        try:
+            n = int(s.get("longueur", 2) if s.get("longueur") not in (None, "") else 2)
+        except (TypeError, ValueError):
+            raise RegleMetier("Sous-ensemble : longueur en nombre entier.") from None
+        if not 1 <= n <= 4:
+            raise RegleMetier("Sous-ensemble : longueur de 1 à 4.")
+        return {"type": t, "longueur": n, "caracteres": "lettres_chiffres"}
     try:
         n = int(s.get("longueur"))
     except (TypeError, ValueError):
@@ -102,9 +108,35 @@ def controler(c) -> dict:
     if sep not in SEPARATEURS:
         raise RegleMetier("Séparateur non pris en charge.")
     normale = {"ouvrage": ouvrage, "equipement": equipement, "separateur": sep}
-    if len(exemple(normale)["equipement"]) > LONGUEUR_MAX_REPERE:
-        raise RegleMetier(f"Repère d'équipement trop long : {LONGUEUR_MAX_REPERE} caractères au plus.")
+    # Lot O2 : longueur maximale du repère fixée par la charte (8 à 64 ; 32 par défaut, clé absente).
+    maxi = c.get("longueur_max_repere", LONGUEUR_MAX_REPERE)
+    try:
+        maxi = int(maxi if maxi not in (None, "") else LONGUEUR_MAX_REPERE)
+    except (TypeError, ValueError):
+        raise RegleMetier("Longueur maximale du repère : nombre entier.") from None
+    if not 8 <= maxi <= 64:
+        raise RegleMetier("Longueur maximale du repère : de 8 à 64 caractères.")
+    if maxi != LONGUEUR_MAX_REPERE:
+        normale["longueur_max_repere"] = maxi
+    if len(exemple(normale)["equipement"]) > maxi:
+        raise RegleMetier(f"Repère d'équipement trop long : {maxi} caractères au plus.")
     return normale
+
+
+def longueur_max_repere(c) -> int:
+    return int((c or {}).get("longueur_max_repere") or LONGUEUR_MAX_REPERE)
+
+
+def motif_sous_ensemble(c) -> str:
+    """Motif d'un code de sous-ensemble : 2 caractères (exemple), ou la longueur du segment de la charte (lot O2)."""
+    s = next((x for x in (c or {}).get("equipement", []) if x["type"] == "sous_ensemble"), None)
+    n = int(s.get("longueur", 2)) if s else 2
+    return SOUS_ENSEMBLE if n == 2 else rf"[A-Z0-9]{{{n}}}"
+
+
+def longueur_sous_ensemble(c) -> int:
+    s = next((x for x in (c or {}).get("equipement", []) if x["type"] == "sous_ensemble"), None)
+    return int(s.get("longueur", 2)) if s else 2
 
 
 def _valeur_exemple(s) -> str:
@@ -116,7 +148,7 @@ def _valeur_exemple(s) -> str:
     if t == "numero_ouvrage":
         return "1".zfill(s["longueur"])
     if t == "sous_ensemble":
-        return "00"
+        return "00".zfill(s.get("longueur", 2))[: s.get("longueur", 2)]
     else:
         base = {"lieu": "XTSTXTST", "type_ouvrage": "RVRVRVRV"}[t]
         if s["caracteres"] == "chiffres":
@@ -230,8 +262,11 @@ def decrire(c) -> list[str]:
         if s["type"] == "numero_ouvrage":
             return f"{nom} sur {s['longueur']} chiffre(s)"
         return f"{nom} : {s['longueur']} {CARACTERES[s['caracteres']][1]}"
-    return [*(texte(s) for s in c["ouvrage"]), *(texte(s) for s in c["equipement"]),
-            f"séparateur : {SEPARATEURS[c.get('separateur', '')]}"]
+    lignes = [*(texte(s) for s in c["ouvrage"]), *(texte(s) for s in c["equipement"]),
+              f"séparateur : {SEPARATEURS[c.get('separateur', '')]}"]
+    if c.get("longueur_max_repere"):
+        lignes.append(f"repère de {c['longueur_max_repere']} caractères au plus")
+    return lignes
 
 
 def decouper(c, ouvrage, rep: str):
@@ -255,19 +290,19 @@ def decouper(c, ouvrage, rep: str):
     else:
         morceaux = []
         for i, s in enumerate(segments):
-            n = (2 if s["type"] == "sous_ensemble" else len(s.get("valeur", "")) if s["type"] == "texte"
+            n = (int(s.get("longueur", 2)) if s["type"] == "sous_ensemble" else len(s.get("valeur", "")) if s["type"] == "texte"
                  else (len(reste) if i == len(segments) - 1 else 4))
             morceaux.append(reste[:n])
             reste = reste[n:]
         if reste:
             return "repère hors charte : caractères en trop"
-    se, fin = "00", ""
+    se, fin = "0" * longueur_sous_ensemble(c), ""
     for s, m in zip(segments, morceaux):
         if s["type"] == "texte" and m != s["valeur"]:
             return f"repère hors charte : « {s['valeur']} » attendu"
         if s["type"] == "sous_ensemble":
-            if not conforme(SOUS_ENSEMBLE, m):
-                return "repère hors charte : sous-ensemble de 2 caractères attendu"
+            if not conforme(motif_sous_ensemble(c), m):
+                return f"repère hors charte : sous-ensemble de {longueur_sous_ensemble(c)} caractères attendu"
             se = m
         if s["type"] == "equipement":
             if not re.fullmatch(r"[A-Z0-9]{4}", m):

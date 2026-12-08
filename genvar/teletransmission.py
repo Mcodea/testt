@@ -234,6 +234,16 @@ def evaluer(ouvrage, catalogue, l, usages=None):
     return "Validée", "Fonction confirmée et accès vérifié (communication réelle à tester en recette)."
 
 
+def _nom_standard(ouvrage, eq, famille, code):
+    """Nom que le standard de l'ouvrage donnerait à la variable (lot O2 : gabarit de la brique de nommage ; format
+    d'avant pour le nommage d'exemple)."""
+    from . import nommage
+    nm = nommage.de_ouvrage(ouvrage)
+    if nm is None:
+        return f"{famille}_{ouvrage.repere_nom(eq)}_{code}"
+    return nommage.nom_variable(nm, ouvrage, eq, famille, code)
+
+
 def vue(ouvrage, catalogue, avec_hors_perimetre=True):
     """Lignes calculées, triées par UF, repère puis famille."""
     usages = Counter(x.variable_source for x in ouvrage.table_tt if x.variable_source and not x.non_accessible)
@@ -255,7 +265,7 @@ def vue(ouvrage, catalogue, avec_hors_perimetre=True):
             uf=(f"{eq.uf} {libelles_uf.get(eq.uf, '')}".strip() if eq and eq.uf else ""),
             designation=catalogue.designation(eq.type) if eq else "",
             famille=famille, code=code, information=(s or {}).get("information", ""),
-            nom_standard=f"{famille}_{ouvrage.repere_nom(eq)}_{code}" if eq else "",
+            nom_standard=_nom_standard(ouvrage, eq, famille, code) if eq else "",
             type_attendu=(s or {}).get("type_logique", ""), sens=SENS.get(famille, ""),
             variable_source=l.variable_source, type_source=v.type_logique if v else "",
             adresse_source=v.adresse if v else "", commentaire_source=v.commentaire if v else "",

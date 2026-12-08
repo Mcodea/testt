@@ -4,7 +4,9 @@ Un standard est un ASSEMBLAGE NOMMÉ de briques indépendantes, une par famille 
 - référentiel métier : types d'équipements, signaux, règles (bibliothèque existante, versionnée et publiée) ;
 - charte de nommage : lieu, code d'ouvrage, repère (une seule pour l'instant : celle d'OGIAS, genvar/charte.py) ;
 - plan d'adressage : plages %MW par famille, décalage Modbus ;
-- chaîne d'outils : supervision, IHM (l'automate reste choisi par ouvrage : il dépend du site).
+- chaîne d'outils : supervision, IHM (l'automate reste choisi par ouvrage : il dépend du site) ;
+- nommage des variables (lot O2, genvar/nommage.py) : gabarits des noms, préfixes, séparateur, casse, longueurs du
+  nom et du libellé. Un standard enregistré avant le lot O2 n'a pas cette brique : il suit le nommage d'exemple.
 Plusieurs clients peuvent partager une brique ; un réglage vient toujours d'une brique identifiée.
 
 À la création, l'ouvrage COPIE les réglages du standard et garde sa référence (nom, version) : un ouvrage déjà créé
@@ -28,7 +30,7 @@ import os
 import tempfile
 import time
 
-from . import charte, chemins
+from . import charte, chemins, nommage
 from .modele import ORDRE_ZONES, PLAN_DEFAUT
 from .session import RegleMetier, alertes_plages, controler_decalage, controler_plages
 
@@ -37,17 +39,19 @@ IDENT_INITIAL = "standard-initial"
 STATUTS = ("actif", "archivé")
 
 FAMILLES = {"referentiel": "Référentiel métier", "charte": "Charte de nommage", "adressage": "Plan d'adressage",
-            "outils": "Chaîne d'outils"}
+            "outils": "Chaîne d'outils", "nommage": "Nommage des variables"}
 # Familles qui ont une bibliothèque de briques (étape 2 ; chartes de nommage le 19/11). Référentiel métier : sa
 # « bibliothèque » est le registre des référentiels (lot 2, genvar/referentiels.py) ; brique fixe « atelier » par défaut.
-CHOISISSABLES = ("charte", "adressage", "outils")
+CHOISISSABLES = ("charte", "adressage", "outils", "nommage")
+DEFAUTS_CHOIX = {"charte": "charte-ogias", "nommage": nommage.IDENT_EXEMPLE}   # familles venues après l'étape 2
 BRIQUES_FIXES = {
     "referentiel": {"ident": "referentiel-atelier", "nom": "Référentiel publié de l'atelier", "source": "atelier"},
 }
 ATELIER = BRIQUES_FIXES["referentiel"]["source"]
 AVIS_CHARTE_CLIENT = ("Charte différente de la charte d'exemple OGIAS : les exports n'ont pas été qualifiés avec cette charte "
                       "(aucun fichier de référence du client).")
-NOMS_BRIQUE = {"charte": "charte de nommage", "adressage": "plan d'adressage", "outils": "chaîne d'outils"}
+NOMS_BRIQUE = {"charte": "charte de nommage", "adressage": "plan d'adressage", "outils": "chaîne d'outils",
+               "nommage": "nommage des variables"}
 
 # Lot O1 (07/12/2026) : le standard et les briques livrés sont présentés comme un EXEMPLE. Les identifiants techniques
 # ne changent pas (compatibilité des fichiers et des ouvrages) ; seuls les noms affichés et la description changent.
@@ -57,7 +61,7 @@ DESCRIPTION_EXEMPLE = ("Exemple livré avec OGIAS, à copier et adapter : ce n'e
                        "type 2 + numéro 2, plan mémoire d'exemple, supervision TOPKAPI). Définissez votre propre "
                        "standard en créant vos briques puis « Nouveau standard… ».")
 NOMS_EXEMPLE = {"charte": "Charte d'exemple OGIAS (lieu 4, type 2, numéro 2)", "adressage": "Plan mémoire d'exemple",
-                "outils": "Supervision TOPKAPI (exemple)"}
+                "outils": "Supervision TOPKAPI (exemple)", "nommage": nommage.NOM_EXEMPLE}
 # Noms et description livrés avant le lot O1 : un fichier existant qui les porte encore (jamais modifiés par
 # l'utilisateur, les briques du socle étant figées) est présenté sous les nouveaux noms, sans autre changement.
 ANCIEN_NOM_EXEMPLE = "Standard initial"
@@ -82,7 +86,7 @@ def _presenter_exemple(donnees: dict) -> None:
     briques += [b for liste in (donnees.get("bibliotheque") or {}).values() for b in liste]
     for b in briques:
         fam = socle.get(b.get("ident")) if isinstance(b, dict) else None
-        if fam and b.get("nom") == ANCIENS_NOMS_EXEMPLE[fam]:
+        if fam and b.get("nom") == ANCIENS_NOMS_EXEMPLE.get(fam):
             b["nom"] = NOMS_EXEMPLE[fam]
 
 
@@ -92,6 +96,7 @@ def _briques_initiales() -> dict:
         "adressage": {"ident": "adressage-defaut", "nom": NOMS_EXEMPLE["adressage"],
                       "plages": {f: list(PLAN_DEFAUT[f]) for f in ORDRE_ZONES}, "decalage_modbus": 0},
         "outils": {"ident": "outils-topkapi", "nom": NOMS_EXEMPLE["outils"], "supervision": "TOPKAPI", "ihm": ""},
+        "nommage": nommage.brique_exemple(),
     }
 
 
@@ -137,6 +142,8 @@ def _charger() -> dict:
             b.update(ident="charte-ogias", **copy.deepcopy(charte.CHARTE_OGIAS))
     for fam in CHOISISSABLES:
         liste = biblio.setdefault(fam, [])
+        if fam == "nommage" and not any(x.get("ident") == nommage.IDENT_EXEMPLE for x in liste):
+            liste.insert(0, nommage.brique_exemple())     # fichier d'avant le lot O2 : brique livrée (socle) ajoutée
         for s in standards:
             b = s.get("briques", {}).get(fam)
             if not b:
@@ -251,6 +258,8 @@ def creer_brique(famille: str, nom: str, contenu: dict, referentiel: str | None 
         brique = {"nom": nom, **charte.controler(contenu)}
         if not charte.est_ogias(brique):
             alertes = [AVIS_CHARTE_CLIENT]
+    elif famille == "nommage":
+        brique = {"nom": nom, **nommage.controler(contenu)}
     elif famille == "adressage":
         lues = controler_plages(contenu.get("plages"))
         alertes = alertes_plages(lues)
@@ -294,7 +303,7 @@ def _assembler(donnees: dict, choix: dict, actuel: dict | None = None) -> dict:
     else:
         briques["referentiel"] = brique_referentiel(voulu)
     for fam in CHOISISSABLES:
-        voulu = (choix or {}).get(fam) or ("charte-ogias" if fam == "charte" else "")   # charte : fixe avant le 19/11
+        voulu = (choix or {}).get(fam) or DEFAUTS_CHOIX.get(fam, "")   # charte : fixe avant le 19/11 ; nommage : O2
         b = next((x for x in donnees["bibliotheque"].get(fam, []) if x.get("ident") == voulu), None)
         if b is None:
             raise RegleMetier(f"{FAMILLES[fam]} : choisissez une brique de la bibliothèque.")
@@ -327,10 +336,12 @@ def reviser_standard(ident: str, choix: dict, description: str, motif: str) -> d
     if len(motif) < 5:
         raise RegleMetier("Indiquez le motif de la nouvelle version (5 caractères au moins).")
     briques = _assembler(donnees, choix, s)
+    anciennes = {**s["briques"]}
+    anciennes.setdefault("nommage", nommage.brique_exemple())     # standard d'avant le lot O2 : nommage d'exemple
     description = " ".join(str(description if description is not None else s.get("description", "")).split())[:400]
-    if briques == s["briques"] and description == s.get("description", ""):
+    if briques == anciennes and description == s.get("description", ""):
         raise RegleMetier("Aucun changement : la version actuelle est conservée.")
-    noms = {f: s["briques"][f]["nom"] for f in CHOISISSABLES}
+    noms = {f: anciennes[f]["nom"] for f in CHOISISSABLES}
     if briques["referentiel"] != s["briques"].get("referentiel"):
         noms["referentiel"] = s["briques"].get("referentiel", {}).get("nom", "")
     s.setdefault("historique", []).append({"version": s["version"], "jusqu_au": _maintenant(), "motif": motif,
@@ -359,7 +370,7 @@ def emplois_briques() -> dict[str, int]:
     compte: dict[str, int] = {}
     for s in lire():
         for fam in CHOISISSABLES:
-            cle = f"{fam}:{s['briques'].get(fam, {}).get('ident', '')}"
+            cle = f"{fam}:{s['briques'].get(fam, {}).get('ident', DEFAUTS_CHOIX.get(fam, ''))}"
             compte[cle] = compte.get(cle, 0) + 1
     return compte
 
@@ -407,6 +418,11 @@ def ecarts(ouvrage, briques: dict | None = None) -> list[str]:
                           f"(standard : %MW{attendu[0]} à %MW{attendu[1]})")
     if int(ouvrage.decalage_modbus or 0) != int(b["adressage"].get("decalage_modbus", 0) or 0):
         sortie.append(f"Décalage Modbus : {ouvrage.decalage_modbus} (standard : {b['adressage'].get('decalage_modbus', 0)})")
+    nm = nommage.brique_exemple()                  # lot O2 : standard ou ouvrage sans brique = nommage d'exemple
+    a_nm = (getattr(ouvrage, "standard", None) or {}).get("briques", {}).get("nommage") or nm
+    b_nm = b.get("nommage") or nm
+    if {k: a_nm.get(k) for k in nommage.STRUCTURE} != {k: b_nm.get(k) for k in nommage.STRUCTURE}:
+        sortie.append(f"Nommage des variables : {a_nm.get('nom', '')} (standard : {b_nm.get('nom', '')})")
     for champ, nom in (("supervision", "Supervision"), ("ihm", "IHM")):
         if (getattr(ouvrage, champ, "") or "") != (b["outils"].get(champ, "") or ""):
             sortie.append(f"{nom} : {getattr(ouvrage, champ, '') or 'aucune'} (standard : {b['outils'].get(champ, '') or 'aucune'})")
@@ -438,7 +454,7 @@ def utilisation() -> dict[str, int]:
 def _brique_source(element: str, source: str) -> tuple[str, dict]:
     famille, _, ident = str(element).partition(":")
     if famille not in CHOISISSABLES or not ident:
-        raise RegleMetier("Brique à copier : « famille:identifiant » (charte, adressage ou outils).")
+        raise RegleMetier("Brique à copier : « famille:identifiant » (charte, adressage, outils ou nommage).")
     b = next((x for x in bibliotheque(source).get(famille, []) if x.get("ident") == ident), None)
     if b is None:
         raise RegleMetier(f"Brique « {ident} » absente du périmètre source.")

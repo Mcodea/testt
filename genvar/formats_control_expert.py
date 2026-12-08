@@ -19,6 +19,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr
 
+from .cibles import NOM_MAX_CONTROL_EXPERT       # limite de la cible (lot O2), distincte du standard
+
 STATUT = "conforme à l'échantillon Control Expert V14.1 (import à essayer)"
 TAILLE_MAX = 20 * 1024 * 1024
 RE_ADRESSE = re.compile(r"^%(?:I|Q|M|IW|QW|MW|KW|MD|MF|S|SW)[0-9][0-9.]*$", re.I)
@@ -61,8 +63,8 @@ def _verifier(v, txt=False):
     _verifier_texte(v.valeur_init, f"Valeur initiale de {v.nom or v.adresse}", txt)
     if v.nom and not RE_NOM.fullmatch(v.nom):
         raise FormatInvalide(f"Nom de variable invalide pour Control Expert : « {v.nom} ».")
-    if v.nom and len(v.nom) > 32:
-        raise FormatInvalide(f"Nom de plus de 32 caractères : « {v.nom} ».")
+    if v.nom and len(v.nom) > NOM_MAX_CONTROL_EXPERT:
+        raise FormatInvalide(f"Nom de plus de {NOM_MAX_CONTROL_EXPERT} caractères : « {v.nom} ».")
     if v.adresse and not RE_ADRESSE.fullmatch(v.adresse):
         raise FormatInvalide(f"Adresse invalide : « {v.adresse} » ({v.nom or 'réserve'}).")
     if not v.type:

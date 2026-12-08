@@ -104,8 +104,9 @@ class TestBibliothequeEtVersions(AvecDossier):
         b = standards.bibliotheque()
         self.assertEqual([x["ident"] for x in b["adressage"]], ["adressage-defaut"])
         self.assertEqual([x["ident"] for x in b["outils"]], ["outils-topkapi"])
+        # Lot O2 : cinquième famille de briques, le nommage d'exemple employé par le standard livré.
         self.assertEqual(standards.emplois_briques(), {"charte:charte-ogias": 1, "adressage:adressage-defaut": 1,
-                                                      "outils:outils-topkapi": 1})
+                                                      "outils:outils-topkapi": 1, "nommage:nommage-exemple": 1})
 
     def test_fichier_de_l_etape_1_repris_sans_perte(self):
         initial = standards.standard_initial()

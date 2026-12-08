@@ -92,6 +92,8 @@ class RecapExport:
 class Session:
     def __init__(self, catalogue=None, ouvrage=None, chemin=None):
         self._edition_brouillon = False
+        # Lot O2 : avertissements du dernier export sur la limite de sa cible (genvar/cibles.py), jamais tus.
+        self.avertissements_export: list[str] = []
         # Référentiel lu par la session (lot 2) : celui de l'ouvrage ouvert, l'Atelier sans ouvrage. L'Atelier se
         # charge exactement comme avant ; un autre référentiel ne lit que ses propres fichiers (genvar/rattachement.py).
         self._referentiel = chemins.REFERENTIEL_DEFAUT
@@ -941,8 +943,10 @@ class Session:
     # ================================================================== sous-ensembles
     def _verifier_se(self, code, ancien=None):
         code = (code or "").strip().upper()
-        if not charte.conforme(charte.SOUS_ENSEMBLE, code):
-            raise RegleMetier("Le code d'un sous-ensemble fait 2 caractères (lettres majuscules ou chiffres).")
+        c = self.ouvrage.charte_client()                   # lot O2 : longueur fixée par la charte (2 par défaut)
+        if not charte.conforme(charte.motif_sous_ensemble(c), code):
+            raise RegleMetier(f"Le code d'un sous-ensemble fait {charte.longueur_sous_ensemble(c)} caractères "
+                              "(lettres majuscules ou chiffres).")
         if code != ancien and any(s.code == code for s in self.ouvrage.sous_ensembles):
             raise RegleMetier(f"Le sous-ensemble {code} existe déjà.")
         return code
@@ -2280,9 +2284,10 @@ class Session:
         if eq is None:
             raise RegleMetier("Équipement introuvable.")
         from .export_xlsx import commence_comme_formule
-        from .modele import LONGUEUR_MAX_LIBELLE
-        if libelle is not None and len(libelle.strip()) > LONGUEUR_MAX_LIBELLE:
-            raise RegleMetier(f"Libellé de supervision : {LONGUEUR_MAX_LIBELLE} caractères au plus.")
+        from .nommage import longueur_libelle_saisie       # fixée par le standard (exemple : 40), lot O2
+        maxi = longueur_libelle_saisie(self.ouvrage)
+        if libelle is not None and len(libelle.strip()) > maxi:
+            raise RegleMetier(f"Libellé de supervision : {maxi} caractères au plus.")
         for quoi, valeur in (("Commentaire automate", commentaire), ("Libellé de supervision", libelle)):
             if valeur is None:
                 continue
@@ -2512,7 +2517,8 @@ class Session:
         if plan.conflits:
             raise RegleMetier(f"Export TOPKAPI refusé : {len(plan.conflits)} conflit(s) d'adressage (ex. {plan.conflits[0][1]}).")
         variables = {(v.ident_eq, v.cle): v for v in self.variables()}
-        points, exclus = [], []
+        points, exclus, libelles = [], [], []
+        self.avertissements_export = []
         for a in plan.affectations:
             if a.niveau != "teletransmission":
                 continue
@@ -2528,12 +2534,15 @@ class Session:
                 exclus.append(f"{a.nom} : {v.type_logique} sur deux mots ; le code de format TOPKAPI (102 ou 105 "
                               "relevés) n'est pas confirmé : point à créer à la main ou après confirmation.")
                 continue
+            libelles.append((v.nom, v.libelle_topkapi or v.information))
             texte = " " + (v.libelle_topkapi or v.information)[:60].replace("\t", " ") + " "
             points.append(ft.PointTopkapi(v.nom, adressage.adresse_topkapi(v.adresse, self.ouvrage.decalage_modbus),
                                           code, texte))
         erreurs = ft.controler(points)
         if erreurs:
             raise RegleMetier("Export TOPKAPI refusé : " + erreurs[0])
+        from .cibles import avertissements_topkapi        # lot O2 : limite de la cible signalée, fichier inchangé
+        avertissements = avertissements_topkapi(libelles)
         base = self.nom_fichier_propose() or "ouvrage"
         rapport = [f"Export TOPKAPI d'OGIAS — {base}", "",
                    "STATUT : NON QUALIFIÉ. Format .$$t « Version 1 » relevé sur un projet TOPKAPI réel (2008-2018) ;",
@@ -2549,6 +2558,7 @@ class Session:
             raise RegleMetier(f"Export TOPKAPI refusé : {exc}") from exc
         ft.ecrire_archive(chemin_zip, {f"{base}.$$t": table,
                                        "LISEZ-MOI_export_TOPKAPI.txt": "\r\n".join(rapport).encode("utf-8")})
+        self.avertissements_export = avertissements
         return self._marquer_exporte((len(points), exclus))
 
     def manque_adresses(self):
@@ -2663,11 +2673,23 @@ class Session:
         inconnues += [x.nom for x in internes if x.type_logique not in TAILLE_MOTS]
         if inconnues:
             raise RegleMetier(f"Export XSY refusé : type de donnée non pris en charge (ex. {inconnues[0]}).")
+        self._limite_control_expert([*(v.nom for v in variables), *(p.nom for p in points if p.adresse),
+                                     *(x.nom for x in internes)])
         from .formats_control_expert import FormatInvalide
         try:
             return self._marquer_exporte(exporter_xsy(chemin, self.ouvrage, variables, points, internes=internes))
         except FormatInvalide as exc:
             raise RegleMetier(f"Export XSY refusé : {exc}") from exc
+
+    def _limite_control_expert(self, noms, quoi="XSY"):
+        """Lot O2 : la limite de la cible Control Expert (32 caractères par nom) est distincte de la longueur fixée par
+        le standard ; un nom plus long rendrait le fichier inimportable : refus explicite, jamais de troncature."""
+        from .cibles import refus_control_expert
+        from .nommage import longueur_nom
+        self.avertissements_export = []
+        message = refus_control_expert(noms, longueur_nom(self.ouvrage), quoi)
+        if message:
+            raise RegleMetier(message)
 
     def exporter_excel(self, chemin):
         if self.ouvrage.mode == "Existant" and self.ouvrage.table_tt:
@@ -3467,13 +3489,16 @@ class Session:
         if not (designation or "").strip():
             raise RegleMetier("Désignation obligatoire.")
         from .export_xlsx import commence_comme_formule
-        from .modele import LONGUEUR_MAX_NOM
+        from . import nommage
         if commence_comme_formule(designation.strip()) or re.search(r"[\x00-\x1f\x7f]", designation):
             raise RegleMetier("Désignation : ni = + - @ en tête (formule dans un tableur), ni retour à la ligne.")
         cle = f"ES_{code}"
-        nom = f"{point}_{self.ouvrage.repere_nom(eq)}_{code}"
-        if len(nom) > LONGUEUR_MAX_NOM:
-            raise RegleMetier(f"Nom de l'E/S {nom} : {len(nom)} caractères, {LONGUEUR_MAX_NOM} au plus : "
+        nm = nommage.de_ouvrage(self.ouvrage)     # lot O2 : gabarit du standard ; None = format d'avant
+        nom = (f"{point}_{self.ouvrage.repere_nom(eq)}_{code}" if nm is None else
+               nommage.nom_es(nm, self.ouvrage, eq, point, {"famille": "ES", "code": code, "es": point}))
+        maxi = nommage.longueur_nom(self.ouvrage)
+        if len(nom) > maxi:
+            raise RegleMetier(f"Nom de l'E/S {nom} : {len(nom)} caractères, {maxi} au plus : "
                               "raccourcissez le code.")
         if any(p.nom == nom for p in self.points()) or any(f"{a.famille}_{a.code}" == cle for a in eq.ajouts):
             raise RegleMetier(f"L'E/S {nom} existe déjà pour cet équipement.")
@@ -3664,6 +3689,7 @@ class Session:
         """XSY des E/S câblées adressées + voies de réserve des cartes (format de l'export Control Expert)."""
         from .export_xsy import exporter_xsy
         from .formats_control_expert import FormatInvalide
+        self._limite_control_expert([p.nom for p in self.points() if p.adresse])
         try:
             return self._marquer_exporte(exporter_xsy(chemin, self.ouvrage, [], self.points(), avec_echange=False))
         except FormatInvalide as exc:
@@ -3673,6 +3699,7 @@ class Session:
         """Même contenu en texte tabulé, comme l'export texte des variables de Control Expert."""
         from .export_xsy import exporter_txt
         from .formats_control_expert import FormatInvalide
+        self._limite_control_expert([p.nom for p in self.points() if p.adresse], "TXT")
         try:
             return self._marquer_exporte(exporter_txt(chemin, self.ouvrage, [], self.points(), avec_echange=False))
         except FormatInvalide as exc:

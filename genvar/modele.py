@@ -11,7 +11,8 @@ Nom d'une entrée / sortie physique : POINT_REPÈRE_[ORGANE_]CODE
                ET_EXPLRV11PM01_MA (retour de marche), ST_EXPLRV11MV03_OUV, EA_EXPLRV11LT01_NIV
 
 Ces formats sont ceux de l'EXEMPLE livré (lot O1, docs/AUDIT_OUVERTURE.md) : la charte du repère se règle par standard
-(genvar/charte.py) ; le format des noms de variables est encore figé ici et deviendra réglable (lot O2).
+(genvar/charte.py), le nommage des variables aussi (lot O2, genvar/nommage.py : gabarits, préfixes, séparateur, casse,
+longueurs). Un ouvrage sans brique de nommage, ou au nommage d'exemple, garde les formats ci-dessus à l'identique.
 
 Deux modes :
     Projet neuf     : on part du catalogue et de la liste des équipements, on génère
@@ -45,9 +46,10 @@ ORDRE_ZONES = ["TR", "TS", "TC", "TM", "CP", "RTR"]      # les TR avant les RTR 
 TAILLE_MOTS = {"BOOL": 0, "EBOOL": 0, "INT": 1, "UINT": 1, "WORD": 1, "DINT": 2, "UDINT": 2, "DWORD": 2,
                "REAL": 2, "TIME": 2, "LREAL": 4}
 
-# Longueurs encore figées (lot O2 : réglables par standard et par outil cible, voir docs/AUDIT_OUVERTURE.md § 4).
-LONGUEUR_MAX_NOM = 32          # Control Expert : 32 caractères pour une variable élémentaire (limite de l'outil)
-LONGUEUR_MAX_LIBELLE = 40      # libellé d'alarme de supervision : 40 caractères au plus (valeur de l'exemple)
+# Longueurs du nommage d'EXEMPLE (lot O2) : un standard fixe les siennes (genvar/nommage.py, brique « nommage ») ; la
+# limite propre à chaque logiciel cible est une autre notion, signalée par chaque export (genvar/cibles.py).
+LONGUEUR_MAX_NOM = 32          # longueur d'un nom de l'exemple (égale à la limite de Control Expert)
+LONGUEUR_MAX_LIBELLE = 40      # libellé de supervision saisi : 40 caractères au plus (valeur de l'exemple)
 
 RE_NOM = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
@@ -576,8 +578,9 @@ def unite_mesure(eq, s):
 
 def generer(ouvrage, catalogue):
     """Liste complète des variables de l'ouvrage, dans l'ordre des équipements."""
-    from .outils import libelle_max
-    limite = libelle_max(ouvrage)
+    from . import nommage
+    limite = nommage.longueur_libelle(ouvrage)
+    nm = nommage.de_ouvrage(ouvrage)            # None : nommage d'exemple, chemin d'avant le lot O2 à l'identique
     variables = []
     for eq in ouvrage.equipements:
         designation = catalogue.designation(eq.type)
@@ -598,7 +601,7 @@ def generer(ouvrage, catalogue):
             v = Variable(
                 ident_eq=eq.ident, repere=rep, designation=designation,
                 information=s["information"], famille=fam, code=code,
-                nom=f"{fam}_{rep_nom}_{code}",
+                nom=f"{fam}_{rep_nom}_{code}" if nm is None else nommage.nom_variable(nm, ouvrage, eq, fam, code),
                 type_logique=type_echange(fam, s.get("type_logique", "BOOL")),
                 unite=unite_mesure(eq, s), es=es, alarme=bool(s.get("alarme")),
                 commentaire=eq.commentaires.get(cle) or propose,
@@ -618,11 +621,13 @@ def generer(ouvrage, catalogue):
             src = sources.get(s.get("source", "")) if s.get("source") else None
             if src is not None:                 # acquis ou commandé par une E/S physique déclarée à part
                 point, suffixe = _point_de(src)
-                v.es, v.nom_es, v.type_es = point, f"{point}_{rep_nom}_{suffixe}", type_point_es(point)
+                v.es, v.type_es = point, type_point_es(point)
+                v.nom_es = f"{point}_{rep_nom}_{suffixe}" if nm is None else nommage.nom_es(nm, ouvrage, eq, point, src)
                 v.cle_es = s["source"]
                 v.adresse_es = eq.adresses_es.get(v.cle_es) or eq.adresses_es.get(cle, "")
             elif es in ("ET", "ST", "EA", "SA"):
-                v.nom_es = f"{es}_{rep_nom}_{suffixe_physique(s)}"
+                v.nom_es = (f"{es}_{rep_nom}_{suffixe_physique(s)}" if nm is None
+                            else nommage.nom_es(nm, ouvrage, eq, es, s))
                 v.type_es = type_point_es(es)
                 v.cle_es = cle
                 v.adresse_es = eq.adresses_es.get(cle, "")
@@ -635,6 +640,10 @@ def generer(ouvrage, catalogue):
 def generer_points(ouvrage, catalogue):
     """Entrées-sorties physiques de l'automate : liées à un signal ou locales (famille ES)."""
     from .cartes_es import sens_par_defaut
+    from . import nommage
+    nm = nommage.de_ouvrage(ouvrage)            # None : nommage d'exemple, chemin d'avant le lot O2 à l'identique
+    nom_var = (lambda eq, rep_nom, fam, code: f"{fam}_{rep_nom}_{code}") if nm is None else (
+        lambda eq, rep_nom, fam, code: nommage.nom_variable(nm, ouvrage, eq, fam, code))
     points = []
     for eq in ouvrage.equipements:
         designation = catalogue.designation(eq.type)
@@ -647,7 +656,7 @@ def generer_points(ouvrage, catalogue):
         cles_utilisateurs: dict[str, str] = {}
         for x, _ in retenus:
             if x.get("source") in cles_es:
-                utilisateurs.setdefault(x["source"], f"{x['famille']}_{rep_nom}_{x['code']}")
+                utilisateurs.setdefault(x["source"], nom_var(eq, rep_nom, x["famille"], x["code"]))
                 # compatibilité : adresse physique enregistrée sous la clé du signal fonctionnel
                 cles_utilisateurs.setdefault(x["source"], f"{x['famille']}_{x['code']}")
         for s, origine in retenus:
@@ -667,13 +676,13 @@ def generer_points(ouvrage, catalogue):
             suffixe = suffixe_physique(s)
             points.append(PointES(
                 ident_eq=eq.ident, repere=rep, point=es,
-                nom=f"{es}_{rep_nom}_{suffixe}",
+                nom=f"{es}_{rep_nom}_{suffixe}" if nm is None else nommage.nom_es(nm, ouvrage, eq, es, s),
                 type_logique=meta.get("type") or (s.get("type_logique") if fam == "ES" and s.get("type_logique")
                                                   in TYPES_POINT[es] else type_point_es(es)),
                 information=info,
                 commentaire=meta.get("designation") or propose,
                 adresse=eq.adresses_es.get(cle) or eq.adresses_es.get(cles_utilisateurs.get(cle, ""), ""), cle=cle,
-                variable=utilisateurs.get(cle, "") if fam == "ES" else f"{fam}_{rep_nom}_{code}",
+                variable=utilisateurs.get(cle, "") if fam == "ES" else nom_var(eq, rep_nom, fam, code),
                 designation=meta.get("designation", ""), raccordement=meta.get("raccordement") or "Câblé",
                 module=meta.get("module", ""), voie=str(meta.get("voie", "") or ""), validee=bool(meta.get("validee")),
                 contenu_valide=bool(meta.get("contenu_valide") or meta.get("validee")),
@@ -711,6 +720,8 @@ def generer_internes(ouvrage, catalogue):
     """Variables internes déclarées et sélectionnées (option de l'équipement ou signal propre).
 
     Le type logique est celui du signal, jamais déduit de la famille ; aucune adresse n'est produite."""
+    from . import nommage
+    nm = nommage.de_ouvrage(ouvrage)            # None : nommage d'exemple, chemin d'avant le lot O2 à l'identique
     internes = []
     for eq in ouvrage.equipements:
         designation = catalogue.designation(eq.type)
@@ -723,7 +734,9 @@ def generer_internes(ouvrage, catalogue):
             cle = f"{fam}_{code}"
             internes.append(VariableInterne(
                 ident_eq=eq.ident, repere=rep, designation=designation, information=s["information"],
-                famille=fam, code=code, nom=f"{fam}_{rep_nom}_{code}", type_logique=s.get("type_logique") or "",
+                famille=fam, code=code,
+                nom=f"{fam}_{rep_nom}_{code}" if nm is None else nommage.nom_variable(nm, ouvrage, eq, fam, code),
+                type_logique=s.get("type_logique") or "",
                 commentaire=eq.commentaires.get(cle) or f"{designation} {eq.code_court()} – {s['information']}",
                 origine=origine, uf=eq.uf))
     return internes
@@ -1048,7 +1061,8 @@ class Anomalie:
 
 
 def controler(ouvrage, catalogue, variables=None):
-    from .outils import adresse_paire_32_bits, libelle_max       # règles propres aux outils choisis (18/11)
+    from .outils import adresse_paire_32_bits       # règles propres aux outils choisis (18/11)
+    from . import nommage                            # longueurs fixées par le standard de l'ouvrage (lot O2)
     if variables is None:
         variables = generer(ouvrage, catalogue)
     anomalies = []
@@ -1068,9 +1082,10 @@ def controler(ouvrage, catalogue, variables=None):
         err("Ouvrage", "Numéro d’ouvrage invalide : 01 à 99." if c is None else
             f"Numéro d'ouvrage selon la charte de l'ouvrage : {charte.consigne(c, 'numero_ouvrage')}.", "", "R-OUV-04")
     codes_se = [s.code for s in ouvrage.sous_ensembles]
+    motif_se, n_se = charte.motif_sous_ensemble(c), charte.longueur_sous_ensemble(c)    # lot O2 : charte du client
     for s in ouvrage.sous_ensembles:
-        if not charte.conforme(charte.SOUS_ENSEMBLE, s.code):
-            err("Ouvrage", f"Sous-ensemble « {s.code} » : 2 caractères (lettres majuscules ou chiffres).", "", "R-OUV-05")
+        if not charte.conforme(motif_se, s.code):
+            err("Ouvrage", f"Sous-ensemble « {s.code} » : {n_se} caractères (lettres majuscules ou chiffres).", "", "R-OUV-05")
         if codes_se.count(s.code) > 1:
             err("Ouvrage", f"Sous-ensemble {s.code} déclaré plusieurs fois.", "", "R-OUV-06")
 
@@ -1142,9 +1157,10 @@ def controler(ouvrage, catalogue, variables=None):
     internes = generer_internes(ouvrage, catalogue)
     controles_noms = ([(v.repere, v.ident_eq, v.nom) for v in variables] + [(p.repere, p.ident_eq, p.nom) for p in points]
                       + [(x.repere, x.ident_eq, x.nom) for x in internes])
+    longueur_nom = nommage.longueur_nom(ouvrage)
     for rep_, ident, nom in controles_noms:
-        if len(nom) > LONGUEUR_MAX_NOM:
-            err(rep_, f"{nom} : {len(nom)} caractères, {LONGUEUR_MAX_NOM} au plus.", ident, code="R-NOM-01")
+        if len(nom) > longueur_nom:
+            err(rep_, f"{nom} : {len(nom)} caractères, {longueur_nom} au plus.", ident, code="R-NOM-01")
         if not RE_NOM.match(nom) or "__" in nom or nom.endswith("_"):
             err(rep_, f"{nom} : caractères non autorisés (lettres, chiffres, _ simple).", ident, code="R-NOM-02")
         if nom in noms:
@@ -1197,6 +1213,8 @@ def controler(ouvrage, catalogue, variables=None):
                 "R-ES-07" if "de nature" in msg else "R-ES-08" if "hors du module" in msg else "R-ES-09")
         (err if niveau == "Erreur" else alerte)(rep_, msg, ident, code)
     etape[0] = "Variables"
+    limite = nommage.longueur_libelle(ouvrage) or 0          # fixée par le standard (exemple : celle de TOPKAPI)
+    nm_libelle = nommage.de_ouvrage(ouvrage)
     mem = Memoire()
     for v in variables:
         if v.type_logique not in TAILLE_MOTS:
@@ -1230,9 +1248,10 @@ def controler(ouvrage, catalogue, variables=None):
                     err(v.repere, f"{v.nom} : {v.adresse} n'est pas en miroir de {tr.nom} ({tr.adresse} → %MW{attendu} attendu).", v.ident_eq, code="R-VAR-08")
                 if v.type_logique != tr.type_logique:
                     err(v.repere, f"{v.nom} / {tr.nom} : types TR/RTR différents sans conversion déclarée.", v.ident_eq, code="R-VAR-09")
-        limite = libelle_max(ouvrage) or 0
         if limite and len(v.libelle_topkapi) > limite:
-            alerte(v.repere, f"Libellé Topkapi de {len(v.libelle_topkapi)} caractères ({limite} au plus), non tronqué : "
+            alerte(v.repere, (f"Libellé Topkapi de {len(v.libelle_topkapi)} caractères ({limite} au plus)" if nm_libelle
+                              is None else f"Libellé de supervision de {len(v.libelle_topkapi)} caractères ({limite} au "
+                              "plus, longueur fixée par le standard)") + f", non tronqué : "
                              f"{v.libelle_topkapi}. Saisir un libellé ou renseigner un libellé court dans le référentiel.",
                    v.ident_eq, code="R-VAR-10")
     non_validees = [v for v in variables if v.adresse and not v.adresse_validee]

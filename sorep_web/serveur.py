@@ -941,6 +941,7 @@ class Application:
     def exporter(self, q):
         """(nom de fichier, octets) d'un export Excel. Le dossier de travail est toujours effacé, même sur refus."""
         dossier = tempfile.mkdtemp(prefix="sorep_export_")
+        self.s.avertissements_export = []          # lot O2 : limite de la cible du seul export demandé
         try:
             nom, octets = self._exporter(q, dossier)
         finally:
@@ -1534,7 +1535,7 @@ class Application:
 
     def standards_web(self, _):
         """Standards d'ingénierie de l'atelier, nombre d'ouvrages qui les utilisent, bibliothèque de briques (19/11)."""
-        from genvar import charte, standards
+        from genvar import charte, nommage, standards
         from genvar.modele import ORDRE_ZONES, PLAN_DEFAUT
         compte, emplois = standards.utilisation(), standards.emplois_briques()
         listes = ref_ident.lire(self._perimetre())
@@ -1543,16 +1544,26 @@ class Application:
             b = {**b, "standards": emplois.get(f"{f}:{b['ident']}", 0)}
             if f == "charte":
                 b |= {"exemple": charte.exemple(b), "description": charte.decrire(b), "ogias": charte.est_ogias(b)}
+            if f == "nommage":                       # lot O2
+                b |= {"apercu": nommage.apercu(b), "description": nommage.decrire(b), "exemple": nommage.est_exemple(b)}
             return b
         for s in (liste := standards.lire()):
             if "charte" in s["briques"]:
                 s["briques"]["charte"] = enrichir("charte", s["briques"]["charte"])
+            # Standard d'avant le lot O2 : il suit le nommage d'exemple (affiché comme tel, fichier inchangé).
+            s["briques"]["nommage"] = enrichir("nommage", s["briques"].get("nommage") or nommage.brique_exemple())
         return {"standards": [{**s, "ouvrages": compte.get(s["ident"], 0),
                                "motifs": _motifs_identification(s["briques"].get("charte"))}
                               for s in liste],
                 "charte_meta": {"segments_ouvrage": charte.SEGMENTS_OUVRAGE, "segments_equipement": charte.SEGMENTS_EQUIPEMENT,
                                 "caracteres": {k: v[1] for k, v in charte.CARACTERES.items()},
                                 "separateurs": charte.SEPARATEURS, "longueur_max": charte.LONGUEUR_MAX_REPERE},
+                "nommage_meta": {"natures": nommage.NATURES, "jetons": nommage.JETONS,
+                                 "jetons_permis": {k: list(v) for k, v in nommage.JETONS_PERMIS.items()},
+                                 "separateurs": nommage.SEPARATEURS, "casses": nommage.CASSES,
+                                 "familles": list(nommage.FAMILLES_PREFIXABLES), "points": list(nommage.POINTS),
+                                 "longueur_nom": list(nommage.LONGUEUR_NOM),
+                                 "longueur_libelle": list(nommage.LONGUEUR_LIBELLE)},
                 "familles": standards.FAMILLES, "choisissables": list(standards.CHOISISSABLES),
                 "anterieurs": compte.get("", 0),
                 "bibliotheque": {f: [enrichir(f, b) for b in liste]
@@ -2014,6 +2025,15 @@ class Application:
             raise RegleMetier(str(exc)) from None
         return {**self.modeles_livrables_web({}), "ident": m["ident"]}
 
+    def apercu_nommage(self, d):
+        """Lot O2 : aperçu d'un nommage en cours de saisie (noms fictifs) ou le motif du refus. Rien n'est écrit."""
+        from genvar import nommage
+        try:
+            b = nommage.controler(d.get("nommage"))
+        except RegleMetier as exc:
+            return {"erreur": str(exc)}
+        return {"apercu": nommage.apercu(b), "description": nommage.decrire(b), "exemple": nommage.est_exemple(b)}
+
     def apercu_charte(self, d):
         """Aperçu d'une charte en cours de saisie : repères fictifs, ou le motif du refus. Rien n'est écrit."""
         from genvar import charte
@@ -2023,7 +2043,7 @@ class Application:
             return {"erreur": str(e)}
         from genvar.standards import AVIS_CHARTE_CLIENT
         return {"exemple": charte.exemple(c), "description": charte.decrire(c), "ogias": charte.est_ogias(c),
-                "avis": "" if charte.est_ogias(c) else AVIS_CHARTE_CLIENT}
+                "avis": "" if charte.est_ogias(c) else AVIS_CHARTE_CLIENT, "longueur_max": charte.longueur_max_repere(c)}
 
     def appliquer_standard(self, d):
         """Appliquer un standard (ou la nouvelle version du sien) à l'ouvrage ouvert, sur demande explicite (19/11).
@@ -2035,10 +2055,16 @@ class Application:
         if choisi is None or choisi.get("statut") != "actif":
             raise RegleMetier("Standard d'ingénierie introuvable ou archivé : choisissez-en un autre.")
         # Changer la charte d'un ouvrage déjà équipé changerait tous ses repères et noms : refusé (19/11).
-        from genvar import charte
+        from genvar import charte, nommage
         if _charte_client(choisi) != charte.de_ouvrage(self.s.ouvrage) and (self.s.ouvrage.equipements or self.s.ouvrage.existantes):
             raise RegleMetier(f"« {choisi['nom']} » emploie une autre charte de nommage que cet ouvrage : appliquée à un "
                               "ouvrage déjà équipé, elle changerait tous ses repères et noms. Rien n'a été modifié.")
+        # Lot O2 : même règle pour le nommage des variables (aucun renommage d'un ouvrage équipé).
+        from types import SimpleNamespace
+        if (nommage.de_ouvrage(SimpleNamespace(standard=choisi)) != nommage.de_ouvrage(self.s.ouvrage)
+                and (self.s.ouvrage.equipements or self.s.ouvrage.existantes)):
+            raise RegleMetier(f"« {choisi['nom']} » emploie un autre nommage des variables que cet ouvrage : appliqué à "
+                              "un ouvrage déjà équipé, il renommerait ses variables. Rien n'a été modifié.")
         if standards.referentiel_du_standard(choisi) != self.s.referentiel_courant():
             raise RegleMetier(f"« {choisi['nom']} » emploie un autre référentiel que cet ouvrage : le changement de "
                               "référentiel passe par la migration contrôlée. Rien n'a été modifié.")
@@ -2451,10 +2477,12 @@ class Application:
 
     def _equipement_depuis(self, d, base=None):
         se = (d.get("se") or "").strip().upper()
+        c = self.s.ouvrage.charte_client()          # lot O2 : longueur du sous-ensemble fixée par la charte
         if not se and self.s.ouvrage.format_repere == "12":
             se = "00"                                   # format à 12 caractères : le sous-ensemble n'entre pas dans le repère
-        if not charte.conforme(charte.SOUS_ENSEMBLE, se):
-            raise RegleMetier("Sous-ensemble : 2 caractères (ex. 11, E0, P1).")
+        if not charte.conforme(charte.motif_sous_ensemble(c), se):
+            raise RegleMetier("Sous-ensemble : 2 caractères (ex. 11, E0, P1)." if charte.longueur_sous_ensemble(c) == 2
+                              else f"Sous-ensemble : {charte.longueur_sous_ensemble(c)} caractères selon la charte.")
         if se not in {x.code for x in self.s.ouvrage.sous_ensembles}:
             self.s.ajouter_sous_ensemble(se, "")
         e = Equipement(se, d.get("type", ""), (d.get("numero") or "").zfill(2), (d.get("libelle") or "")[:32],
@@ -3231,7 +3259,7 @@ ROUTES_GET = {"/api/session-locale": "session_locale", "/api/referentiel/cycle":
 ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer": "fermer",
                "/api/supprimer_ouvrage": "supprimer_ouvrage", "/api/definir": "definir",
                "/api/fiche-ouvrage": "fiche_ouvrage",
-               "/api/listes-ouvrage/action": "listes_ouvrage_action", "/api/outils/action": "outils_action", "/api/standards/action": "standards_action", "/api/grille/appliquer": "grille_appliquer", "/api/attributs/action": "attributs_action", "/api/equipement/attribut": "equipement_attribut", "/api/essais/reporter": "essais_reporter", "/api/modeles-livrables/action": "modeles_livrables_action", "/api/formats-appris/action": "formats_appris_action", "/api/gammes-materiel/action": "gammes_materiel_action", "/api/revisions/action": "revisions_action", "/api/annuler": "annuler", "/api/retablir": "retablir", "/api/standards/appliquer": "appliquer_standard", "/api/standards/charte-apercu": "apercu_charte", "/api/reglages/reprendre": "reprendre_reglages",
+               "/api/listes-ouvrage/action": "listes_ouvrage_action", "/api/outils/action": "outils_action", "/api/standards/action": "standards_action", "/api/grille/appliquer": "grille_appliquer", "/api/attributs/action": "attributs_action", "/api/equipement/attribut": "equipement_attribut", "/api/essais/reporter": "essais_reporter", "/api/modeles-livrables/action": "modeles_livrables_action", "/api/formats-appris/action": "formats_appris_action", "/api/gammes-materiel/action": "gammes_materiel_action", "/api/revisions/action": "revisions_action", "/api/annuler": "annuler", "/api/retablir": "retablir", "/api/standards/appliquer": "appliquer_standard", "/api/standards/charte-apercu": "apercu_charte", "/api/standards/nommage-apercu": "apercu_nommage", "/api/reglages/reprendre": "reprendre_reglages",
                "/api/identification/type": "identifier_type",
                "/api/identification/selection": "identifier_selection", "/api/uf": "uf",
                "/api/equipement/ajouter": "ajouter_equipement", "/api/equipement/ajouter-serie": "ajouter_equipements_serie", "/api/equipement/modifier": "modifier_equipement",
@@ -3394,6 +3422,7 @@ def fabriquer_gestionnaire(app):
                     app.dernier_bilan_groupe = None
                     nom, corps = app.exporter(parametres)
                     bilan = app.dernier_bilan_groupe
+                    avertissements = list(getattr(app.s, "avertissements_export", None) or [])
             except (RegleMetier, ValueError) as ex:
                 return self._json(400, {"erreur": str(ex)})
             except FileNotFoundError:
@@ -3410,6 +3439,8 @@ def fabriquer_gestionnaire(app):
                        ("Content-Disposition", _content_disposition(nom)), ("Cache-Control", "no-store")]
             if bilan:
                 entetes.append(("X-OGIAS-Bilan", f"{int(bilan['produits'])};{int(bilan['non_produits'])}"))
+            if avertissements:                      # lot O2 : dépassement de la limite de la cible, signalé
+                entetes.append(("X-OGIAS-Avertissements", quote(json.dumps(avertissements, ensure_ascii=False))))
             self._ecrire(200, entetes, corps)
 
         def _page(self, u):

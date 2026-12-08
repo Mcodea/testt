@@ -13,7 +13,7 @@ Un outil non décrit n'entraîne aucune contrainte : OGIAS ne devine pas.
 from __future__ import annotations
 
 SUPERVISION_DEFAUT = "TOPKAPI"          # comportement d'OGIAS avant le 18/11 : supervision TOPKAPI supposée
-LIBELLE_MAX_TOPKAPI = 40
+from .cibles import LIBELLE_MAX_TOPKAPI    # noqa: E402,F401 — limite de la cible TOPKAPI (genvar/cibles.py)
 
 
 def gamme_automate(ouvrage) -> str | None:

@@ -10,7 +10,7 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))
-from genvar import charte, chemins, coherence                       # noqa: E402
+from genvar import charte, chemins, cibles, coherence, nommage     # noqa: E402
 from genvar.catalogue import DOMAINES, SIGNIFICATION_FAMILLES, Catalogue   # noqa: E402
 from genvar.modele import LONGUEUR_MAX_LIBELLE, LONGUEUR_MAX_NOM          # noqa: E402
 
@@ -60,17 +60,23 @@ def generer() -> str:
     l += ["", f"Exemple : ouvrage **{ex['ouvrage']}**, équipement **{ex['equipement']}** "
           f"(longueur maximale d'un repère : {charte.LONGUEUR_MAX_REPERE} caractères).", ""]
     l += ["## 2. Noms de variables", "",
-          "Une variable se nomme **FAMILLE_REPÈRE_CODE** : la famille, le repère court de l'équipement dans l'ouvrage "
-          "(sans le lieu), puis le code du signal du référentiel. Ce format, ses préfixes de familles et ses longueurs "
-          "sont ceux de l'exemple livré ; ils ne sont pas encore réglables par standard (lot O2 prévu, voir "
-          "`docs/AUDIT_OUVERTURE.md`).", "",
+          "Avec le nommage d'EXEMPLE livré, une variable se nomme **FAMILLE_REPÈRE_CODE** : la famille, le repère "
+          "court de l'équipement dans l'ouvrage (sans le lieu), puis le code du signal du référentiel. Ce format, ses "
+          "préfixes et ses longueurs se règlent par standard (brique « Nommage des variables » : gabarits, préfixes "
+          "par famille et par nature d'E/S, séparateur, casse, longueurs ; voir `docs/AUDIT_OUVERTURE.md` § 6). "
+          "Gabarits de l'exemple :", ""]
+    l += [f"- {x}" for x in nommage.decrire(nommage.NOMMAGE_EXEMPLE)]
+    l += ["",
           f"Exemple, pompe {repere} :", "", "| Famille | Signification | Nom produit |", "|---|---|---|"]
     for f in familles:
         if f in exemples:
             l.append(f"| {f} | {SIGNIFICATION_FAMILLES.get(f, '')} | `{exemples[f]}` |")
-    l += ["", f"Un nom de variable fait au plus **{LONGUEUR_MAX_NOM} caractères** (Control Expert), n'emploie que des "
+    l += ["", f"Avec l'exemple, un nom de variable fait au plus **{LONGUEUR_MAX_NOM} caractères**, n'emploie que des "
           "lettres, des chiffres et le tiret bas simple `_`, et est unique dans l'ouvrage. Le libellé de supervision "
-          f"fait au plus {LONGUEUR_MAX_LIBELLE} caractères (réglable par ouvrage).", "",
+          f"fait au plus {LONGUEUR_MAX_LIBELLE} caractères. Ces longueurs sont celles du STANDARD ; la limite de chaque "
+          f"logiciel cible est distincte et signalée à l'export : {cibles.NOM_MAX_CONTROL_EXPERT} caractères par nom "
+          f"pour Control Expert (export refusé au-delà, noms cités), {cibles.LIBELLE_MAX_TOPKAPI} caractères par "
+          "libellé pour TOPKAPI (avertissement). Aucun nom n'est tronqué en silence.", "",
           "OGIAS ne renomme jamais une variable de lui-même : un nom en collision est signalé, pas modifié.", "",
           "## 3. Règles de contrôle sur les noms", "", "| Règle | Titre | Gravité | Où corriger |", "|---|---|---|---|"]
     for r in coherence.REGLES.values():

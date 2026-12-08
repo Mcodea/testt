@@ -1,4 +1,4 @@
-# Audit d'ouverture d'OGIAS (lot O1) — du propre à un client à l'exemple
+# Audit d'ouverture d'OGIAS (lots O1 et O2) — du propre à un client à l'exemple
 
 Établi le 07/12/2026 sur le commit `7b65850`, puis mis à jour avec la neutralisation du lot O1 (même date).
 
@@ -40,15 +40,15 @@ noms de variables) et de leurs usages. Les mentions de TOPKAPI sont presque tout
 | S-1 | Standard livré « Standard initial », décrit comme « les réglages d'OGIAS » | `genvar/standards.py` | c | **fait O1** : nom « Exemple OGIAS », description « Exemple livré avec OGIAS, à copier et adapter : ce n'est pas une norme… ». Identifiant `standard-initial` **inchangé** | faible. Fichier existant : renommage **à l'affichage** seulement si le nom (et, pour la description, le texte) sont encore exactement ceux d'origine (`_presenter_exemple`) ; rien n'est écrit à la lecture. Les ouvrages gardent la référence copiée (nom d'origine). Un package exporté avant O1 qui contient ce standard est vu « en conflit » (empreinte du nom) au lieu d'« identique » : rien n'est remplacé, signalé seulement |
 | S-2 | Briques livrées « Charte OGIAS (lieu 4, type 2, numéro 2) », « Plan mémoire par défaut », « Supervision TOPKAPI » | `genvar/standards.py` (`_briques_initiales`) | c | **fait O1** : « Charte d'exemple OGIAS (…) », « Plan mémoire d'exemple », « Supervision TOPKAPI (exemple) » ; identifiants `charte-ogias`, `adressage-defaut`, `outils-topkapi` inchangés | idem S-1 |
 | S-3 | Charte par défaut `CHARTE_OGIAS` = lieu 4 + type 2 + numéro 2, sans séparateur | `genvar/charte.py` | c (déjà b) | **fait O1** (textes) : nommée « charte d'exemple » ; elle était déjà réglable par standard (chartes de nommage). Nom de constante conservé | aucun |
-| S-4 | Format de repère « 12 » (sans sous-ensemble) imposé à tout nouvel ouvrage, commenté « charte ESB/RESO » | `genvar/session.py` (`nouveau`), `genvar/modele.py` (`format_repere`, `charte_12`), `sorep_web/serveur.py` (`_equipement_depuis` : sous-ensemble « 00 »), `genvar/inventaire.py` | c → b | **fait O1** (textes) : « format compact à 12 caractères, celui de l'exemple ». **O2** : le porter par la brique « charte » (le choix « sous-ensemble dans le repère » existe déjà pour une charte client) | élevé si on change la valeur : non modifiée |
+| S-4 | Format de repère « 12 » (sans sous-ensemble) imposé à tout nouvel ouvrage, commenté « charte ESB/RESO » | `genvar/session.py` (`nouveau`), `genvar/modele.py` (`format_repere`, `charte_12`), `sorep_web/serveur.py` (`_equipement_depuis` : sous-ensemble « 00 »), `genvar/inventaire.py` | c → b | **fait O1** (textes) : « format compact à 12 caractères, celui de l'exemple ». **O2** : longueur du sous-ensemble et longueur maximale du repère portées par la charte ; le format « 12 » des nouveaux ouvrages de la charte d'exemple reste figé (§ 6.6) | élevé si on change la valeur : non modifiée |
 | S-5 | Plan mémoire par défaut (`PLAN_DEFAUT` : TR 100-499, TS 1000-1999…) | `genvar/modele.py` | c (déjà b) | conservé comme exemple ; déjà réglable par standard (brique plan d'adressage) | aucun |
 | S-6 | Supervision TOPKAPI supposée (`Ouvrage.supervision = "TOPKAPI"`, `outils.SUPERVISION_DEFAUT`) et libellé 40 caractères | `genvar/modele.py`, `genvar/outils.py` | c / d | **plus tard** : la règle de 40 caractères est celle de l'outil TOPKAPI (d) ; le défaut d'un ouvrage sans champ doit rester TOPKAPI, sinon les anciens ouvrages changeraient de libellés. Un nouvel ouvrage prend la supervision de son standard (brique outils) | élevé si on change le défaut de la classe |
 | S-7 | Automate « M580 » par défaut de la classe `Ouvrage` ; calcul du matériel « M340 retenu » si l'automate est absent ou inconnu | `genvar/modele.py`, `genvar/materiel.py` | c | **plus tard** : la fiche ouvrage n'impose aucun automate (vérifié par `test_identification_listes`) ; le défaut de classe ne sert qu'aux anciens fichiers. Le repli M340 du calcul est annoncé à l'utilisateur (« à vérifier ») | élevé si on change le défaut de classe (anciens ouvrages) |
 | S-8 | Listes techniques livrées : types d'ouvrage d'eau potable (RV, SP…), sources Schneider / SOFREL / Siemens, protocoles, supervision TOPKAPI, IHM Vijeo Designer | `referentiel_ouvrage.py` (`TYPES_DEFAUT`, `SOURCES_DEFAUT`, …) | c / d | conservé comme socle d'exemple, déjà personnalisable par référentiel (lot 3) ; produits de constructeurs = d | aucun |
-| N-1 | Format du nom d'une variable d'échange `FAMILLE_REPÈRE_CODE`, d'une E/S `POINT_REPÈRE_[ORGANE_]CODE`, d'une variable interne | `genvar/modele.py` (`generer`, `generer_points`, `generer_internes`) | b | **O2** (§ 4) | élevé : moteur de génération |
-| N-2 | Préfixes de familles TS_, TM_, TC_, TR_, RTR_, CP_ (référentiel) et de points ET_, ST_, EA_, SA_ (moteur) | catalogue (`genvar/data/catalogue_defaut.json`, champ `famille`), `genvar/modele.py` (`TYPES_POINT`, `_point_de`) | b | **O2** | élevé |
-| N-3 | Longueur maximale d'un nom : 32 (`LONGUEUR_MAX_NOM`, « Control Expert ») | `genvar/modele.py`, `genvar/session.py`, `genvar/formats_appris.py` | d → b | **O2** : limite par outil cible (32 est celle de Control Expert : d) | moyen |
-| N-4 | Longueur maximale d'un libellé : 40 (`LONGUEUR_MAX_LIBELLE`, « standard de supervision ») | `genvar/modele.py`, `genvar/session.py`, `genvar/outils.py` | b | **O2** (commentaire corrigé en O1 : « valeur de l'exemple ») | moyen |
+| N-1 | Format du nom d'une variable d'échange `FAMILLE_REPÈRE_CODE`, d'une E/S `POINT_REPÈRE_[ORGANE_]CODE`, d'une variable interne | `genvar/modele.py` (`generer`, `generer_points`, `generer_internes`) | b | **fait O2** (§ 6) : gabarits de la brique « nommage » du standard ; défaut identique à l'octet | élevé : moteur de génération |
+| N-2 | Préfixes de familles TS_, TM_, TC_, TR_, RTR_, CP_ (référentiel) et de points ET_, ST_, EA_, SA_ (moteur) | catalogue (`genvar/data/catalogue_defaut.json`, champ `famille`), `genvar/modele.py` (`TYPES_POINT`, `_point_de`) | b | **fait O2** : préfixes par famille et par nature d'E/S dans la brique « nommage » (codes du référentiel inchangés) | élevé |
+| N-3 | Longueur maximale d'un nom : 32 (`LONGUEUR_MAX_NOM`, « Control Expert ») | `genvar/modele.py`, `genvar/session.py`, `genvar/formats_appris.py` | d → b | **fait O2** : longueur fixée par le standard (`longueur_nom`, R-NOM-01) ; limite de la cible Control Expert (32) distincte, vérifiée par l'export (`genvar/cibles.py`) | moyen |
+| N-4 | Longueur maximale d'un libellé : 40 (`LONGUEUR_MAX_LIBELLE`, « standard de supervision ») | `genvar/modele.py`, `genvar/session.py`, `genvar/outils.py` | b | **fait O2** : `longueur_libelle` du standard (proposition, R-VAR-10, saisie) ; limite de la cible TOPKAPI (40) signalée par l'export | moyen |
 | N-5 | Caractères permis d'un nom `RE_NOM` (lettre puis lettres, chiffres, `_`) | `genvar/modele.py` | d | conservé (contrainte des outils cibles) | aucun |
 | R-1 | Docstring du paquet : « outil … des régies ESB et RESO » | `genvar/__init__.py` | a | **fait O1** : « outil ouvert … indépendant des clients … les réglages livrés ne sont qu'un exemple » | aucun |
 | R-2 | Mentions « référentiel SOREP », « à valider par SOREP », « format SOREP », « SOREP les reprend » | `genvar/modeles.py`, `genvar/modele.py`, `genvar/inventaire.py`, `genvar/session.py`, `genvar/existant.py`, `sorep_web/__init__.py`, `genvar/chemins.py` | a | **fait O1** : « référentiel métier », « OGIAS ». Note : la ligne « Issu du référentiel métier du type » n'est écrite que dans un **nouveau** modèle de supervision | aucun sur les ouvrages existants |
@@ -73,7 +73,9 @@ anciens : l'exemple livré (`exemples/OGIAS_exemple_XTSTRV01.ouvrage.json`), une
 sous-ensemble dans le repère, lieu dans le nom) et une variante au format compact « 12 » (lieu MRGS). Les empreintes
 ont été relevées sur le commit `7b65850` (copie de travail séparée, même fonction) et sont identiques après le lot.
 
-## 4. Ce qui reste figé et plan du lot O2 (nommage des variables)
+## 4. Ce qui restait figé après O1 et plan du lot O2 (nommage des variables)
+
+Plan d'origine, conservé pour mémoire ; ce qui a été réalisé (et ce qui en diffère) est au § 6.
 
 ### 4.1 Où se construisent les noms aujourd'hui
 
@@ -146,3 +148,67 @@ chartes (`charte._segment`), longueur maximale d'un repère 32 (`LONGUEUR_MAX_RE
 | `tests/test_standards.py` | nom « Exemple OGIAS » ; doublon de nom de brique testé sur « Plan mémoire d'exemple » | S-1, S-2 |
 | `tests_web/test_coque_bureau.py` | texte attendu « Exemple OGIAS » | S-1 |
 | `tests/test_ouverture_o1.py` (nouveau) | installation neuve, installation existante, standard d'exemple, ouvrages anciens à l'octet, non-régression des motifs client | lot O1 |
+| `tests/test_standards.py` (`test_bibliotheque_initiale`) | `emplois_briques` compte aussi `nommage:nommage-exemple` | lot O2 : cinquième famille de briques, employée par le standard livré |
+| `tests/test_ouverture_o2.py` (nouveau) | empreintes de toutes les sorties (noms, contrôles, XSY, TXT, E/S, classeurs, TOPKAPI, télétransmission) de cinq ouvrages, gabarits, cibles, standards, codification | lot O2 |
+
+## 6. Lot O2 réalisé (08/12/2026) : nommage des variables et codification réglables
+
+Décision de l'utilisateur : « le standard fixe sa longueur, l'export signale ».
+
+### 6.1 Brique « Nommage des variables » (`genvar/nommage.py`)
+
+Cinquième famille de briques (`standards.CHOISISSABLES`), copiée dans l'ouvrage à sa création comme les autres. Contenu :
+`modeles` (`echange`, `es`, `interne`), `prefixes` (`familles`, `points` ; famille absente = son code), `separateur`
+(`_` ou aucun), `casse` (`conserver`, `majuscules`, `minuscules`), `longueur_nom` (8 à 128), `longueur_libelle` (10 à
+255). Écart avec le plan du § 4.2 : un gabarit ne contient PAS le séparateur ; c'est une suite de champs et de texte
+fixe, joints par le séparateur (comme les segments d'une charte), ce qui rend le séparateur réellement réglable.
+Champs : `{famille}`, `{point}`, `{repere}`, `{repere_complet}`, `{lieu}`, `{ouvrage}`, `{sous_ensemble}`,
+`{equipement}`, `{code}`, `{organe}`, `{suffixe}` (les trois derniers seulement pour les E/S, `{point}` aussi).
+Validation (`nommage.controler`, messages en français) : champ inconnu ou hors de sa nature, champ en double, accolade
+non fermée, texte fixe non alphanumérique (séparateur écrit dans le gabarit), unicité garantie (`{repere}` /
+`{repere_complet}` / `{equipement}` et `{code}` / `{suffixe}`), préfixes (famille inconnue, forme), puis noms produits
+pour deux pompes fictives : longueur du standard, caractères (R-NOM-02), noms en double sans tenir compte de la casse.
+
+### 6.2 Rétro-compatibilité
+
+Brique livrée « Nommage d'exemple OGIAS » (`nommage-exemple`, socle). Un ouvrage sans brique ou au nommage d'exemple
+prend le chemin de code d'avant (`nommage.de_ouvrage` renvoie `None`), comme la charte d'exemple. Fichier de standards
+d'avant O2 : la brique d'exemple est ajoutée à la bibliothèque EN MÉMOIRE (rien n'est écrit à la lecture) ; un
+standard sans brique `nommage` suit le nommage d'exemple (révision, emplois, écarts en tiennent compte). Empreintes de
+toutes les sorties de cinq ouvrages relevées sur le commit d3e9692 (`tests/test_ouverture_o2.py`), identiques après
+le lot, avec ou sans la brique d'exemple copiée ; empreintes du lot O1 inchangées.
+
+### 6.3 Limites des cibles (`genvar/cibles.py`)
+
+Longueur du standard (recette : R-NOM-01, R-VAR-10, saisie d'un libellé, ajout d'une E/S, formats appris) et limite
+du logiciel cible sont distinctes. Control Expert (XSY complet, XSY et TXT des E/S) : un nom de plus de 32 caractères
+rendrait le fichier inimportable ; l'export est refusé avec la liste des noms et la longueur du standard (jamais de
+troncature). TOPKAPI : avertissement non bloquant (libellés de plus de 40 caractères, et ceux écrits raccourcis à 60
+dans le `.$$t`, écriture d'avant conservée pour l'identité à l'octet), transmis par l'en-tête
+`X-OGIAS-Avertissements` et affiché par l'interface. Classeurs Excel, modèles de livrables, formats appris : aucune
+limite de cible connue, rien à signaler au-delà de la recette.
+
+### 6.4 Codification des équipements
+
+Charte : longueur du sous-ensemble 1 à 4 (2 par défaut ; contrôles R-OUV-05, saisie, import d'inventaire), longueur
+maximale du repère 8 à 64 (`longueur_max_repere`, absente = 32). Le nommage d'un ouvrage équipé ne change jamais :
+appliquer un standard au nommage différent est refusé, comme pour la charte.
+
+### 6.5 Interface
+
+Outils › Standards : bibliothèque « Nommages des variables », fenêtre « Nouveau nommage des variables… » (gabarits,
+séparateur, casse, longueurs, préfixes, aperçu contrôlé par le serveur `/api/standards/nommage-apercu`), choix du
+nommage dans un standard ; charte : longueur maximale du repère (la longueur du sous-ensemble se saisit sur son
+segment). Message d'avertissement après un export qui dépasse la limite de sa cible.
+
+### 6.6 Reste à faire (non traité en O2)
+
+- Numéro d'équipement sur 2 chiffres et code d'équipement de 4 caractères (`repere_fin`, R-EQ-06) : figés.
+- Format « 12 » imposé aux nouveaux ouvrages de la charte d'exemple (S-4) : inchangé.
+- Noms génériques des aperçus d'adoption de référentiel (`adoption.noms`, « <repère> ») et mnémoniques des modèles de
+  supervision (`session.informations`) : toujours au format d'exemple (affichage seulement).
+- Le texte `.$$t` TOPKAPI reste écrit sur 60 caractères au plus (désormais signalé) : décider s'il faut refuser.
+- Les avertissements de cible ne sont pas repris dans le journal de la génération groupée ni du dossier de recette.
+- Import de package : une brique de nommage est contrôlée (`nommage.controler`) ; un package exporté avant O2 est
+  inchangé (pas de brique `nommage`).
+- Aucune capture du manuel n'a été refaite pour la nouvelle fenêtre.
