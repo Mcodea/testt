@@ -46,6 +46,11 @@ REGLES: dict[str, Regle] = {r.code: r for r in [
     Regle("R-OUV-06", "Sous-ensemble déclaré deux fois", _E, _OUV,
           "Deux sous-ensembles de même code produisent des repères en double.",
           "Supprimer ou renommer le doublon dans la fiche de l'ouvrage."),
+    Regle("R-OUV-07", "Repère non conforme à la charte composée", _E, _OUV,
+          "Un segment demandé par la charte du client (site, unité, famille d'équipement…) manque ou n'a pas le "
+          "format prévu : le repère est incomplet, ambigu ou plus long que la charte ne le permet.",
+          "Renseigner le segment dans la fiche de l'ouvrage, ou ranger le type d'équipement dans une famille "
+          "d'une nouvelle charte ; jamais corrigé par OGIAS."),
     # --- Équipements
     Regle("R-EQ-01", "Équipement non validé", _E, _EQ,
           "Un paramétrage non validé peut encore changer : les E/S et variables qui en découlent ne sont pas sûres.",

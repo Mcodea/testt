@@ -179,13 +179,21 @@ def _charte_client(standard):
     return None if not c or "ouvrage" not in c or charte.est_ogias(c) else c
 
 
+def _SEGMENTS_LISTES():
+    """Lot O3 : segments de charte qui ont une liste de valeurs commune, avec leur libellé (onglets de « Gérer les
+    listes » et parcours de création du format)."""
+    from genvar import charte
+    return {t: charte.CATALOGUE[t]["libelle"] for t in ref_ident.SEGMENTS_LISTES}
+
+
 def _motifs_identification(c):
     """Motifs et consignes de saisie de l'identification selon une charte (None : charte OGIAS)."""
     from genvar import charte
     if c is not None and ("ouvrage" not in c or charte.est_ogias(c)):
         c = None
     return {champ: {"motif": charte.motif(c, champ), "consigne": charte.consigne(c, champ)}
-            for champ in ("lieu", "code_ouvrage", "numero_ouvrage")} | {"longueur_numero": charte.longueur_numero(c)}
+            for champ in ("lieu", "code_ouvrage", "numero_ouvrage")} | {"longueur_numero": charte.longueur_numero(c),
+                                                                        "segments": charte.segments_saisis(c)}
 
 
 class Application:
@@ -447,7 +455,8 @@ class Application:
                 "en_conception": self.creation_en_attente or o.statut == "Brouillon",
                 "identification": {k: getattr(o, k) for k in ("mode", "lieu", "code_ouvrage", "numero_ouvrage", "libelle", "automate",
                                                                "type_ouvrage", "localisation", "communication",
-                                                               "revision", "statut")},
+                                                               "revision", "statut")}
+                | {"segments": dict(o.segments)},        # lot O3 : segments élargis de la charte (site, unité…)
                 "prefixe": o.prefixe(),
                 "format_repere": o.format_repere,
                 # 19/11 : charte de nommage de l'ouvrage (None : charte OGIAS) et motifs de saisie qui en découlent
@@ -512,7 +521,7 @@ class Application:
     def listes_ouvrage(self, q):
         """Référentiel métier des listes de la fiche ouvrage, sans données projet. Lot 3 : listes du référentiel de
         l'ouvrage ouvert, ou du standard choisi pour un ouvrage en création (les lieux restent communs)."""
-        return ref_ident.lire(self._perimetre_fiche(q))
+        return {**ref_ident.lire(self._perimetre_fiche(q)), "segments_listes": _SEGMENTS_LISTES()}
 
     def lieu_proposition(self, q):
         """Code lieu proposé par la charte pour un nom de commune, avec contrôle des doublons."""
@@ -528,7 +537,12 @@ class Application:
     def listes_ouvrage_action(self, d):
         return ref_ident.modifier(d.get("action"), d.get("groupe"),
                                   d.get("code", ""), d.get("libelle", ""), d.get("ancien", ""), d.get("regie", ""),
-                                  referentiel=self._perimetre())
+                                  referentiel=self._perimetre(), types=d.get("types", ""))
+
+    def listes_ouvrage_importer(self, d):
+        """Lot O3 : import d'une liste de valeurs collée (lieux ou segment de charte), tout ou rien."""
+        valeurs, ajoutees, ignorees = ref_ident.importer(d.get("groupe"), d.get("texte", ""), self._perimetre())
+        return {**valeurs, "segments_listes": _SEGMENTS_LISTES(), "ajoutees": ajoutees, "ignorees": ignorees}
 
     def identifier_type(self, d):
         """Mettre à jour le code et le libellé d'ouvrage ensemble, sans ambiguïté."""
@@ -1556,6 +1570,7 @@ class Application:
                                "motifs": _motifs_identification(s["briques"].get("charte"))}
                               for s in liste],
                 "charte_meta": {"segments_ouvrage": charte.SEGMENTS_OUVRAGE, "segments_equipement": charte.SEGMENTS_EQUIPEMENT,
+                                "catalogue": charte.catalogue(), "sources": charte.SOURCES,      # lot O3
                                 "caracteres": {k: v[1] for k, v in charte.CARACTERES.items()},
                                 "separateurs": charte.SEPARATEURS, "longueur_max": charte.LONGUEUR_MAX_REPERE},
                 "nommage_meta": {"natures": nommage.NATURES, "jetons": nommage.JETONS,
@@ -1585,7 +1600,8 @@ class Application:
                     valeur = str(contenu.get(champ) or "").strip()
                     if valeur and valeur not in listes[liste]:
                         raise RegleMetier(f"{nom} absente du référentiel : ajoutez-la d'abord par « Gérer les listes ».")
-            _, alertes = standards.creer_brique(famille, str(d.get("nom") or ""), contenu, self._perimetre())
+            b, alertes = standards.creer_brique(famille, str(d.get("nom") or ""), contenu, self._perimetre())
+            d["brique"] = b["ident"]                   # lot O3 : le parcours guidé choisit la brique créée
         elif action == "creer":
             choix = d.get("choix") or {}
             if isinstance(choix, dict) and not choix.get("referentiel"):   # lot 5 : référentiel lu (ouvrage, écran)
@@ -1597,7 +1613,7 @@ class Application:
             standards.changer_statut(str(d.get("ident") or ""), str(d.get("statut") or ""))
         else:
             raise RegleMetier("Action inconnue.")
-        return {**self.standards_web({}), "ident": d.get("ident", ""), "alertes": alertes}
+        return {**self.standards_web({}), "ident": d.get("ident", ""), "brique": d.get("brique", ""), "alertes": alertes}
 
     def grille_web(self, _):
         """Grille d'ingénierie (lot 5, 19/11) : une ligne par équipement, colonnes descriptives et attributs de
@@ -2043,7 +2059,8 @@ class Application:
             return {"erreur": str(e)}
         from genvar.standards import AVIS_CHARTE_CLIENT
         return {"exemple": charte.exemple(c), "description": charte.decrire(c), "ogias": charte.est_ogias(c),
-                "avis": "" if charte.est_ogias(c) else AVIS_CHARTE_CLIENT, "longueur_max": charte.longueur_max_repere(c)}
+                "avis": "" if charte.est_ogias(c) else AVIS_CHARTE_CLIENT, "longueur_max": charte.longueur_max_repere(c),
+                "bilan": charte.bilan(c), "charte": c}
 
     def appliquer_standard(self, d):
         """Appliquer un standard (ou la nouvelle version du sien) à l'ouvrage ouvert, sur demande explicite (19/11).
@@ -2374,14 +2391,17 @@ class Application:
             raise RegleMetier("Pour créer l'ouvrage, renseignez le lieu, le type d'ouvrage et le libellé.")
         if action == "modifier" and ancien.statut != "Brouillon" and (not lieu or not code or not libelle or (ancien.numero_ouvrage and not numero)):
             raise RegleMetier("L'identification d'un ouvrage créé doit rester complète.")
-        changement_code = (lieu, code, numero) != (ancien.lieu, ancien.code_ouvrage, ancien.numero_ouvrage)
+        segments = self._segments_fiche(c, champs, ancien, action)       # lot O3 : site, unité, zone…
+        changement_code = ((lieu, code, numero) != (ancien.lieu, ancien.code_ouvrage, ancien.numero_ouvrage)
+                           or segments != ancien.segments)
         if changement_code and ancien.equipements and not d.get("confirmer_changement"):
             raise RegleMetier("Le nouveau code changerait les repères des équipements : confirmation requise.")
         # Unicité stricte sur le code COMPLET. Les archives réservent le numéro.
         # Un ancien ouvrage à préfixe de 6 caractères reste inchangé (migration explicite).
         # 19/11 : repère selon la charte ; un même lieu + type + numéro reste réservé quelle que soit la charte.
         from types import SimpleNamespace
-        identifiant = (charte.prefixe(c, SimpleNamespace(lieu=lieu, code_ouvrage=code, numero_ouvrage=numero))
+        identifiant = (charte.prefixe(c, SimpleNamespace(lieu=lieu, code_ouvrage=code, numero_ouvrage=numero,
+                                                         segments=segments))
                        if c is not None else lieu + code + numero)
         if action != "brouillon" and lieu and code:
             for fiche in projets.lister():
@@ -2398,6 +2418,7 @@ class Application:
                        "communication": communication, "revision": revision}
         chemin_initial, modifie_initial, catalogue_initial = self.s.chemin, self.s.modifie, self.s.catalogue
         self.s.ouvrage = nouveau
+        nouveau.segments = segments
         self.s.prendre_avertissements_selection()
         try:
             # lot 3b : en création, la gamme est contrôlée au rattachement (politique du référentiel du standard)
@@ -2437,6 +2458,30 @@ class Application:
             projets.supprimer(chemin_initial)
         return self._avec_avertissements({"chemin": self.s.chemin, "statut": self.s.ouvrage.statut,
                                           "creation_confirmee": action == "creer"})
+
+    def _segments_fiche(self, c, champs, ancien, action):
+        """Lot O3 : valeurs des segments élargis demandés par la charte (site, unité, zone, ligne, fonction, niveau,
+        année), contrôlées selon la charte et, pour une valeur de liste, présentes dans la liste du client (une valeur
+        déjà enregistrée reste acceptée si elle a disparu de la liste). Charte d'exemple : rien ne change."""
+        if c is None:
+            return dict(ancien.segments)
+        recus = champs.get("segments") if isinstance(champs.get("segments"), dict) else {}
+        segments, manquants = {}, []
+        for sg in charte.segments_saisis(c):
+            t = sg["type"]
+            v = str(recus.get(t, "") or "").strip().upper()
+            if not v:
+                manquants.append(sg["libelle"].lower())
+                continue
+            if not charte.conforme(sg["motif"], v):
+                raise RegleMetier(f"{sg['libelle']} selon la charte du standard : {sg['consigne']}.")
+            if sg["source"] == "liste" and v not in {x["code"] for x in ref_ident.valeurs_segment(t)} \
+                    and not (self.s.chemin and v == ancien.segments.get(t)):
+                raise RegleMetier(f"{sg['libelle']} « {v} » absent de sa liste : ajoutez-le par « Gérer les listes ».")
+            segments[t] = v
+        if manquants and (action == "creer" or (action == "modifier" and ancien.statut != "Brouillon")):
+            raise RegleMetier("Selon la charte du standard, renseignez aussi : " + ", ".join(manquants) + ".")
+        return segments
 
     def definir(self, d):
         champ = d["champ"]
@@ -3259,7 +3304,7 @@ ROUTES_GET = {"/api/session-locale": "session_locale", "/api/referentiel/cycle":
 ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer": "fermer",
                "/api/supprimer_ouvrage": "supprimer_ouvrage", "/api/definir": "definir",
                "/api/fiche-ouvrage": "fiche_ouvrage",
-               "/api/listes-ouvrage/action": "listes_ouvrage_action", "/api/outils/action": "outils_action", "/api/standards/action": "standards_action", "/api/grille/appliquer": "grille_appliquer", "/api/attributs/action": "attributs_action", "/api/equipement/attribut": "equipement_attribut", "/api/essais/reporter": "essais_reporter", "/api/modeles-livrables/action": "modeles_livrables_action", "/api/formats-appris/action": "formats_appris_action", "/api/gammes-materiel/action": "gammes_materiel_action", "/api/revisions/action": "revisions_action", "/api/annuler": "annuler", "/api/retablir": "retablir", "/api/standards/appliquer": "appliquer_standard", "/api/standards/charte-apercu": "apercu_charte", "/api/standards/nommage-apercu": "apercu_nommage", "/api/reglages/reprendre": "reprendre_reglages",
+               "/api/listes-ouvrage/action": "listes_ouvrage_action", "/api/listes-ouvrage/importer": "listes_ouvrage_importer", "/api/outils/action": "outils_action", "/api/standards/action": "standards_action", "/api/grille/appliquer": "grille_appliquer", "/api/attributs/action": "attributs_action", "/api/equipement/attribut": "equipement_attribut", "/api/essais/reporter": "essais_reporter", "/api/modeles-livrables/action": "modeles_livrables_action", "/api/formats-appris/action": "formats_appris_action", "/api/gammes-materiel/action": "gammes_materiel_action", "/api/revisions/action": "revisions_action", "/api/annuler": "annuler", "/api/retablir": "retablir", "/api/standards/appliquer": "appliquer_standard", "/api/standards/charte-apercu": "apercu_charte", "/api/standards/nommage-apercu": "apercu_nommage", "/api/reglages/reprendre": "reprendre_reglages",
                "/api/identification/type": "identifier_type",
                "/api/identification/selection": "identifier_selection", "/api/uf": "uf",
                "/api/equipement/ajouter": "ajouter_equipement", "/api/equipement/ajouter-serie": "ajouter_equipements_serie", "/api/equipement/modifier": "modifier_equipement",

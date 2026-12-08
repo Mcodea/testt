@@ -1154,3 +1154,32 @@ livré est un exemple nommé, chacun définit son standard.
   pour retrouver les données).
 - **Lot O2** (prévu) : brique « nommage des variables » du standard (modèles à jetons, préfixes, séparateur, casse,
   longueurs par outil cible, collisions), défaut identique à l'octet au nommage actuel (`docs/AUDIT_OUVERTURE.md` § 4).
+
+## 25. Lot O3 : format du repère composé par le client (08/12/2026)
+
+Détail : `docs/AUDIT_OUVERTURE.md` § 8.
+
+- **Catalogue** (`genvar/charte.py`, `CATALOGUE`, `catalogue()`) : seize segments (ouvrage : lieu, site, unité, zone,
+  ligne, fonction, niveau, type, numéro, année ; équipement : sous-ensemble, famille, code du type, numéro, code et
+  numéro ; texte fixe dans les deux). Chaque segment : partie, libellé, bornes de longueur, caractères permis,
+  sources de valeur (`SOURCES` : liste, saisie, correspondance, référentiel, numérotation). Longueur exacte par
+  segment. Les six segments historiques (`HISTORIQUES`) gardent leur forme normalisée d'avant.
+- **Moteur** : `charte.valeur(segment, ouvrage, eq)` est la seule source des valeurs (aucune valeur client codée) ;
+  `prefixe`, `repere`, `decouper` (import d'inventaire) et `ecarts_segments` (R-OUV-07) s'appuient dessus. Une charte
+  d'exemple ou absente garde le chemin de code d'avant (`de_ouvrage` → `None`).
+- **Modèle de données** :
+
+| Champ | Type | Règle |
+| --- | --- | --- |
+| `ouvrage.segments` | {type: code} | valeurs des segments élargis ; **absent** du fichier quand vide (octets inchangés) |
+| `charte.ouvrage[i].source` | `liste` \| `saisie` | segments élargis seulement |
+| `charte.equipement[i].valeurs` | [{code, libelle, types}] | segment famille : table figée dans la charte copiée dans l'ouvrage |
+| `referentiel_identification.json` → `valeurs_segments` | {type: [{code, libelle[, types]}]} | listes communes par segment ; clé absente = listes vides, lue sans écriture |
+
+- **API** : `/api/standards` (`charte_meta.catalogue`, `sources` ; `motifs.segments` par standard),
+  `/api/standards/charte-apercu` (`bilan`, charte normalisée), `/api/standards/action` (renvoie `brique`, identifiant
+  de la brique créée), `/api/listes-ouvrage` (`valeurs_segments`, `segments_listes`), `/api/listes-ouvrage/action`
+  (groupe `segment:<type>`, `types` pour une famille), `/api/listes-ouvrage/importer` (tout ou rien),
+  `/api/fiche-ouvrage` (`identification.segments`).
+- **Invariants** : aucun renommage silencieux (valeurs copiées dans l'ouvrage, table des familles figée, charte d'un
+  ouvrage équipé inchangeable, changement de segment soumis à confirmation) ; plafond de 32 caractères du repère.

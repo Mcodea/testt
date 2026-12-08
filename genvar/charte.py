@@ -36,11 +36,84 @@ def conforme(motif: str, valeur) -> bool:
 
 CARACTERES = {"lettres": ("A-Z", "lettres"), "chiffres": ("0-9", "chiffres"),
               "lettres_chiffres": ("A-Z0-9", "lettres ou chiffres")}
-SEGMENTS_OUVRAGE = {"lieu": "Lieu", "type_ouvrage": "Type d'ouvrage", "numero_ouvrage": "Numéro d'ouvrage",
-                    "texte": "Texte fixe"}
-SEGMENTS_EQUIPEMENT = {"sous_ensemble": "Sous-ensemble", "equipement": "Code et numéro d'équipement", "texte": "Texte fixe"}
+
+# --- Catalogue des segments (lot O3, 08/12/2026 ; docs/AUDIT_OUVERTURE.md § 8) ---------------------------------
+# OGIAS est un outil ouvert : le client compose le format de SON repère en choisissant ses segments dans ce
+# catalogue, dans l'ordre voulu. Le catalogue couvre les codifications usuelles des ouvrages et installations
+# industrielles (géographique : lieu, site, niveau ; procédé : unité, zone, ligne, fonction ; ouvrage : type, numéro ;
+# équipement : sous-ensemble, famille, code et numéro). Chaque segment décrit :
+# - `partie` : repère de l'ouvrage (« ouvrage ») ou suite du repère d'un équipement (« equipement ») ;
+# - `longueur` : bornes (min, max) de la longueur réglable, `defaut` sa valeur proposée ; le segment a ensuite une
+#   longueur EXACTE (les repères restent relisibles sans séparateur et leur longueur se calcule d'avance) ;
+# - `caracteres` : jeux de caractères permis (le premier est proposé) ;
+# - `sources` : d'où vient la valeur (la première est proposée) :
+#   « liste » : LISTE de codes + libellés gérée par le client (Gérer les listes), commune à tous les standards, comme
+#               les lieux ; la valeur choisie est copiée dans l'ouvrage (une liste qui change ne renomme rien) ;
+#   « saisie » : saisie libre contrôlée par le motif (longueur exacte, caractères) ;
+#   « correspondance » : table famille → types d'équipement FIGÉE dans la charte (copiée dans l'ouvrage) ;
+#   « referentiel » / « numerotation » : code du type d'équipement du référentiel métier, numéro attribué par OGIAS.
+# Les identifiants historiques (lieu, type_ouvrage, numero_ouvrage, texte, sous_ensemble, equipement) gardent
+# exactement leur forme enregistrée : les chartes existantes se relisent et se comparent à l'identique.
+# Non retenu : la RÉVISION documentaire (elle change au fil des indices alors qu'un repère doit rester stable).
+SOURCES = {"liste": "liste de codes gérée par le client", "saisie": "saisie libre contrôlée",
+           "correspondance": "table famille → types d'équipement (figée dans la charte)",
+           "referentiel": "référentiel métier", "numerotation": "numérotation d'OGIAS"}
+_TOUS = ("lettres_chiffres", "lettres", "chiffres")
+CATALOGUE: dict[str, dict] = {
+    "lieu": {"partie": "ouvrage", "libelle": "Lieu", "longueur": (1, 8), "defaut": 4, "caracteres": _TOUS,
+             "sources": ("liste",), "liste": "lieux",
+             "aide": "commune ou site géographique (liste des lieux, commune à tous les standards)"},
+    "site": {"partie": "ouvrage", "libelle": "Site / installation", "longueur": (1, 8), "defaut": 3,
+             "caracteres": _TOUS, "sources": ("liste", "saisie"),
+             "aide": "établissement, usine ou installation qui regroupe plusieurs ouvrages"},
+    "unite": {"partie": "ouvrage", "libelle": "Unité de process", "longueur": (1, 6), "defaut": 2,
+              "caracteres": ("chiffres", "lettres_chiffres", "lettres"), "sources": ("liste", "saisie"),
+              "aide": "unité de production ou de traitement (ex. 10, 20 ; ISA-88 : unité)"},
+    "zone": {"partie": "ouvrage", "libelle": "Zone / atelier", "longueur": (1, 6), "defaut": 2,
+             "caracteres": _TOUS, "sources": ("liste", "saisie"), "aide": "zone, atelier ou bâtiment"},
+    "ligne": {"partie": "ouvrage", "libelle": "Ligne / train / file", "longueur": (1, 3), "defaut": 1,
+              "caracteres": _TOUS, "sources": ("saisie", "liste"),
+              "aide": "ligne de production, train ou file de traitement (ex. A, B, 1, 2)"},
+    "fonction": {"partie": "ouvrage", "libelle": "Fonction / procédé", "longueur": (1, 6), "defaut": 3,
+                 "caracteres": ("lettres", "lettres_chiffres"), "sources": ("liste", "saisie"),
+                 "aide": "fonction du procédé (ex. POMpage, FILtration, CHLoration)"},
+    "niveau": {"partie": "ouvrage", "libelle": "Niveau / étage", "longueur": (1, 3), "defaut": 2,
+               "caracteres": _TOUS, "sources": ("saisie", "liste"), "aide": "niveau ou étage (ex. 00, R1, SS)"},
+    "type_ouvrage": {"partie": "ouvrage", "libelle": "Type d'ouvrage", "longueur": (1, 8), "defaut": 2,
+                     "caracteres": ("lettres", "lettres_chiffres", "chiffres"), "sources": ("liste",),
+                     "liste": "types_ouvrage", "aide": "réservoir, station… (liste des types d'ouvrage)"},
+    "numero_ouvrage": {"partie": "ouvrage", "libelle": "Numéro d'ouvrage", "longueur": (1, 4), "defaut": 2,
+                       "caracteres": ("chiffres",), "sources": ("saisie",),
+                       "aide": "numéro proposé par OGIAS, unique pour un même lieu et un même type"},
+    "annee": {"partie": "ouvrage", "libelle": "Année du lot de travaux", "longueur": (2, 4), "defaut": 2,
+              "caracteres": ("chiffres",), "sources": ("saisie",),
+              "aide": "année de l'opération (2 ou 4 chiffres), fixée à la création de l'ouvrage"},
+    "texte": {"partie": "les deux", "libelle": "Texte fixe", "longueur": (1, 8), "defaut": 0,
+              "caracteres": ("lettres_chiffres",), "sources": (), "aide": "même texte pour tous les repères"},
+    "sous_ensemble": {"partie": "equipement", "libelle": "Sous-ensemble", "longueur": (1, 4), "defaut": 2,
+                      "caracteres": ("lettres_chiffres",), "sources": ("saisie",),
+                      "aide": "sous-ensemble déclaré dans l'ouvrage (ex. 11, E0)"},
+    "famille_equipement": {"partie": "equipement", "libelle": "Famille / fonction d'équipement", "longueur": (1, 4),
+                           "defaut": 1, "caracteres": ("lettres", "lettres_chiffres"),
+                           "sources": ("correspondance",),
+                           "aide": "lettre ou code de famille déduit du type (ex. P pour les pompes, V pour les vannes)"},
+    "code_equipement": {"partie": "equipement", "libelle": "Code du type d'équipement", "longueur": (2, 2),
+                        "defaut": 2, "caracteres": ("lettres_chiffres",), "sources": ("referentiel",),
+                        "aide": "code du type dans le référentiel métier (ex. PM, HV)"},
+    "numero_equipement": {"partie": "equipement", "libelle": "Numéro d'équipement", "longueur": (2, 4), "defaut": 2,
+                          "caracteres": ("chiffres",), "sources": ("numerotation",),
+                          "aide": "numéro attribué par OGIAS (01 à 99), écrit sur la longueur choisie (ex. 001)"},
+    "equipement": {"partie": "equipement", "libelle": "Code et numéro d'équipement", "longueur": (4, 4), "defaut": 4,
+                   "caracteres": ("lettres_chiffres",), "sources": ("referentiel",),
+                   "aide": "motif du référentiel métier sur 4 caractères (ex. PM01, A01P)"},
+}
+HISTORIQUES = ("lieu", "type_ouvrage", "numero_ouvrage", "texte", "sous_ensemble", "equipement")
+SEGMENTS_OUVRAGE = {k: v["libelle"] for k, v in CATALOGUE.items() if v["partie"] in ("ouvrage", "les deux")}
+SEGMENTS_EQUIPEMENT = {k: v["libelle"] for k, v in CATALOGUE.items() if v["partie"] in ("equipement", "les deux")}
+# Segments d'ouvrage dont la valeur est portée par l'ouvrage dans `Ouvrage.segments` (les historiques ont leur champ).
+SEGMENTS_LIBRES = tuple(k for k, v in CATALOGUE.items() if v["partie"] == "ouvrage" and k not in HISTORIQUES)
 SEPARATEURS = {"": "aucun", "_": "« _ »", "-": "« - »", ".": "« . »"}
-LONGUEUR_MAX_REPERE = 32
+LONGUEUR_MAX_REPERE = 32           # plafond commun (décision du 08/12) : jamais dépassé, quel que soit le standard
 
 CHARTE_OGIAS: dict = {
     "ouvrage": [{"type": "lieu", "longueur": 4, "caracteres": "lettres_chiffres"},
@@ -50,11 +123,65 @@ CHARTE_OGIAS: dict = {
     "separateur": "",
 }
 STRUCTURE = ("ouvrage", "equipement", "separateur")
+RE_TYPE_EQ = re.compile(r"[A-Z0-9]{1,4}")
+
+
+def catalogue() -> list[dict]:
+    """Catalogue des segments pour l'interface : identifiant, libellé, partie, bornes, caractères, sources, aide."""
+    return [{"type": k, "libelle": v["libelle"], "partie": v["partie"], "longueur": list(v["longueur"]),
+             "defaut": v["defaut"], "caracteres": list(v["caracteres"]), "sources": list(v["sources"]),
+             "liste": v.get("liste", f"segment:{k}" if "liste" in v["sources"] else ""), "aide": v["aide"]}
+            for k, v in CATALOGUE.items()]
+
+
+def _longueur(s, t: str):
+    from .session import RegleMetier
+    nom = CATALOGUE[t]["libelle"]
+    mini, maxi = CATALOGUE[t]["longueur"]
+    try:
+        n = int(s.get("longueur") if s.get("longueur") not in (None, "") else CATALOGUE[t]["defaut"])
+    except (TypeError, ValueError):
+        raise RegleMetier(f"{nom} : longueur en nombre entier.") from None
+    if not mini <= n <= maxi or (t == "annee" and n not in (2, 4)):
+        raise RegleMetier(f"{nom} : longueur de {mini} à {maxi}." if t != "annee" else f"{nom} : 2 ou 4 chiffres.")
+    return n
+
+
+def _correspondance(valeurs, n: int, car: str) -> list[dict]:
+    """Table famille → types d'équipement (segment « famille d'équipement »), figée dans la charte."""
+    from .session import RegleMetier
+    if not isinstance(valeurs, list) or not valeurs:
+        raise RegleMetier("Famille d'équipement : indiquez au moins une famille et les types d'équipement qu'elle "
+                          "regroupe (ex. P — Pompes : PM, SU).")
+    sortie: list[dict] = []
+    codes: set[str] = set()
+    types_vus: dict[str, str] = {}
+    for v in valeurs:
+        code = str((v or {}).get("code") or "").strip().upper()
+        if not re.fullmatch(f"[{CARACTERES[car][0]}]{{{n}}}", code):
+            raise RegleMetier(f"Famille d'équipement « {code} » : {n} {CARACTERES[car][1]} attendu(s).")
+        if code in codes:
+            raise RegleMetier(f"Famille d'équipement « {code} » déclarée deux fois.")
+        codes.add(code)
+        brut = v.get("types") or []
+        types = [str(x).strip().upper() for x in (brut.replace(",", " ").split() if isinstance(brut, str) else brut)]
+        types = [x for x in types if x]
+        for x in types:
+            if not RE_TYPE_EQ.fullmatch(x):
+                raise RegleMetier(f"Famille « {code} » : type d'équipement « {x} » mal formé (1 à 4 lettres ou chiffres).")
+            if x in types_vus:
+                raise RegleMetier(f"Le type d'équipement « {x} » est rangé dans deux familles ({types_vus[x]} et {code}).")
+            types_vus[x] = code
+        if not types:
+            raise RegleMetier(f"Famille « {code} » : indiquez les types d'équipement qu'elle regroupe (ex. PM, SU).")
+        sortie.append({"code": code, "libelle": " ".join(str(v.get("libelle") or "").split())[:60],
+                       "types": sorted(dict.fromkeys(types))})
+    return sortie
 
 
 def _segment(s, permis: dict, partie: str) -> dict:
     from .session import RegleMetier
-    t = (s or {}).get("type")
+    t = str((s or {}).get("type") or "")
     if t not in permis:
         raise RegleMetier(f"Segment inconnu dans la partie {partie}.")
     if t == "texte":
@@ -73,36 +200,68 @@ def _segment(s, permis: dict, partie: str) -> dict:
         if not 1 <= n <= 4:
             raise RegleMetier("Sous-ensemble : longueur de 1 à 4.")
         return {"type": t, "longueur": n, "caracteres": "lettres_chiffres"}
-    try:
-        n = int(s.get("longueur"))
-    except (TypeError, ValueError):
-        raise RegleMetier(f"{permis[t]} : longueur en nombre entier.") from None
-    maxi = 4 if t == "numero_ouvrage" else 8
-    if not 1 <= n <= maxi:
-        raise RegleMetier(f"{permis[t]} : longueur de 1 à {maxi}.")
-    if t == "numero_ouvrage":
+    if t in HISTORIQUES:                                 # lieu, type d'ouvrage, numéro : forme d'avant le lot O3
+        try:
+            n = int(s.get("longueur"))
+        except (TypeError, ValueError):
+            raise RegleMetier(f"{permis[t]} : longueur en nombre entier.") from None
+        maxi = 4 if t == "numero_ouvrage" else 8
+        if not 1 <= n <= maxi:
+            raise RegleMetier(f"{permis[t]} : longueur de 1 à {maxi}.")
+        if t == "numero_ouvrage":
+            return {"type": t, "longueur": n}
+        c = s.get("caracteres")
+        if c not in CARACTERES:
+            raise RegleMetier(f"{permis[t]} : caractères autorisés à préciser.")
+        return {"type": t, "longueur": n, "caracteres": c}
+    # Segments du catalogue élargi (lot O3)
+    cat = CATALOGUE[t]
+    if t == "code_equipement":
+        return {"type": t}
+    n = _longueur(s, t)
+    if t in ("numero_equipement", "annee"):
         return {"type": t, "longueur": n}
-    c = s.get("caracteres")
-    if c not in CARACTERES:
-        raise RegleMetier(f"{permis[t]} : caractères autorisés à préciser.")
-    return {"type": t, "longueur": n, "caracteres": c}
+    c = s.get("caracteres") or cat["caracteres"][0]
+    if c not in cat["caracteres"]:
+        raise RegleMetier(f"{cat['libelle']} : caractères permis : "
+                          + ", ".join(CARACTERES[x][1] for x in cat["caracteres"]) + ".")
+    if t == "famille_equipement":
+        return {"type": t, "longueur": n, "caracteres": c, "valeurs": _correspondance(s.get("valeurs"), n, c)}
+    source = s.get("source") or cat["sources"][0]
+    if source not in cat["sources"]:
+        raise RegleMetier(f"{cat['libelle']} : valeur « " + " » ou « ".join(SOURCES[x] for x in cat["sources"]) + " ».")
+    return {"type": t, "longueur": n, "caracteres": c, "source": source}
 
 
 def controler(c) -> dict:
-    """Charte contrôlée et normalisée (segments connus, longueurs, unicité), ou RegleMetier."""
+    """Charte contrôlée et normalisée (segments connus, longueurs, unicité), ou RegleMetier (message en français).
+
+    Règles (lot O3) : chaque segment, hors texte fixe, figure au plus une fois dans tout le repère ; le repère de
+    l'ouvrage contient son type ou son numéro ; celui d'un équipement contient de quoi le distinguer de façon SÛRE
+    dans l'ouvrage (« code et numéro d'équipement », ou « code du type » ET « numéro ») ; la longueur du repère,
+    calculée d'avance segment par segment, ne dépasse ni la longueur maximale de la charte ni le plafond commun
+    de 32 caractères."""
     from .session import RegleMetier
     if not isinstance(c, dict):
         raise RegleMetier("Charte de nommage attendue.")
     ouvrage = [_segment(s, SEGMENTS_OUVRAGE, "ouvrage") for s in c.get("ouvrage") or []]
     equipement = [_segment(s, SEGMENTS_EQUIPEMENT, "équipement") for s in c.get("equipement") or []]
-    for partie, liste, uniques in (("ouvrage", ouvrage, ("lieu", "type_ouvrage", "numero_ouvrage")),
-                                   ("équipement", equipement, ("sous_ensemble", "equipement"))):
-        for u in uniques:
+    for partie, liste in (("ouvrage", ouvrage), ("équipement", equipement)):
+        for u in {s["type"] for s in liste if s["type"] != "texte"}:
             if sum(s["type"] == u for s in liste) > 1:
-                raise RegleMetier(f"Partie {partie} : un seul segment « {(SEGMENTS_OUVRAGE | SEGMENTS_EQUIPEMENT)[u]} ».")
+                raise RegleMetier(f"Partie {partie} : un seul segment « {CATALOGUE[u]['libelle']} ».")
     if not any(s["type"] in ("type_ouvrage", "numero_ouvrage") for s in ouvrage):
         raise RegleMetier("Le repère de l'ouvrage doit contenir au moins le type d'ouvrage ou son numéro.")
-    if sum(s["type"] == "equipement" for s in equipement) != 1:
+    types_eq = [s["type"] for s in equipement]
+    separes = "code_equipement" in types_eq or "numero_equipement" in types_eq
+    if separes and "equipement" in types_eq:
+        raise RegleMetier("Repère de l'équipement : « Code et numéro d'équipement » contient déjà le code et le numéro ; "
+                          "ne l'associez pas à « Code du type d'équipement » ni à « Numéro d'équipement ».")
+    if separes and not {"code_equipement", "numero_equipement"} <= set(types_eq):
+        raise RegleMetier("Repère de l'équipement : « Code du type d'équipement » et « Numéro d'équipement » vont "
+                          "ensemble (la numérotation est propre à chaque type ; sans l'un des deux, deux équipements "
+                          "auraient le même repère).")
+    if not separes and types_eq.count("equipement") != 1:
         raise RegleMetier("Le repère de l'équipement doit contenir le code et le numéro d'équipement.")
     sep = c.get("separateur", "")
     if sep not in SEPARATEURS:
@@ -118,9 +277,35 @@ def controler(c) -> dict:
         raise RegleMetier("Longueur maximale du repère : de 8 à 32 caractères.")
     if maxi != LONGUEUR_MAX_REPERE:
         normale["longueur_max_repere"] = maxi
-    if len(exemple(normale)["equipement"]) > maxi:
-        raise RegleMetier(f"Repère d'équipement trop long : {maxi} caractères au plus.")
+    ex = exemple(normale)["equipement"]
+    if len(ex) > maxi:
+        raise RegleMetier(f"Repère d'équipement trop long : {maxi} caractères au plus (l'exemple {ex} en fait "
+                          f"{len(ex)}). Retirez un segment, raccourcissez-en un ou supprimez le séparateur.")
     return normale
+
+
+def bilan(c) -> list[str]:
+    """Vérifications réussies d'une charte contrôlée, en clair, pour l'aperçu du parcours de création (lot O3)."""
+    ex = exemple(c)
+    maxi = longueur_max_repere(c)
+    types = [s["type"] for s in c["equipement"]]
+    distingue = ("le code et le numéro d'équipement" if "equipement" in types
+                 else "le code du type et le numéro d'équipement")
+    lignes = [f"Repère d'équipement : {len(ex['equipement'])} caractères pour {maxi} au plus "
+              f"(plafond commun : {LONGUEUR_MAX_REPERE}).",
+              f"Repère identifiable : chaque équipement est distingué par {distingue}"
+              + (", dans son sous-ensemble." if "sous_ensemble" in types else "."),
+              "Aucun segment en double ; chaque segment a une longueur exacte (repère relisible"
+              + (" sans séparateur)." if not c.get("separateur") else ").")]
+    listes = [CATALOGUE[s["type"]]["libelle"] for s in c["ouvrage"] if s.get("source") == "liste" or
+              s["type"] in ("lieu", "type_ouvrage")]
+    if listes:
+        lignes.append("Valeurs choisies dans les listes du client : " + ", ".join(listes) + ".")
+    if c.get("separateur") in ("-", "."):
+        lignes.append(f"Attention : un nom de variable n'admet que lettres, chiffres et « _ » ; avec le séparateur "
+                      f"« {c['separateur']} », le repère ne peut entrer tel quel dans les noms (contrôle R-NOM-02). "
+                      "Préférez « _ » ou aucun séparateur.")
+    return lignes
 
 
 def longueur_max_repere(c) -> int:
@@ -139,20 +324,35 @@ def longueur_sous_ensemble(c) -> int:
     return int(s.get("longueur", 2)) if s else 2
 
 
+EXEMPLES = {"lieu": "XTSTXTST", "type_ouvrage": "RVRVRVRV", "site": "USIUSINE", "unite": "10101010",
+            "zone": "ZAZAZAZA", "ligne": "AAA", "fonction": "POMPOMPO", "niveau": "R1R"}
+
+
 def _valeur_exemple(s) -> str:
     t = s["type"]
     if t == "texte":
         return s["valeur"]
     if t == "equipement":
         return "PM01"
+    if t == "code_equipement":
+        return "PM"
+    if t == "numero_equipement":
+        return "1".zfill(s["longueur"])
+    if t == "famille_equipement":
+        return next((v["code"] for v in s.get("valeurs") or [] if "PM" in v.get("types", [])),
+                    (s.get("valeurs") or [{"code": "P" * s["longueur"]}])[0]["code"])
     if t == "numero_ouvrage":
         return "1".zfill(s["longueur"])
+    if t == "annee":
+        return "2026"[-s["longueur"]:]
     if t == "sous_ensemble":
         return "00".zfill(s.get("longueur", 2))[: s.get("longueur", 2)]
     else:
-        base = {"lieu": "XTSTXTST", "type_ouvrage": "RVRVRVRV"}[t]
+        base = EXEMPLES[t]
         if s["caracteres"] == "chiffres":
             base = "12345678"
+        elif s["caracteres"] == "lettres" and t == "unite":
+            base = "UUUUUU"
     return base[: s["longueur"]]
 
 
@@ -171,7 +371,24 @@ def motif_champ(c, champ: str) -> str | None:
     if champ == "numero_ouvrage":
         n = s["longueur"]
         return rf"(?!0{{{n}}})[0-9]{{{n}}}"
+    if champ == "annee":
+        return rf"[0-9]{{{s['longueur']}}}"
     return f"[{CARACTERES[s['caracteres']][0]}]{{{s['longueur']}}}"
+
+
+def segments_saisis(c) -> list[dict]:
+    """Segments d'ouvrage du catalogue élargi (lot O3) que la charte demande de renseigner sur la fiche de l'ouvrage :
+    [{type, libelle, motif, consigne, source, liste, longueur}] dans l'ordre de la charte. Charte d'exemple : aucun."""
+    sortie = []
+    for s in (c or {}).get("ouvrage", []):
+        if s["type"] not in SEGMENTS_LIBRES:
+            continue
+        car = "chiffres" if s["type"] == "annee" else s["caracteres"]
+        sortie.append({"type": s["type"], "libelle": CATALOGUE[s["type"]]["libelle"],
+                       "motif": motif_champ(c, s["type"]), "longueur": s["longueur"],
+                       "consigne": f"{s['longueur']} {CARACTERES[car][1]}",
+                       "source": s.get("source", "saisie"), "liste": f"segment:{s['type']}"})
+    return sortie
 
 
 def est_ogias(c) -> bool:
@@ -189,19 +406,80 @@ def de_ouvrage(ouvrage) -> dict | None:
     return c
 
 
+def famille_de(s: dict, type_eq: str) -> str:
+    """Famille d'un type d'équipement selon la table figée dans la charte ; vide si le type n'y figure pas."""
+    return next((v["code"] for v in s.get("valeurs") or [] if type_eq in v.get("types", [])), "")
+
+
+def numero_sur(numero, n: int) -> str:
+    """Numéro d'équipement écrit sur n chiffres (01 → 001) ; jamais raccourci : un numéro trop long reste entier et
+    le contrôle R-OUV-07 le signale."""
+    v = str(numero or "")
+    return str(int(v)).zfill(n) if v.isdigit() else v
+
+
+def valeur(s: dict, ouvrage, eq=None) -> str:
+    """Valeur d'un segment pour un ouvrage (et un équipement) : aucune valeur client n'est écrite ici, tout vient de
+    l'ouvrage, de l'équipement ou de la charte copiée dans l'ouvrage."""
+    t = s["type"]
+    if t == "texte":
+        return s.get("valeur", "")
+    if t == "lieu":
+        return ouvrage.lieu
+    if t == "type_ouvrage":
+        return ouvrage.code_ouvrage
+    if t == "numero_ouvrage":
+        return ouvrage.numero_ouvrage
+    if t in SEGMENTS_LIBRES:
+        return str((getattr(ouvrage, "segments", None) or {}).get(t, ""))
+    if eq is None:
+        return ""
+    if t == "sous_ensemble":
+        return getattr(eq, "sous_ensemble", "")
+    if t == "equipement":
+        return eq.code_court()
+    if t == "code_equipement":
+        return str(eq.type or "").replace("-", "")
+    if t == "numero_equipement":
+        return numero_sur(eq.numero, s["longueur"])
+    if t == "famille_equipement":
+        return famille_de(s, str(eq.type or ""))
+    return ""
+
+
 def _valeurs(c, partie: str, ouvrage, eq=None, avec_lieu=True) -> list[str]:
     valeurs = []
     for s in c[partie]:
-        t = s["type"]
-        if t == "lieu" and not avec_lieu:
+        if s["type"] == "lieu" and not avec_lieu:
             continue
-        v = {"texte": s.get("valeur", ""), "lieu": ouvrage.lieu, "type_ouvrage": ouvrage.code_ouvrage,
-             "numero_ouvrage": ouvrage.numero_ouvrage,
-             "sous_ensemble": getattr(eq, "sous_ensemble", ""),
-             "equipement": eq.code_court() if eq is not None else ""}[t]
+        v = valeur(s, ouvrage, eq)
         if v:
             valeurs.append(v)
     return valeurs
+
+
+def ecarts_segments(c, ouvrage, eq=None) -> list[str]:
+    """Segments non renseignés ou non conformes à la charte (R-OUV-07) : pour l'ouvrage (eq None, segments du
+    catalogue élargi) ou pour un équipement (famille, code, numéro). Charte d'avant le lot O3 : aucun."""
+    sortie = []
+    for s in c["ouvrage"] if eq is None else c["equipement"]:
+        t = s["type"]
+        nom = CATALOGUE[t]["libelle"]
+        if eq is None and t in SEGMENTS_LIBRES:
+            v = valeur(s, ouvrage)
+            if not v:
+                sortie.append(f"{nom} non renseigné(e) : la charte de l'ouvrage le demande.")
+            elif not conforme(motif_champ(c, t) or "", v):
+                sortie.append(f"{nom} « {v} » : {s['longueur']} "
+                              f"{CARACTERES['chiffres' if t == 'annee' else s['caracteres']][1]} attendu(s).")
+        elif eq is not None and t == "famille_equipement" and not famille_de(s, str(eq.type or "")):
+            sortie.append(f"Type {eq.type} absent de la table des familles de la charte : famille d'équipement "
+                          "inconnue, repère incomplet.")
+        elif eq is not None and t == "numero_equipement" and len(valeur(s, ouvrage, eq)) > s["longueur"]:
+            sortie.append(f"Numéro {eq.numero} : plus long que les {s['longueur']} chiffres de la charte.")
+        elif eq is not None and t == "code_equipement" and len(valeur(s, ouvrage, eq)) != CATALOGUE[t]["defaut"]:
+            sortie.append(f"Code du type {eq.type} : {CATALOGUE[t]['defaut']} caractères attendus par la charte.")
+    return sortie
 
 
 def prefixe(c, ouvrage, avec_lieu=True) -> str:
@@ -258,10 +536,17 @@ def decrire(c) -> list[str]:
             return f"texte fixe « {s['valeur']} »"
         if s["type"] == "equipement":
             return "code et numéro d'équipement (référentiel métier)"
-        nom = (SEGMENTS_OUVRAGE | SEGMENTS_EQUIPEMENT)[s["type"]].lower()
-        if s["type"] == "numero_ouvrage":
+        if s["type"] == "code_equipement":
+            return "code du type d'équipement (référentiel métier)"
+        nom = CATALOGUE[s["type"]]["libelle"].lower()
+        if s["type"] in ("numero_ouvrage", "numero_equipement", "annee"):
             return f"{nom} sur {s['longueur']} chiffre(s)"
-        return f"{nom} : {s['longueur']} {CARACTERES[s['caracteres']][1]}"
+        ligne = f"{nom} : {s['longueur']} {CARACTERES[s['caracteres']][1]}"
+        if s["type"] == "famille_equipement":
+            ligne += " (" + " · ".join(f"{v['code']} = {', '.join(v['types'])}" for v in s.get("valeurs", [])) + ")"
+        elif s.get("source"):
+            ligne += f" ({SOURCES[s['source']]})"
+        return ligne
     lignes = [*(texte(s) for s in c["ouvrage"]), *(texte(s) for s in c["equipement"]),
               f"séparateur : {SEPARATEURS[c.get('separateur', '')]}"]
     if c.get("longueur_max_repere"):
@@ -274,7 +559,8 @@ def decouper(c, ouvrage, rep: str):
 
     Renvoie (sous-ensemble, fin type+numéro sur 4 positions) ou un texte expliquant le refus. Le repère doit
     commencer par le repère de l'ouvrage. Sans séparateur, les segments sont lus par leur longueur : sous-ensemble 2,
-    texte fixe sa longueur, code et numéro d'équipement 4 (motif du référentiel métier). Sous-ensemble absent de la
+    texte fixe sa longueur, code et numéro d'équipement 4 (motif du référentiel métier) ; lot O3 : famille, code du
+    type (2) et numéro sur leur longueur, relus en type + numéro. Sous-ensemble absent de la
     charte : « 00 », simple regroupement, comme pour la charte OGIAS à 12 caractères."""
     sep = c.get("separateur", "")
     debut = prefixe(c, ouvrage)
@@ -290,7 +576,9 @@ def decouper(c, ouvrage, rep: str):
     else:
         morceaux = []
         for i, s in enumerate(segments):
-            n = (int(s.get("longueur", 2)) if s["type"] == "sous_ensemble" else len(s.get("valeur", "")) if s["type"] == "texte"
+            n = (int(s.get("longueur", 2)) if s["type"] in ("sous_ensemble", "famille_equipement", "numero_equipement")
+                 else len(s.get("valeur", "")) if s["type"] == "texte"
+                 else CATALOGUE["code_equipement"]["defaut"] if s["type"] == "code_equipement"
                  else (len(reste) if i == len(segments) - 1 else 4))
             morceaux.append(reste[:n])
             reste = reste[n:]
@@ -308,4 +596,14 @@ def decouper(c, ouvrage, rep: str):
             if not re.fullmatch(r"[A-Z0-9]{4}", m):
                 return "repère hors charte : type et numéro d'équipement sur 4 caractères attendus"
             fin = m
+    # Lot O3 : code du type et numéro en segments distincts (famille éventuelle vérifiée contre la table de la charte).
+    lus = {s["type"]: m for s, m in zip(segments, morceaux)}
+    if "code_equipement" in lus:
+        code, numero = lus["code_equipement"], lus.get("numero_equipement", "")
+        if not re.fullmatch(r"[A-Z0-9]{2}", code) or not numero.isdigit() or not 1 <= int(numero) <= 99:
+            return "repère hors charte : code du type (2 caractères) et numéro d'équipement (01 à 99) attendus"
+        fam = next((s for s in segments if s["type"] == "famille_equipement"), None)
+        if fam is not None and famille_de(fam, code) != lus["famille_equipement"]:
+            return f"repère hors charte : la famille « {lus['famille_equipement']} » ne correspond pas au type {code}"
+        fin = f"{code}{int(numero):02d}"
     return se, fin

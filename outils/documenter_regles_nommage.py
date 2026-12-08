@@ -40,6 +40,9 @@ def _exemple_variables(catalogue):
                 os.environ["SOREP_DATA_DIR"] = ancien
 
 
+PARTIES = {"ouvrage": "ouvrage", "equipement": "équipement", "les deux": "ouvrage ou équipement"}
+
+
 def generer() -> str:
     cat = Catalogue.charger(chemins.fichier_catalogue_origine())
     c = charte.CHARTE_OGIAS
@@ -59,6 +62,16 @@ def generer() -> str:
     l += [f"- {x}" for x in charte.decrire(c)]
     l += ["", f"Exemple : ouvrage **{ex['ouvrage']}**, équipement **{ex['equipement']}** "
           f"(longueur maximale d'un repère : {charte.LONGUEUR_MAX_REPERE} caractères).", ""]
+    l += ["Chaque client compose son propre format (Outils › Standards › « Nouveau standard… » › « Composer le format "
+          "du repère… ») en choisissant ses segments dans le catalogue ci-dessous, dans l'ordre voulu, avec un "
+          f"séparateur et une longueur exacte par segment ; le repère ne dépasse jamais {charte.LONGUEUR_MAX_REPERE} "
+          "caractères :", "", "| Segment | Partie | Longueur réglable | Caractères | Valeur |", "|---|---|---|---|---|"]
+    for s in charte.catalogue():
+        mini, maxi = s["longueur"]
+        l.append(f"| {s['libelle']} | {PARTIES[s['partie']]} | {mini if mini == maxi else f'{mini} à {maxi}'} | "
+                 + ", ".join(charte.CARACTERES[x][1] for x in s["caracteres"]) + " | "
+                 + (", ".join(charte.SOURCES[x] for x in s["sources"]) or "texte saisi dans la charte") + " |")
+    l += [""]
     l += ["## 2. Noms de variables", "",
           "Avec le nommage d'EXEMPLE livré, une variable se nomme **FAMILLE_REPÈRE_CODE** : la famille, le repère "
           "court de l'équipement dans l'ouvrage (sans le lieu), puis le code du signal du référentiel. Ce format, ses "

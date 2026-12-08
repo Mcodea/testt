@@ -231,6 +231,10 @@ class Ouvrage:
     referentiel: dict = field(default_factory=dict)
     # Ouvrage issu d'une duplication vers un autre référentiel : {ident_projet, fichier, referentiel, revision, le}.
     provenance: dict = field(default_factory=dict)
+    # Lot O3 (08/12/2026) : valeurs des segments du catalogue élargi que la charte de l'ouvrage demande (site, unité,
+    # zone, ligne, fonction, niveau, année : genvar/charte.py, SEGMENTS_LIBRES), {type: code}. Copiées dans l'ouvrage
+    # (une liste de valeurs qui change ne renomme rien). Vide : clé absente du fichier, écrit comme avant le lot O3.
+    segments: dict = field(default_factory=dict)
 
     # ------------------------------------------------------------ repères
     # Charte de nommage (19/11) : un ouvrage dont le standard copie une charte client fabrique ses repères selon elle ;
@@ -293,7 +297,10 @@ class Ouvrage:
 
     # ------------------------------------------------------------ fichier
     def vers_dict(self):
-        return asdict(self)
+        d = asdict(self)
+        if not d["segments"]:
+            del d["segments"]            # lot O3 : fichier d'un ouvrage sans segment élargi identique à l'octet
+        return d
 
     @classmethod
     def depuis_dict(cls, d):
@@ -1081,6 +1088,9 @@ def controler(ouvrage, catalogue, variables=None):
     if ouvrage.numero_ouvrage and not charte.conforme(charte.motif(c, "numero_ouvrage"), ouvrage.numero_ouvrage):
         err("Ouvrage", "Numéro d’ouvrage invalide : 01 à 99." if c is None else
             f"Numéro d'ouvrage selon la charte de l'ouvrage : {charte.consigne(c, 'numero_ouvrage')}.", "", "R-OUV-04")
+    if c is not None:                                # lot O3 : segments du catalogue élargi demandés par la charte
+        for probleme in charte.ecarts_segments(c, ouvrage):
+            err("Ouvrage", probleme, "", "R-OUV-07")
     codes_se = [s.code for s in ouvrage.sous_ensembles]
     motif_se, n_se = charte.motif_sous_ensemble(c), charte.longueur_sous_ensemble(c)    # lot O2 : charte du client
     for s in ouvrage.sous_ensembles:
@@ -1106,6 +1116,12 @@ def controler(ouvrage, catalogue, variables=None):
             err(rep, "Le numéro doit faire 2 chiffres (01 à 99).", eq.ident, code="R-EQ-06")
         if rep in reperes:
             err(rep, "Repère utilisé par deux équipements.", eq.ident, code="R-EQ-07")
+        if c is not None:                            # lot O3 : famille, code, numéro et longueur selon la charte
+            for probleme in charte.ecarts_segments(c, ouvrage, eq):
+                err(rep, probleme, eq.ident, code="R-OUV-07")
+            if len(rep) > charte.longueur_max_repere(c):
+                err(rep, f"Repère de {len(rep)} caractères : la charte en fixe {charte.longueur_max_repere(c)} au plus.",
+                    eq.ident, code="R-OUV-07")
         # Attributs de l'atelier (19/11, lot 4) : obligatoire sans valeur, valeur retirée de sa liste
         from . import attributs as _attributs
         from .perimetres import de_ouvrage                # lot 3 : attributs du référentiel de l'ouvrage

@@ -1,4 +1,4 @@
-# Audit d'ouverture d'OGIAS (lots O1 et O2) — du propre à un client à l'exemple
+# Audit d'ouverture d'OGIAS (lots O1 à O3) — du propre à un client à l'exemple
 
 Établi le 07/12/2026 sur le commit `7b65850`, puis mis à jour avec la neutralisation du lot O1 (même date).
 
@@ -150,6 +150,8 @@ chartes (`charte._segment`), longueur maximale d'un repère 32 (`LONGUEUR_MAX_RE
 | `tests/test_ouverture_o1.py` (nouveau) | installation neuve, installation existante, standard d'exemple, ouvrages anciens à l'octet, non-régression des motifs client | lot O1 |
 | `tests/test_standards.py` (`test_bibliotheque_initiale`) | `emplois_briques` compte aussi `nommage:nommage-exemple` | lot O2 : cinquième famille de briques, employée par le standard livré |
 | `tests/test_ouverture_o2.py` (nouveau) | empreintes de toutes les sorties (noms, contrôles, XSY, TXT, E/S, classeurs, TOPKAPI, télétransmission) de cinq ouvrages, gabarits, cibles, standards, codification | lot O2 |
+| `tests_web/test_coque_bureau.py` (`test_charte_de_nommage_construite_dans_ogias`) | la charte se compose par le parcours guidé (boutons « Suivant », « + Texte fixe ») au lieu de l'ancien formulaire d'un seul tenant ; mêmes réglages, mêmes repères et noms attendus | lot O3 : un seul parcours de création du format |
+| `tests/test_ouverture_o3.py`, `tests_web/test_format_repere.py` (nouveaux) | catalogue, validation, compatibilité à l'octet (empreintes O1 et O2), listes de valeurs, repères et noms produits, R-OUV-07, aucun renommage, import d'inventaire, limite de cible, parcours dans le navigateur | lot O3 |
 
 ## 6. Lot O2 réalisé (08/12/2026) : nommage des variables et codification réglables
 
@@ -233,3 +235,83 @@ de plafond : elles restent décrites dans le catalogue à titre d'information.
 Le libellé se règle de 10 à 60 caractères (40 par défaut, inchangé). 60 est le texte que le fichier TOPKAPI écrit déjà :
 plus aucun libellé n'y est raccourci en silence. L'avertissement TOPKAPI reste à 40. Réserve : les anciennes versions
 d'InTouch (≤ 9.x) n'acceptent que 50 caractères de commentaire (source non officielle).
+
+## 8. Lot O3 réalisé (08/12/2026) : le client compose le format de son repère
+
+Demande de l'utilisateur : dans « Nouveau standard », le client compose son format en choisissant dans une LISTE
+COMPLÈTE de segments (lieu, unité, fonction, équipement…) ; une fois défini, le format s'applique (repères, noms,
+exports).
+
+### 8.1 Catalogue des segments (`genvar/charte.py`, `CATALOGUE`)
+
+| Segment | Partie | Longueur réglable | Caractères | Valeur |
+|---|---|---|---|---|
+| Lieu | ouvrage | 1 à 8 | lettres/chiffres | liste des lieux (inchangée) |
+| Site / installation | ouvrage | 1 à 8 | au choix | liste du client ou saisie contrôlée |
+| Unité de process | ouvrage | 1 à 6 | au choix | liste ou saisie |
+| Zone / atelier | ouvrage | 1 à 6 | au choix | liste ou saisie |
+| Ligne / train / file | ouvrage | 1 à 3 | au choix | saisie ou liste |
+| Fonction / procédé | ouvrage | 1 à 6 | lettres, lettres/chiffres | liste ou saisie |
+| Niveau / étage | ouvrage | 1 à 3 | au choix | saisie ou liste |
+| Type d'ouvrage | ouvrage | 1 à 8 | au choix | liste des types (inchangée) |
+| Numéro d'ouvrage | ouvrage | 1 à 4 | chiffres | proposé par OGIAS |
+| Année du lot de travaux | ouvrage | 2 ou 4 | chiffres | saisie |
+| Texte fixe | les deux | 1 à 8 | lettres/chiffres | écrit dans la charte |
+| Sous-ensemble | équipement | 1 à 4 | lettres/chiffres | déclaré dans l'ouvrage |
+| Famille / fonction d'équipement | équipement | 1 à 4 | lettres, lettres/chiffres | table famille → types, figée dans la charte |
+| Code du type d'équipement | équipement | 2 | — | référentiel métier |
+| Numéro d'équipement | équipement | 2 à 4 | chiffres | numérotation d'OGIAS (01 → 001) |
+| Code et numéro d'équipement | équipement | 4 | — | motif du référentiel (inchangé) |
+
+Non retenu : la révision documentaire (elle change au fil des indices, un repère doit rester stable). Chaque segment a
+une longueur EXACTE : le repère se relit sans séparateur (import d'inventaire) et sa longueur se calcule d'avance.
+Les six segments historiques gardent exactement leur forme enregistrée (`HISTORIQUES`).
+
+### 8.2 Valeurs
+
+- Segments d'ouvrage élargis : valeurs portées par l'ouvrage (`Ouvrage.segments`, clé absente du fichier quand elle
+  est vide : un ouvrage existant s'écrit à l'octet comme avant). Saisies sur la fiche de l'ouvrage (création et
+  modification), contrôlées par le motif de la charte et, pour une valeur de liste, par la liste du client.
+- Listes de valeurs par segment : généralisation des lieux (`sorep_web/referentiel_ouvrage.py`, clé
+  `valeurs_segments` du fichier de l'Atelier, communes à tous les standards et référentiels comme les lieux). Clé
+  absente : listes vides, rien n'est écrit à la lecture. Gestion : « Gérer les listes » (un onglet par segment
+  employé) et import collé « CODE;Libellé » tout ou rien (`importer`, route `/api/listes-ouvrage/importer`).
+- Famille d'équipement : table famille → types d'équipement FIGÉE dans la charte (copiée dans l'ouvrage) ; changer la
+  liste commune ne renomme donc jamais un équipement. Un type absent de la table est signalé (R-OUV-07).
+
+### 8.3 Validation (`charte.controler`, messages en français)
+
+Segment inconnu, segment en double (hors texte fixe), longueur hors bornes, caractères non permis, source inconnue,
+table de familles vide ou type rangé dans deux familles ; repère identifiable : l'ouvrage contient son type ou son
+numéro, l'équipement « code et numéro » OU « code du type » ET « numéro » (jamais les deux formes à la fois) ;
+longueur de l'exemple ≤ longueur maximale de la charte ≤ 32 (plafond commun du 08/12). Bilan lisible des contrôles
+réussis (`charte.bilan`), avec un avertissement si le séparateur (« - », « . ») ne peut entrer dans un nom de
+variable (R-NOM-02). Nouvelle règle R-OUV-07 « Repère non conforme à la charte composée » : segment d'ouvrage manquant
+ou mal formé, type sans famille, numéro trop long, repère plus long que la charte.
+
+### 8.4 Compatibilité
+
+Charte d'exemple, chartes enregistrées avant O3 (normalisation identique, vérifiée), ouvrages existants : mêmes
+repères, noms et exports ; empreintes SHA-256 des lots O1 et O2 inchangées (`tests/test_ouverture_o3.py` les
+recalcule). Fichier des standards et fichier des listes relus sans écriture. Un ouvrage équipé ne change jamais de
+charte (règle du 19/11 inchangée) ; changer un segment d'un ouvrage équipé demande la même confirmation que le lieu.
+
+### 8.5 Interface
+
+Outils › Standards › « Nouveau standard… » › « Composer le format du repère… » (aussi « Nouvelle charte de
+nommage… ») : parcours en quatre étapes — segments (catalogue complet, cases à cocher, partir d'une charte existante
+ou d'un format vide), ordre et longueurs (flèches, longueur, caractères, liste ou saisie, séparateur, longueur
+maximale), listes de valeurs (aperçu des listes, import collé, table des familles), aperçu et enregistrement (nom,
+bilan des contrôles). Aperçu contrôlé par le serveur à chaque changement. À l'enregistrement, le format est retenu dans
+le standard en cours (nom et autres choix conservés). La fiche d'un ouvrage créé selon ce standard demande les
+segments du format et affiche le repère en direct.
+
+### 8.6 Restes et questions (non tranchés)
+
+- Unicité inter-ouvrages : un même lieu + type + numéro reste réservé quelle que soit la charte (décision du 19/11) ;
+  deux ouvrages RV01 de deux unités différentes ne peuvent donc pas coexister avec le même lieu. À trancher.
+- Le lieu reste obligatoire à la création, même si la charte ne le contient pas (comportement du 19/11).
+- Un séparateur « - » ou « . » produit des noms de variables refusés (R-NOM-02) : signalé, pas interdit.
+- Les segments élargis ne sont pas des champs du gabarit de nommage (`{repere}` les contient déjà).
+- La saisie champ par champ (`/api/definir`) ne couvre pas les segments élargis (la fiche les enregistre).
+- Aucune nouvelle capture du manuel PDF ; le PDF n'est pas régénéré.

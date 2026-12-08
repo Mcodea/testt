@@ -445,18 +445,21 @@ class TestCoqueBureau(ServeurNavigateur):
         selon le standard de ce client a ses repères et ses noms fabriqués selon la charte."""
         n = self.numero
         self.ouvrir('#/standards')
+        # Lot O3 : la charte se compose par le parcours guidé « Composer le format du repère » (4 étapes), qui
+        # remplace l'ancien formulaire d'un seul tenant ; mêmes réglages et même résultat attendus qu'avant.
         self.page.locator('[data-nouvelle-brique="charte"]').click()
-        self.page.locator('#brique-nom').fill(f'Charte fictive {n}')
         self.page.wait_for_function("() => document.querySelector('#charte-apercu')?.innerText.includes('XTSTRV01PM01')")
-        self.page.locator('[data-ajout="ouvrage"]').select_option('texte')
-        self.page.locator('[data-ajouter="ouvrage"]').click()
-        self.page.wait_for_function("() => document.querySelector('#charte-apercu')?.innerText.includes('Texte fixe')")
+        self.page.locator('[data-texte="ouvrage"]').click()
+        self.page.locator('#fr-suivant').click()
         self.page.locator('.std-seg[data-partie="ouvrage"][data-i="3"] [data-champ="valeur"]').fill('EAU')
         self.page.locator('.std-seg[data-partie="ouvrage"][data-i="3"] [data-bouger="-1"]').click()
         self.page.locator('#charte-separateur').select_option('_')
         self.page.wait_for_function("() => document.querySelector('#charte-apercu')?.innerText.includes('XTST_RV_EAU_01_PM01')")
-        self.assertIn('exports', self.page.locator('#charte-apercu').inner_text())
-        self.page.locator('#brique-ok').click()
+        self.page.locator('#fr-suivant').click()
+        self.page.locator('#fr-suivant').click()
+        self.page.locator('#brique-nom').fill(f'Charte fictive {n}')
+        self.page.wait_for_function("() => document.querySelector('#fr-bilan')?.innerText.includes('exports')")
+        self.page.locator('#fr-suivant').click()
         self.page.wait_for_function("t => document.querySelector('.std-bibliotheque')?.innerText.includes(t)", arg=f'Charte fictive {n}')
         b = next(x for x in self.api('/api/standards')['bibliotheque']['charte'] if x['nom'] == f'Charte fictive {n}')
         self.assertEqual(b['exemple']['equipement'], 'XTST_RV_EAU_01_PM01')

@@ -111,6 +111,12 @@ GROUPES = ("lieux", "types_ouvrage", "automates", "protocoles", "supervisions", 
 COMMUNS = ("lieux",)                                       # jamais cloisonnés par référentiel (lot 3)
 PAR_REFERENTIEL = tuple(g for g in GROUPES if g not in COMMUNS)
 FICHIER_PERIMETRE = "listes_ouvrage.json"                  # listes d'un référentiel autre que l'Atelier
+# Lot O3 (08/12/2026) : listes de valeurs PAR SEGMENT de charte (site, unité, zone, ligne, fonction, niveau, famille
+# d'équipement), généralisation des lieux. Codes + libellés gérés par le client, COMMUNS à tous les standards et à tous
+# les référentiels (comme les lieux), rangés sous la clé `valeurs_segments` du fichier de l'Atelier. Clé absente d'un
+# fichier existant : listes vides, RIEN n'est écrit à la lecture. Lieux et types d'ouvrage gardent leurs listes.
+GROUPE_SEGMENT = {"lieu": "lieux", "type_ouvrage": "types_ouvrage"}
+SEGMENTS_LISTES = tuple([*charte.SEGMENTS_LIBRES, "famille_equipement"])
 
 
 def categorie_source(valeurs, source):
@@ -160,6 +166,8 @@ def lire(referentiel=None):
         resultat["version_sources"] = valeurs.get("version_sources", 0)
         if isinstance(valeurs.get("provenance"), dict):        # lot 3 : listes copiées d'un autre périmètre
             resultat["provenance"] = valeurs["provenance"]
+        if isinstance(valeurs.get("valeurs_segments"), dict):  # lot O3 : listes par segment (absentes : vides)
+            resultat["valeurs_segments"] = valeurs["valeurs_segments"]
         a_ecrire = False
         if valeurs.get("version", 1) < VERSION:
             resultat["remplaces"] = _migrer_codes_charte(resultat["lieux"])
@@ -306,9 +314,126 @@ def _regroupement(valeur):
     return v
 
 
-def modifier(action, groupe, code="", libelle="", ancien="", regie="", referentiel=None):
+def groupe_de_segment(segment):
+    """Groupe de listes d'un segment de charte : « lieux », « types_ouvrage » ou « segment:<type> »."""
+    if segment in GROUPE_SEGMENT:
+        return GROUPE_SEGMENT[segment]
+    if segment in SEGMENTS_LISTES:
+        return f"segment:{segment}"
+    raise RegleMetier("Ce segment n'a pas de liste de valeurs.")
+
+
+def valeurs_segment(segment, referentiel=None):
+    """Codes et libellés proposés pour un segment de charte (liste commune ; lieux et types : leurs listes)."""
+    valeurs = lire(referentiel)
+    if segment in GROUPE_SEGMENT:
+        return deepcopy(valeurs[GROUPE_SEGMENT[segment]])
+    return deepcopy((valeurs.get("valeurs_segments") or {}).get(segment, []))
+
+
+def _types_famille(types):
+    brut = types if isinstance(types, str) else " ".join(map(str, types or []))
+    sortie = [x for x in brut.replace(",", " ").replace(";", " ").upper().split() if x]
+    if any(not charte.conforme(r"[A-Z0-9]{1,4}", x) for x in sortie):
+        raise RegleMetier("Types d'équipement de la famille : codes de 1 à 4 lettres ou chiffres, séparés par des espaces.")
+    return sorted(dict.fromkeys(sortie))
+
+
+def _modifier_segment(action, segment, code, libelle, ancien, types):
+    """Liste de valeurs d'un segment du catalogue élargi (commune, fichier de l'Atelier). Une valeur déjà copiée dans
+    un ouvrage n'y change jamais : retirer ou renommer une valeur ne touche aucun ouvrage."""
+    valeurs = lire()
+    tout = dict(valeurs.get("valeurs_segments") or {})
+    liste = list(tout.get(segment, []))
+    codes = [str(x.get("code", "")) for x in liste]
+    if action in ("modifier", "supprimer"):
+        if ancien not in codes:
+            raise RegleMetier("Entrée introuvable dans la liste.")
+        index = codes.index(ancien)
+        if action == "supprimer":
+            del liste[index]
+    if action in ("ajouter", "modifier"):
+        code, libelle = str(code or "").strip().upper(), " ".join(str(libelle or "").split())
+        if not charte.conforme(charte.CODE_LISTE, code):
+            raise RegleMetier("Un code contient 1 à 8 lettres majuscules ou chiffres.")
+        if not libelle or len(libelle) > 100:
+            raise RegleMetier("Le libellé contient 1 à 100 caractères.")
+        autres = [c for j, c in enumerate(codes) if action == "ajouter" or j != index]
+        if code.casefold() in (c.casefold() for c in autres):
+            raise RegleMetier(f"Le code « {code} » existe déjà dans la liste.")
+        entree = {"code": code, "libelle": libelle}
+        if segment == "famille_equipement":
+            entree["types"] = _types_famille(types)
+        if action == "ajouter":
+            liste.append(entree)
+        else:
+            liste[index] = entree
+    tout[segment] = liste
+    valeurs["valeurs_segments"] = tout
+    ecrire({k: v for k, v in valeurs.items() if k != "remplaces"})
+    return valeurs
+
+
+def importer(groupe, texte, referentiel=None):
+    """Import d'une liste de valeurs collée (une ligne par valeur : « CODE;Libellé », et pour une famille
+    d'équipement « CODE;Libellé;TYPES »). Tout ou rien : la première ligne refusée est citée, rien n'est écrit.
+    Une valeur déjà présente avec le même code est ignorée (jamais remplacée). Renvoie (valeurs, ajoutées, ignorées)."""
+    if groupe != "lieux" and not (str(groupe).startswith("segment:") and str(groupe)[8:] in SEGMENTS_LISTES):
+        raise RegleMetier("Import réservé aux lieux et aux listes des segments de charte (les autres listes : "
+                          "« Gérer les listes »).")
+    lignes = [x for x in str(texte or "").splitlines() if x.strip()]
+    if not lignes:
+        raise RegleMetier("Collez au moins une ligne « CODE;Libellé ».")
+    if len(lignes) > 500:
+        raise RegleMetier("500 lignes au plus par import.")
+    presents = {str(x.get("code", x) if isinstance(x, dict) else x).casefold()
+                for x in (lire(referentiel).get(groupe) if not str(groupe).startswith("segment:")
+                          else valeurs_segment(str(groupe)[8:]))}
+    a_ajouter, ignorees = [], 0
+    for n, ligne in enumerate(lignes, 1):
+        morceaux = [x.strip() for x in ligne.replace("\t", ";").split(";")]
+        code = morceaux[0].upper()
+        libelle = morceaux[1] if len(morceaux) > 1 and morceaux[1] else code
+        if code.casefold() in presents:
+            ignorees += 1
+            continue
+        if not charte.conforme(charte.CODE_LISTE, code):
+            raise RegleMetier(f"Ligne {n} « {ligne.strip()} » : code de 1 à 8 lettres majuscules ou chiffres attendu. "
+                              "Rien n'a été importé.")
+        presents.add(code.casefold())
+        a_ajouter.append((code, libelle, morceaux[2] if len(morceaux) > 2 else ""))
+    sauvegarde = None
+    if os.path.exists(chemin()):
+        with open(chemin(), "rb") as f:
+            sauvegarde = f.read()
+    try:
+        for code, libelle, types in a_ajouter:
+            modifier("ajouter", groupe, code, libelle, types=types, referentiel=referentiel)
+    except RegleMetier as exc:
+        if sauvegarde is None:                           # tout ou rien : aucun fichier avant l'import
+            if os.path.exists(chemin()):
+                os.unlink(chemin())
+        else:                                            # tout ou rien : le fichier d'avant est remis
+            fd, provisoire = tempfile.mkstemp(prefix=".sorep_ident_", suffix=".json", dir=os.path.dirname(chemin()))
+            with os.fdopen(fd, "wb") as f:
+                f.write(sauvegarde)
+            os.replace(provisoire, chemin())
+        raise RegleMetier(f"{exc} Rien n'a été importé.") from None
+    return lire(referentiel), len(a_ajouter), ignorees
+
+
+def modifier(action, groupe, code="", libelle="", ancien="", regie="", referentiel=None, types=""):
     """Ajoute, modifie ou supprime une valeur. Les lieux sont communs (fichier de l'Atelier) ; les autres listes
-    sont celles du périmètre `referentiel` (l'Atelier par défaut)."""
+    sont celles du périmètre `referentiel` (l'Atelier par défaut). Lot O3 : groupe « segment:<type> » = liste de
+    valeurs d'un segment de charte (commune)."""
+    if str(groupe).startswith("segment:"):
+        segment = str(groupe)[8:]
+        if segment not in SEGMENTS_LISTES:
+            raise RegleMetier("Liste inconnue.")
+        if action not in ("ajouter", "modifier", "supprimer"):
+            raise RegleMetier("Action inconnue.")
+        _modifier_segment(action, segment, code, libelle, ancien, types)
+        return lire(referentiel)
     if groupe not in GROUPES:
         raise RegleMetier("Liste inconnue.")
     if action not in ("ajouter", "modifier", "supprimer"):
@@ -400,7 +525,10 @@ def _lire_perimetre(referentiel, pour_ecrire=False):
     except perimetres.PerimetreRefuse as exc:
         raise RegleMetier(str(exc)) from None
     propres = _document(ident).get("listes", {})
-    resultat = {"version": VERSION, "lieux": lire()["lieux"], **socle()}
+    atelier = lire()
+    resultat = {"version": VERSION, "lieux": atelier["lieux"], **socle()}
+    if "valeurs_segments" in atelier:                          # lot O3 : communes, comme les lieux
+        resultat["valeurs_segments"] = atelier["valeurs_segments"]
     for groupe in PAR_REFERENTIEL:
         if isinstance(propres.get(groupe), list):
             resultat[groupe] = deepcopy(propres[groupe])

@@ -1756,19 +1756,28 @@ function modaleAssistantModele(recharger) {
     } catch (e) { toast(e.message, true); }
   };
 }
-function modaleStandard(d, sel, agir) {
+function modaleStandard(d, sel, agir, pre = {}) {
+  const retenu = f => pre[f] || (sel && sel.briques[f]?.ident);
   const choix = (f, nom) => `<label for="std-${f}">${esc(nom)}</label><select id="std-${f}">${(d.bibliotheque[f] || []).map(b =>
-    `<option value="${esc(b.ident)}" ${sel && sel.briques[f]?.ident === b.ident ? "selected" : ""}>${esc(b.nom)}</option>`).join("")}</select>`;
+    `<option value="${esc(b.ident)}" ${retenu(f) === b.ident ? "selected" : ""}>${esc(b.nom)}</option>`).join("")}</select>`;
   const m = ouvrirModale(`<div class="boite-tete"><h2>${sel ? `Nouvelle version de « ${esc(sel.nom)} »` : "Nouveau standard d'ingénierie"}</h2>
     <p>${sel ? `La version ${esc(String(sel.version + 1))} remplace la version ${esc(String(sel.version))} pour les prochains ouvrages. Les ouvrages déjà créés gardent leurs réglages ; OGIAS leur signale l'évolution.`
       : "Choisissez une brique par famille. Le référentiel métier n'a qu'une brique : la bibliothèque publiée de l'atelier."}</p></div>
     <div class="boite-corps std-formulaire">
-     ${sel ? "" : `<label for="std-nom">Nom du standard</label><input id="std-nom" maxlength="60" placeholder="Ex. Client B">`}
-     <label for="std-description">Description</label><input id="std-description" maxlength="400" value="${esc(sel?.description || "")}">
-     ${choix("charte", "Charte de nommage")}${choix("adressage", "Plan d'adressage")}${choix("outils", "Chaîne d'outils")}${choix("nommage", "Nommage des variables")}
-     ${sel ? `<label for="std-motif">Motif de la nouvelle version</label><input id="std-motif" maxlength="200">` : ""}
+     ${sel ? "" : `<label for="std-nom">Nom du standard</label><input id="std-nom" maxlength="60" placeholder="Ex. Client B" value="${esc(pre.nom || "")}">`}
+     <label for="std-description">Description</label><input id="std-description" maxlength="400" value="${esc(pre.description ?? sel?.description ?? "")}">
+     ${choix("charte", "Charte de nommage (format du repère)")}
+     <div class="std-composer"><button type="button" id="std-composer">Composer le format du repère…</button>
+      <span class="aide">Choisissez vos segments (lieu, site, unité, fonction, équipement…), leur ordre et leur longueur : le format créé est retenu ici.</span></div>
+     ${choix("adressage", "Plan d'adressage")}${choix("outils", "Chaîne d'outils")}${choix("nommage", "Nommage des variables")}
+     ${sel ? `<label for="std-motif">Motif de la nouvelle version</label><input id="std-motif" maxlength="200" value="${esc(pre.motif || "")}">` : ""}
     </div>
     <div class="boite-pied"><button type="button" data-fermer>Annuler</button><button type="button" class="prim" id="std-ok">${sel ? "Créer la version" : "Créer le standard"}</button></div>`);
+  const garder = () => ({nom: m.querySelector("#std-nom")?.value || "", description: m.querySelector("#std-description").value,
+    motif: m.querySelector("#std-motif")?.value || "", ...Object.fromEntries(["charte", "adressage", "outils", "nommage"].map(f => [f, m.querySelector(`#std-${f}`).value]))});
+  m.querySelector("#std-composer").onclick = () => { const g = garder();
+    modaleFormatRepere(d, (r, brique) => modaleStandard(r, sel && r.standards.find(s => s.ident === sel.ident), agir, {...g, charte: brique}),
+                       () => modaleStandard(d, sel, agir, g)); };
   m.querySelector("#std-ok").onclick = () => {
     const corps = {choix: {charte: m.querySelector("#std-charte").value, adressage: m.querySelector("#std-adressage").value, outils: m.querySelector("#std-outils").value, nommage: m.querySelector("#std-nommage").value},
                    description: m.querySelector("#std-description").value};
@@ -1777,7 +1786,7 @@ function modaleStandard(d, sel, agir) {
   };
 }
 function modaleBrique(d, famille, agir) {
-  if (famille === "charte") return modaleCharte(d, agir);
+  if (famille === "charte") return modaleFormatRepere(d, () => { fermerModale(); vueStandards(); });
   if (famille === "nommage") return modaleNommage(d, agir);
   const corps = famille === "adressage"
     ? `<label for="brique-nom">Nom du plan d'adressage</label><input id="brique-nom" maxlength="60">
@@ -1873,65 +1882,159 @@ function modaleNommage(d, agir) {
     agir({action: "brique", famille: "nommage", nom, contenu: lire()}, `« ${nom.trim()} » ajouté à la bibliothèque.`);
   };
 }
-function modaleCharte(d, agir) {
+/* Lot O3 (08/12/2026) : « Composer le format du repère », parcours guidé en quatre étapes. Le client choisit ses
+   segments dans le catalogue complet (lieu, site, unité, zone, ligne, fonction, niveau, type et numéro d'ouvrage,
+   année, sous-ensemble, famille, code et numéro d'équipement, texte fixe), les ordonne, règle longueurs et
+   séparateur, renseigne les listes de valeurs, puis enregistre. L'aperçu est calculé et contrôlé par le serveur à
+   chaque changement ; rien n'est écrit avant « Enregistrer le format » (sauf les listes importées, communes). Aucun
+   ouvrage n'est touché : un ouvrage garde la charte copiée à sa création. */
+function modaleFormatRepere(d, apres, annuler) {
   const meta = d.charte_meta, chartes = d.bibliotheque.charte || [];
+  const cat = Object.fromEntries((meta.catalogue || []).map(s => [s.type, s]));
+  const ETAPES = ["Segments", "Ordre et longueurs", "Listes de valeurs", "Aperçu et enregistrement"];
   const copie = c => JSON.parse(JSON.stringify({ouvrage: c.ouvrage, equipement: c.equipement, separateur: c.separateur || "", longueur_max_repere: c.longueur_max_repere || meta.longueur_max}));
-  let etat = copie(chartes[0]);
-  const optionsCar = v => Object.entries(meta.caracteres).map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("");
-  const ligne = (partie, s, i, n) => {
-    const noms = partie === "ouvrage" ? meta.segments_ouvrage : meta.segments_equipement;
-    const reglage = s.type === "texte" ? `<input data-champ="valeur" value="${esc(s.valeur || "")}" maxlength="8" aria-label="Texte fixe">`
-      : s.type === "equipement" ? `<span class="aide">motif du référentiel métier (ex. PM01)</span>`
-      : `<input data-champ="longueur" inputmode="numeric" value="${esc(String(s.longueur ?? ""))}" aria-label="Longueur ${esc(noms[s.type])}" class="std-court">
-         ${s.type === "numero_ouvrage" ? '<span class="aide">chiffres</span>' : `<select data-champ="caracteres" aria-label="Caractères ${esc(noms[s.type])}">${optionsCar(s.caracteres)}</select>`}`;
-    return `<li class="std-seg" data-partie="${partie}" data-i="${i}"><b>${esc(noms[s.type])}</b><span class="std-seg-reglage">${reglage}</span>
-      <span class="std-seg-actions"><button type="button" class="icone" data-bouger="-1" ${i ? "" : "disabled"} aria-label="Monter ${esc(noms[s.type])}">↑</button><button type="button" class="icone" data-bouger="1" ${i < n - 1 ? "" : "disabled"} aria-label="Descendre ${esc(noms[s.type])}">↓</button><button type="button" class="icone" data-retirer aria-label="Retirer ${esc(noms[s.type])}">${V31.icon("close", 14)}</button></span></li>`;
+  let depart = chartes[0]?.ident || "", etat = copie(chartes[0] || {ouvrage: [], equipement: [], separateur: ""}), etape = 0, nom = "", listes = null, dernier = null;
+  const partieDe = type => cat[type].partie === "equipement" ? "equipement" : "ouvrage";
+  const neuf = (type) => {
+    const s = cat[type];
+    if (type === "texte") return {type, valeur: ""};
+    if (type === "equipement" || type === "code_equipement") return {type};
+    if (type === "numero_ouvrage" || type === "numero_equipement" || type === "annee") return {type, longueur: s.defaut};
+    if (type === "famille_equipement") return {type, longueur: s.defaut, caracteres: s.caracteres[0], valeurs: (listes?.valeurs_segments?.famille_equipement || []).map(v => ({...v}))};
+    if (type === "sous_ensemble") return {type, longueur: s.defaut};
+    if (type === "lieu" || type === "type_ouvrage") return {type, longueur: s.defaut, caracteres: s.caracteres[0]};
+    return {type, longueur: s.defaut, caracteres: s.caracteres[0], source: s.sources[0]};
   };
-  const partie = (cle, titre, noms) => `<fieldset class="std-partie"><legend>${titre}</legend><ol>${etat[cle].map((s, i) => ligne(cle, s, i, etat[cle].length)).join("")}</ol>
-    <div class="boutons-ligne"><select data-ajout="${cle}" aria-label="Segment à ajouter (${titre})">${Object.entries(noms).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select><button type="button" data-ajouter="${cle}">Ajouter le segment</button></div></fieldset>`;
-  const m = ouvrirModale(`<div class="boite-tete"><h2>Nouvelle charte de nommage</h2>
-    <p>Décrivez le repère du client segment par segment, dans l'ordre. La charte rejoint la bibliothèque ; elle ne se modifie plus ensuite. Aucun ouvrage n'est touché.</p></div>
-    <div class="boite-corps std-formulaire std-charte">
-     <label for="brique-nom">Nom de la charte</label><input id="brique-nom" maxlength="60" placeholder="Ex. Charte client B">
-     <label for="charte-depart">Partir de</label><select id="charte-depart">${chartes.map(b => `<option value="${esc(b.ident)}">${esc(b.nom)}</option>`).join("")}</select>
-     <div id="charte-parties"></div>
-     <label for="charte-separateur">Séparateur entre les segments</label><select id="charte-separateur">${Object.entries(meta.separateurs).map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join("")}</select>
-     <label for="charte-longueur-max">Longueur maximale du repère</label><input id="charte-longueur-max" inputmode="numeric" class="std-court">
-     <div id="charte-apercu" class="std-apercu" aria-live="polite"></div>
-    </div>
-    <div class="boite-pied"><button type="button" data-fermer>Annuler</button><button type="button" class="prim" id="brique-ok">Ajouter à la bibliothèque</button></div>`, true);
-  const zoneApercu = m.querySelector("#charte-apercu");
+  const present = type => [...etat.ouvrage, ...etat.equipement].some(s => s.type === type);
+  const nomSeg = s => cat[s.type]?.libelle || s.type;
+  const opts = (liste, v, libelle) => liste.map(k => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(libelle(k))}</option>`).join("");
+  const m = ouvrirModale(`<div class="boite-tete"><h2>Composer le format du repère</h2>
+    <p>Le format (charte de nommage) fixe comment se codifient vos ouvrages et vos équipements. Il rejoint la bibliothèque et ne se modifie plus ensuite ; aucun ouvrage existant n'est touché.</p>
+    <ol class="fr-etapes" aria-label="Étapes">${ETAPES.map((e, i) => `<li data-etape="${i}"><span class="fr-num">${i + 1}</span>${esc(e)}</li>`).join("")}</ol></div>
+    <div class="boite-corps std-formulaire std-charte fr-corps"><div id="fr-etape"></div></div>
+    <div id="charte-apercu" class="std-apercu fr-apercu" aria-live="polite"></div>
+    <div class="boite-pied"><button type="button" id="fr-annuler">Annuler</button><span class="fr-espace"></span><button type="button" id="fr-precedent">Précédent</button><button type="button" class="prim" id="fr-suivant">Suivant</button></div>`, true);
+  const zone = m.querySelector("#fr-etape"), zoneApercu = m.querySelector("#charte-apercu");
   let minuterie;
   const apercu = () => { clearTimeout(minuterie); minuterie = setTimeout(async () => {
-    try { const r = await api("/api/standards/charte-apercu", {charte: etat});
+    try { const r = await api("/api/standards/charte-apercu", {charte: etat}); dernier = r;
       zoneApercu.innerHTML = r.erreur ? `<p class="std-erreur">${esc(r.erreur)}</p>`
-        : `<p>Repère d'ouvrage : <span class="mono">${esc(r.exemple.ouvrage)}</span> · repère d'équipement : <span class="mono">${esc(r.exemple.equipement)}</span> <span class="aide">(${r.exemple.equipement.length} / ${r.longueur_max || meta.longueur_max} caractères, exemple fictif)</span></p>
-           ${r.ogias ? "<p class=\"aide\">Structure de la charte OGIAS.</p>" : `<p class="std-evolue">${esc(r.avis)}</p>`}`; }
-    catch (e) { zoneApercu.textContent = e.message; } }, 150); };
-  const rendreParties = () => {
-    m.querySelector("#charte-parties").innerHTML = partie("ouvrage", "Repère de l'ouvrage", meta.segments_ouvrage) + partie("equipement", "Suite du repère pour un équipement", meta.segments_equipement);
-    m.querySelector("#charte-separateur").value = etat.separateur;
-    m.querySelector("#charte-longueur-max").value = etat.longueur_max_repere;
+        : `<p class="fr-repere"><span>Ouvrage <b class="mono">${esc(r.exemple.ouvrage)}</b></span><span>Équipement <b class="mono">${esc(r.exemple.equipement)}</b></span>
+             <span class="aide">${r.exemple.equipement.length} / ${r.longueur_max || meta.longueur_max} caractères · exemple fictif</span></p>`;
+      m.querySelector("#fr-suivant").disabled = etape === 3 && !!r.erreur;
+      if (etape === 3) rendreFin(); }
+    catch (e) { zoneApercu.textContent = e.message; } }, 120); };
+  // Étape 1 : choisir les segments dans le catalogue
+  const carte = s => `<label class="fr-carte"><input type="checkbox" data-segment="${esc(s.type)}" ${present(s.type) ? "checked" : ""}>
+      <span><b>${esc(s.libelle)}</b><small>${esc(s.aide)}</small></span></label>`;
+  const etape1 = () => `<label for="charte-depart">Partir de</label><select id="charte-depart">${chartes.map(b => `<option value="${esc(b.ident)}" ${b.ident === depart ? "selected" : ""}>${esc(b.nom)}</option>`).join("")}<option value="" ${depart ? "" : "selected"}>— Format vide —</option></select>
+    <div class="fr-catalogue">
+     <fieldset class="std-partie"><legend>Repère de l'ouvrage</legend>${meta.catalogue.filter(s => s.partie === "ouvrage").map(carte).join("")}</fieldset>
+     <fieldset class="std-partie"><legend>Suite du repère pour un équipement</legend>${meta.catalogue.filter(s => s.partie === "equipement").map(carte).join("")}</fieldset></div>
+    <div class="boutons-ligne"><button type="button" data-texte="ouvrage">+ Texte fixe dans l'ouvrage</button><button type="button" data-texte="equipement">+ Texte fixe dans l'équipement</button>
+     <span class="aide">${etat.ouvrage.concat(etat.equipement).filter(s => s.type === "texte").length} texte(s) fixe(s)</span></div>`;
+  // Étape 2 : ordre, longueurs, caractères, source, séparateur
+  const ligne = (partie, s, i, n) => {
+    const c = cat[s.type] || {caracteres: [], sources: [], longueur: [1, 8]};
+    const [mini, maxi] = c.longueur;
+    const reglage = s.type === "texte" ? `<input data-champ="valeur" value="${esc(s.valeur || "")}" maxlength="8" aria-label="Texte fixe" placeholder="1 à 8 car.">`
+      : (s.type === "equipement" || s.type === "code_equipement") ? `<span class="aide">référentiel métier (ex. ${s.type === "equipement" ? "PM01" : "PM"})</span>`
+      : `<input data-champ="longueur" inputmode="numeric" value="${esc(String(s.longueur ?? ""))}" aria-label="Longueur ${esc(nomSeg(s))}" class="std-court" title="${mini} à ${maxi}"><span class="aide">car. (${mini}–${maxi})</span>
+         ${c.caracteres.length > 1 ? `<select data-champ="caracteres" aria-label="Caractères ${esc(nomSeg(s))}">${opts(c.caracteres, s.caracteres, k => meta.caracteres[k])}</select>` : `<span class="aide">${esc(meta.caracteres[c.caracteres[0]] || "")}</span>`}
+         ${s.source && c.sources.length > 1 ? `<select data-champ="source" aria-label="Valeur ${esc(nomSeg(s))}">${opts(c.sources, s.source, k => k === "liste" ? "liste de codes" : "saisie libre")}</select>` : ""}`;
+    return `<li class="std-seg" data-partie="${partie}" data-i="${i}"><b>${esc(nomSeg(s))}</b><span class="std-seg-reglage">${reglage}</span>
+      <span class="std-seg-actions"><button type="button" class="icone" data-bouger="-1" ${i ? "" : "disabled"} aria-label="Monter ${esc(nomSeg(s))}">↑</button><button type="button" class="icone" data-bouger="1" ${i < n - 1 ? "" : "disabled"} aria-label="Descendre ${esc(nomSeg(s))}">↓</button><button type="button" class="icone" data-retirer aria-label="Retirer ${esc(nomSeg(s))}">${V31.icon("close", 14)}</button></span></li>`;
+  };
+  const partie = (cle, titre) => `<fieldset class="std-partie"><legend>${titre}</legend>${etat[cle].length ? `<ol>${etat[cle].map((s, i) => ligne(cle, s, i, etat[cle].length)).join("")}</ol>` : `<p class="aide">Aucun segment : revenez à l'étape 1.</p>`}</fieldset>`;
+  const etape2 = () => `${partie("ouvrage", "Repère de l'ouvrage, dans l'ordre")}${partie("equipement", "Suite du repère pour un équipement, dans l'ordre")}
+    <div class="fr-reglages"><label for="charte-separateur">Séparateur entre les segments</label><select id="charte-separateur">${Object.entries(meta.separateurs).map(([k, l]) => `<option value="${esc(k)}" ${k === etat.separateur ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+     <label for="charte-longueur-max">Longueur maximale du repère (8 à ${meta.longueur_max})</label><input id="charte-longueur-max" inputmode="numeric" class="std-court" value="${esc(String(etat.longueur_max_repere ?? meta.longueur_max))}"></div>`;
+  // Étape 3 : listes de valeurs des segments qui en ont une
+  const etape3 = () => {
+    const avecListe = [...etat.ouvrage, ...etat.equipement].filter(s => s.source === "liste" || ["lieu", "type_ouvrage", "famille_equipement"].includes(s.type));
+    if (!avecListe.length) return `<p>Aucun segment de ce format ne prend sa valeur dans une liste : rien à préparer. Les valeurs en saisie libre se renseignent sur la fiche de chaque ouvrage, contrôlées par le format.</p>`;
+    if (!listes) return `<p class="aide">Chargement des listes…</p>`;
+    return avecListe.map(s => {
+      if (s.type === "famille_equipement") {
+        const texte = (s.valeurs || []).map(v => `${v.code};${v.libelle || ""};${(v.types || []).join(" ")}`).join("\n");
+        return `<section class="fr-liste"><h3>${esc(nomSeg(s))}</h3><p class="aide">Une ligne par famille : CODE;Libellé;types d'équipement du référentiel (ex. <span class="mono">P;Pompes;PM SU</span>). La table est figée dans le format : un ouvrage ne change jamais de famille en silence.</p>
+          <textarea id="fr-familles" rows="5" class="mono" aria-label="Familles d'équipement">${esc(texte)}</textarea>
+          ${(listes.valeurs_segments?.famille_equipement || []).length ? `<button type="button" id="fr-familles-commune">Reprendre la liste commune (${listes.valeurs_segments.famille_equipement.length})</button>` : ""}</section>`;
+      }
+      const groupe = s.type === "lieu" ? "lieux" : s.type === "type_ouvrage" ? "types_ouvrage" : `segment:${s.type}`;
+      const valeurs = s.type === "lieu" ? listes.lieux : s.type === "type_ouvrage" ? listes.types_ouvrage : (listes.valeurs_segments?.[s.type] || []);
+      const nonConformes = valeurs.filter(v => s.longueur && String(v.code).length !== +s.longueur).length;
+      return `<section class="fr-liste"><h3>${esc(nomSeg(s))} <span class="aide">${valeurs.length} valeur(s) dans la liste commune</span></h3>
+        ${valeurs.length ? `<p class="mono fr-valeurs">${valeurs.slice(0, 12).map(v => esc(v.code) + (v.libelle ? " — " + esc(v.libelle) : "")).join(" · ")}${valeurs.length > 12 ? " …" : ""}</p>` : ""}
+        ${nonConformes ? `<p class="std-evolue">${nonConformes} code(s) n'ont pas ${esc(String(s.longueur))} caractères : ils seront refusés sur la fiche d'un ouvrage de ce format.</p>` : ""}
+        ${s.type === "type_ouvrage" ? `<p class="aide">Les types d'ouvrage se gèrent dans « Gérer les listes » de la fiche ouvrage.</p>`
+          : `<label for="fr-import-${esc(s.type)}">Ajouter des valeurs (une ligne « CODE;Libellé », copier-coller depuis Excel accepté)</label>
+             <textarea id="fr-import-${esc(s.type)}" rows="3" class="mono" placeholder="${esc("X".repeat(+s.longueur || 2))};Libellé"></textarea>
+             <button type="button" data-importer="${esc(groupe)}" data-zone="fr-import-${esc(s.type)}">Importer dans la liste</button>`}</section>`;
+    }).join("");
+  };
+  // Étape 4 : nom, bilan des contrôles, enregistrement
+  const rendreFin = () => { const z = m.querySelector("#fr-bilan"); if (!z || !dernier) return;
+    z.innerHTML = dernier.erreur ? `<p class="std-erreur">À corriger avant d'enregistrer : ${esc(dernier.erreur)}</p>`
+      : `<ul class="fr-bilan">${(dernier.bilan || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul><h3>Format</h3><ul class="std-segments">${(dernier.description || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+         ${dernier.avis ? `<p class="std-evolue">${esc(dernier.avis)}</p>` : ""}`; };
+  const etape4 = () => `<label for="brique-nom">Nom du format</label><input id="brique-nom" maxlength="60" placeholder="Ex. Codification client B" value="${esc(nom)}">
+    <div id="fr-bilan" aria-live="polite"></div>`;
+  const rendre = () => {
+    m.querySelectorAll("[data-etape]").forEach(li => { const i = +li.dataset.etape; li.classList.toggle("fait", i < etape); li.classList.toggle("en-cours", i === etape);
+      if (i === etape) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); });
+    zone.innerHTML = `<h3 class="fr-titre">Étape ${etape + 1} sur 4 : ${esc(ETAPES[etape])}</h3>` + [etape1, etape2, etape3, etape4][etape]();
+    m.querySelector("#fr-precedent").disabled = etape === 0;
+    const suivant = m.querySelector("#fr-suivant");
+    suivant.textContent = etape === 3 ? "Enregistrer le format" : "Suivant";
+    suivant.id = "fr-suivant"; suivant.toggleAttribute("data-enregistrer", etape === 3);
+    brancher(); apercu();
+  };
+  const brancher = () => {
+    const choixDepart = m.querySelector("#charte-depart");
+    if (choixDepart) choixDepart.onchange = ev => { depart = ev.target.value; const b = chartes.find(x => x.ident === depart); etat = b ? copie(b) : {ouvrage: [], equipement: [], separateur: etat.separateur, longueur_max_repere: meta.longueur_max}; rendre(); };
+    m.querySelectorAll("[data-segment]").forEach(cb => cb.onchange = () => {
+      const type = cb.dataset.segment, cle = partieDe(type);
+      // Nouveau segment rangé à sa place habituelle (ordre du catalogue), puis librement déplaçable à l'étape 2.
+      const rang = x => meta.catalogue.findIndex(s => s.type === x);
+      const ici = etat[cle].findIndex(s => s.type !== "texte" && rang(s.type) > rang(type));
+      if (cb.checked) etat[cle].splice(ici < 0 ? etat[cle].length : ici, 0, neuf(type)); else etat[cle] = etat[cle].filter(s => s.type !== type);
+      apercu(); });
+    m.querySelectorAll("[data-texte]").forEach(b => b.onclick = () => { etat[b.dataset.texte].push({type: "texte", valeur: "X"}); rendre(); });
     m.querySelectorAll(".std-seg").forEach(li => {
       const liste = etat[li.dataset.partie], i = +li.dataset.i;
       li.querySelectorAll("[data-champ]").forEach(ch => ch.oninput = ch.onchange = () => { liste[i][ch.dataset.champ] = ch.value; apercu(); });
-      li.querySelectorAll("[data-bouger]").forEach(b => b.onclick = () => { const j = i + +b.dataset.bouger; [liste[i], liste[j]] = [liste[j], liste[i]]; rendreParties(); });
-      li.querySelector("[data-retirer]").onclick = () => { liste.splice(i, 1); rendreParties(); };
+      li.querySelectorAll("[data-bouger]").forEach(b => b.onclick = () => { const j = i + +b.dataset.bouger; [liste[i], liste[j]] = [liste[j], liste[i]]; rendre(); });
+      li.querySelector("[data-retirer]").onclick = () => { liste.splice(i, 1); rendre(); };
     });
-    m.querySelectorAll("[data-ajouter]").forEach(b => b.onclick = () => {
-      const type = m.querySelector(`[data-ajout="${b.dataset.ajouter}"]`).value;
-      etat[b.dataset.ajouter].push(type === "texte" ? {type, valeur: ""} : type === "equipement" ? {type} : type === "numero_ouvrage" ? {type, longueur: 2} : {type, longueur: 2, caracteres: "lettres"});
-      rendreParties(); });
-    apercu();
+    const sep = m.querySelector("#charte-separateur"); if (sep) sep.onchange = ev => { etat.separateur = ev.target.value; apercu(); };
+    const lg = m.querySelector("#charte-longueur-max"); if (lg) lg.oninput = ev => { etat.longueur_max_repere = ev.target.value; apercu(); };
+    const fam = m.querySelector("#fr-familles"), segFam = etat.equipement.find(s => s.type === "famille_equipement");
+    if (fam) fam.oninput = () => { segFam.valeurs = fam.value.split(/\r?\n/).filter(x => x.trim()).map(x => { const [code, libelle, types] = x.split(/;|\t/).map(y => (y || "").trim());
+      return {code, libelle: libelle || "", types: types || ""}; }); apercu(); };
+    const famC = m.querySelector("#fr-familles-commune");
+    if (famC) famC.onclick = () => { segFam.valeurs = listes.valeurs_segments.famille_equipement.map(v => ({...v})); rendre(); };
+    m.querySelectorAll("[data-importer]").forEach(b => b.onclick = async () => {
+      const texte = m.querySelector("#" + b.dataset.zone).value;
+      try { const r = await api("/api/listes-ouvrage/importer", {groupe: b.dataset.importer, texte}); listes = r; E.listes = r;
+        toast(`${r.ajoutees} valeur(s) ajoutée(s) à la liste${r.ignorees ? `, ${r.ignorees} déjà présente(s)` : ""}.`); rendre(); }
+      catch (e) { toast(e.message, true); } });
+    const champNom = m.querySelector("#brique-nom"); if (champNom) champNom.oninput = () => { nom = champNom.value; };
   };
-  m.querySelector("#charte-depart").onchange = ev => { etat = copie(chartes.find(b => b.ident === ev.target.value)); rendreParties(); };
-  m.querySelector("#charte-separateur").onchange = ev => { etat.separateur = ev.target.value; apercu(); };
-  m.querySelector("#charte-longueur-max").oninput = ev => { etat.longueur_max_repere = ev.target.value; apercu(); };
-  rendreParties();
-  m.querySelector("#brique-ok").onclick = () => {
-    const nom = m.querySelector("#brique-nom").value;
-    agir({action: "brique", famille: "charte", nom, contenu: etat}, `« ${nom.trim()} » ajoutée à la bibliothèque.`);
+  const enregistrer = async () => {
+    try { const r = await api("/api/standards/action", {action: "brique", famille: "charte", nom, contenu: etat});
+      const fam = etat.equipement.find(s => s.type === "famille_equipement");
+      if (fam && (fam.valeurs || []).length)        // familles reprises dans la liste commune (réutilisables), jamais remplacées
+        try { await api("/api/listes-ouvrage/importer", {groupe: "segment:famille_equipement", texte: fam.valeurs.map(v => `${v.code};${v.libelle || v.code};${Array.isArray(v.types) ? v.types.join(" ") : v.types}`).join("\n")}); } catch (_) { /* liste commune facultative */ }
+      E.standards = r; vueStandards(); toast(`Format « ${nom.trim()} » ajouté à la bibliothèque.`);       // l'avis « charte du client » est déjà montré à l'étape 4
+      apres(r, r.brique); }
+    catch (e) { toast(e.message, true); }
   };
+  m.querySelector("#fr-precedent").onclick = () => { if (etape > 0) { etape--; rendre(); } };
+  m.querySelector("#fr-suivant").onclick = () => { if (etape < 3) { etape++; if (etape === 2 && !listes) api("/api/listes-ouvrage").then(r => { listes = r; if (etape === 2) rendre(); }).catch(e => toast(e.message, true)); rendre(); } else enregistrer(); };
+  m.querySelector("#fr-annuler").onclick = () => { if (annuler) annuler(); else fermerModale(); };
+  api("/api/listes-ouvrage").then(r => { listes = r; }).catch(() => {});
+  rendre();
 }
 async function choixStandard(c) {
   const s = c.querySelector("#standard-choix"); if (!s) return;
@@ -2061,8 +2164,8 @@ function charteCourante() {
   return {charte: o.charte_client || null, motifs: o.charte_motifs, nom: o.charte_client?.nom || ""};
 }
 const selonMotif = (motif, valeur) => new RegExp(`^(?:${motif})$`).test(valeur || "");
-function repereSelon(ch, lieu, code, numero, avecEquipement) {
-  const v = s => ({lieu, type_ouvrage: code, numero_ouvrage: numero, texte: s.valeur, sous_ensemble: "00", equipement: "PM01"})[s.type];
+function repereSelon(ch, lieu, code, numero, avecEquipement, segments = {}) {
+  const v = s => ({lieu, type_ouvrage: code, numero_ouvrage: numero, texte: s.valeur, sous_ensemble: "00", equipement: "PM01"})[s.type] ?? segments[s.type];
   return [...ch.ouvrage, ...(avecEquipement ? ch.equipement : [])].map(v).filter(Boolean).join(ch.separateur || "");
 }
 function detailOuvrage(c) {
@@ -2078,6 +2181,12 @@ function detailOuvrage(c) {
   // Fiche enregistrée et complète : repliée sur une ligne de résumé pour laisser la place aux équipements.
   // Elle reste dépliée si elle est incomplète, modifiée et non enregistrée, ou si l'utilisateur l'a ouverte.
   const ficheOuverte = o.en_conception || E.ficheDirty || !okLieu || !okCode || E.ficheOuverte === true;
+  // Lot O3 : segments élargis demandés par la charte (site, unité, zone, ligne, fonction, niveau, année).
+  const segsCharte = cc.motifs.segments || [], valSegs = i.segments || {};
+  const champSegment = sg => sg.source === "liste"
+    ? selectListe(`seg-${sg.type}`, `${sg.libelle} *`, valSegs[sg.type] || "", (l.valeurs_segments || {})[sg.type] || [], `— ${sg.libelle} (${sg.consigne}) —`)
+    : `<label for="seg-${esc(sg.type)}">${esc(sg.libelle)} *</label><input id="seg-${esc(sg.type)}" data-champ="seg" value="${esc(valSegs[sg.type] || "")}" maxlength="${sg.longueur}" placeholder="${esc(sg.consigne)}">`;
+  const champsSegments = segsCharte.map(sg => `<div class="creation-champ">${champSegment(sg)}</div>`).join("");
   const ancienType = i.code_ouvrage && !typeActuel ? `<option value="${esc(i.code_ouvrage)}" selected>${esc(i.code_ouvrage)} — ${esc(i.type_ouvrage || "Ancien type hors référentiel")}</option>` : "";
   c.innerHTML = `<div class="fil">${esc(o.prefixe || "Nouvel ouvrage")} · ${o.en_conception ? (o.creation_en_attente ? "Création non confirmée" : "Brouillon") : "Fiche enregistrée"}</div>
    ${(o.referentiel && o.referentiel.ecarts.length) ? `<div class="avert"><b>Référentiel figé dans cet ouvrage :</b> ${esc(o.referentiel.version_ouvrage || "version antérieure")}.
@@ -2099,6 +2208,7 @@ function detailOuvrage(c) {
         <div class="creation-champ">${champ("libelle", "Libellé de l'ouvrage *", i.libelle, 'placeholder="Désignation de l’ouvrage"')}</div>
         <div class="creation-champ"><label for="numero_ouvrage">Numéro d'ouvrage *</label><div class="numero-ouvrage-choix"><input id="numero_ouvrage" data-champ="numero_ouvrage" value="${esc(E.ficheDraft?.numero_ouvrage ?? actuelNumero)}" maxlength="${nChiffres}" inputmode="numeric" placeholder="${placeNumero}" title="Proposé automatiquement et modifiable"><button type="button" id="proposer-numero">Proposer</button></div></div>
         <div class="creation-champ"><label for="code-ouvrage-affiche">Code généré</label><div class="code-ouvrage-affiche" id="code-ouvrage-affiche" aria-live="polite"></div><input id="code_ouvrage" type="hidden" value="${esc(i.code_ouvrage)}"></div>
+        ${champsSegments}
         <div class="creation-champ">${champ("localisation", "Localisation précise", i.localisation, 'placeholder="Adresse, site ou précision géographique"')}</div>
        </div>
        <details class="creation-avance"><summary>Paramètres du projet <span>facultatifs au démarrage</span></summary>
@@ -2119,12 +2229,13 @@ function detailOuvrage(c) {
        <label for="numero_ouvrage">Numéro d’ouvrage</label><div class="numero-ouvrage-choix"><input id="numero_ouvrage" data-champ="numero_ouvrage" value="${esc(E.ficheDraft?.numero_ouvrage ?? actuelNumero)}" maxlength="${nChiffres}" inputmode="numeric" placeholder="${placeNumero}" title="Proposé automatiquement et modifiable"><button type="button" id="proposer-numero">Proposer</button></div>
        <label for="code-ouvrage-affiche">Code généré</label><div class="code-ouvrage-affiche" id="code-ouvrage-affiche" aria-live="polite"></div>
        <input id="code_ouvrage" type="hidden" value="${esc(i.code_ouvrage)}">
+       ${segsCharte.map(champSegment).join("")}
        ${champ("localisation", "Localisation précise", i.localisation, 'placeholder="Adresse, site ou précision géographique"')}
        ${selectListe("automate", "Source d'acquisition", i.automate, l.automates, "— Automate, télégestion ou E/S déportées —")}
        <label for="communication-choix">Communication</label><button class="selection-multiple" id="communication-choix" data-valeur="${esc(i.communication || "")}" type="button">${esc(i.communication || "— Choisir les protocoles —")} <span aria-hidden="true">▾</span></button>
        ${champ("revision", "Révision", i.revision, 'maxlength="4" title="Règle documentaire à valider : non modifiée automatiquement"')}
 </div>`}
-     <p class="aide-champs">${cc.charte ? `Code selon la charte « ${esc(cc.nom)} » du standard choisi : lieu (${esc(cc.motifs.lieu.consigne)}), type (${esc(cc.motifs.code_ouvrage.consigne)}), numéro (${esc(cc.motifs.numero_ouvrage.consigne)}).` : "Code : lieu (4) + type (2) + numéro (2)."} Le numéro est proposé automatiquement et peut être modifié ; aucune modification n'est enregistrée sans confirmation.</p>
+     <p class="aide-champs">${cc.charte ? `Code selon la charte « ${esc(cc.nom)} » du standard choisi : lieu (${esc(cc.motifs.lieu.consigne)}), type (${esc(cc.motifs.code_ouvrage.consigne)}), numéro (${esc(cc.motifs.numero_ouvrage.consigne)})${segsCharte.map(sg => `, ${esc(sg.libelle.toLowerCase())} (${esc(sg.consigne)})`).join("")}.` : "Code : lieu (4) + type (2) + numéro (2)."} Le numéro est proposé automatiquement et peut être modifié ; aucune modification n'est enregistrée sans confirmation.</p>
      <div id="fiche-erreur" class="erreur-form" role="alert"></div>
      <div class="fiche-actions">
        <span id="fiche-etat" class="etat-fiche">${o.creation_en_attente ? "Non enregistré — complétez puis confirmez" : (o.en_conception ? "Brouillon enregistré" : "Fiche enregistrée")}</span>
@@ -2161,12 +2272,14 @@ function detailOuvrage(c) {
     donnees.code_ouvrage = c.querySelector("#code_ouvrage").value;
     donnees.type_ouvrage = l.types_ouvrage.find(t => t.code === donnees.code_ouvrage)?.libelle || i.type_ouvrage || "";
     donnees.communication = c.querySelector("#communication-choix").dataset.valeur || "";
+    donnees.segments = Object.fromEntries(segsCharte.map(sg => [sg.type, (c.querySelector(`#seg-${sg.type}`)?.value || "").trim().toUpperCase()]));
     return donnees;
   }
   function miseAJour() {
     E.ficheDraft = {...recueillir(), mode: o.identification.mode, statut: o.identification.statut};
     E.ficheDirty = ["lieu", "code_ouvrage", "numero_ouvrage", "libelle", "automate", "localisation", "communication", "revision"].some(
-      cle => String(E.ficheDraft[cle] || "") !== String(o.identification[cle] || ""));
+      cle => String(E.ficheDraft[cle] || "") !== String(o.identification[cle] || ""))
+      || segsCharte.some(sg => (E.ficheDraft.segments[sg.type] || "") !== ((o.identification.segments || {})[sg.type] || ""));
     if (o.creation_en_attente) E.ficheDirty = true;
     c.querySelector("#fiche-etat").textContent = E.ficheDirty ? "Modifications non enregistrées" : (o.en_conception ? "Brouillon enregistré" : "Fiche enregistrée");
     const avertissement = c.querySelector("#fiche-identification-avert");
@@ -2174,9 +2287,11 @@ function detailOuvrage(c) {
     const bouton = c.querySelector("#fiche-modifier"); if (bouton) bouton.disabled = !E.ficheDirty;
     const code = E.ficheDraft.code_ouvrage || "??", lieu = E.ficheDraft.lieu || "????", numero = E.ficheDraft.numero_ouvrage || "--";
     const numValide = selonMotif(cc.motifs.numero_ouvrage.motif, numero);
-    const complet = selonMotif(cc.motifs.lieu.motif, lieu) && selonMotif(cc.motifs.code_ouvrage.motif, code) && numValide;
+    const segsOk = segsCharte.every(sg => selonMotif(sg.motif, E.ficheDraft.segments[sg.type]));
+    const complet = selonMotif(cc.motifs.lieu.motif, lieu) && selonMotif(cc.motifs.code_ouvrage.motif, code) && numValide && segsOk;
     const codeAffiche = c.querySelector("#code-ouvrage-affiche");
-    codeAffiche.textContent = complet ? (cc.charte ? repereSelon(cc.charte, lieu, code, numero, false) : lieu + code + numero) : "Choisissez le lieu, le type et le numéro";
+    codeAffiche.textContent = complet ? (cc.charte ? repereSelon(cc.charte, lieu, code, numero, false, E.ficheDraft.segments) : lieu + code + numero)
+      : segsCharte.length ? `Choisissez ${["le lieu, le type et le numéro", ...segsCharte.map(sg => sg.libelle.toLowerCase())].join(", ")}` : "Choisissez le lieu, le type et le numéro";
     codeAffiche.classList.toggle("en-attente", !complet);
     const apercuRepere = c.querySelector(".repere-live"); if (apercuRepere) apercuRepere.innerHTML = texteRepere(lieu, code, numero, true, true);
   }
@@ -2225,7 +2340,8 @@ function detailOuvrage(c) {
   };
   async function enregistrerFiche(action) {
     const donnees = recueillir();
-    const changeRepere = donnees.lieu !== o.identification.lieu || donnees.code_ouvrage !== o.identification.code_ouvrage || donnees.numero_ouvrage !== o.identification.numero_ouvrage;
+    const changeRepere = donnees.lieu !== o.identification.lieu || donnees.code_ouvrage !== o.identification.code_ouvrage || donnees.numero_ouvrage !== o.identification.numero_ouvrage
+      || segsCharte.some(sg => (donnees.segments[sg.type] || "") !== ((o.identification.segments || {})[sg.type] || ""));
     let confirmer_changement = false;
     if (changeRepere && o.equipements.length) {
       if (!window.confirm("Ce changement modifiera les repères de tous les équipements. Confirmer ?")) return;
@@ -2249,7 +2365,7 @@ function detailOuvrage(c) {
         try {
           const accueil = await api("/api/accueil");
           const ccr = charteCourante();
-          const repere = ccr.charte ? repereSelon(ccr.charte, donnees.lieu, donnees.code_ouvrage, donnees.numero_ouvrage, false) : donnees.lieu + donnees.code_ouvrage + donnees.numero_ouvrage;
+          const repere = ccr.charte ? repereSelon(ccr.charte, donnees.lieu, donnees.code_ouvrage, donnees.numero_ouvrage, false, donnees.segments) : donnees.lieu + donnees.code_ouvrage + donnees.numero_ouvrage;
           const existant = (accueil.ouvrages || []).find(x => x.repere === repere &&
             x.statut !== "Brouillon" && !x.erreur);
           if (existant) {
@@ -2802,18 +2918,24 @@ function texteRepere(lieu, code, numero, okLieu, okCode) {
 }
 function modaleListes(groupe = "lieux", edition = "") {
   const l = E.listes || {lieux:[], types_ouvrage:[], automates:[], protocoles:[], supervisions:[], ihm:[]};
-  const tab = l[groupe] || [], codeLibelle = groupe === "lieux" || groupe === "types_ouvrage";
+  // Lot O3 : listes de valeurs des segments de charte (site, unité, zone, fonction, famille…), communes comme les lieux.
+  const segment = groupe.startsWith("segment:") ? groupe.slice(8) : "";
+  const tab = segment ? ((l.valeurs_segments || {})[segment] || []) : (l[groupe] || []), codeLibelle = groupe === "lieux" || groupe === "types_ouvrage" || !!segment;
+  const segsCharte = E.ouvrage ? (charteCourante().motifs?.segments || []) : [];
+  const ongletsSegments = Object.entries(l.segments_listes || {}).filter(([t]) => t === segment || segsCharte.some(s => s.type === t && s.source === "liste")
+    || ((l.valeurs_segments || {})[t] || []).length).map(([t, nom]) => [`segment:${t}`, nom]);
   const enEdition = tab.find(x => (codeLibelle ? x.code : x) === edition);
   const old = enEdition ? (codeLibelle ? enEdition.code : enEdition) : "";
   const m = ouvrirModale(`<div class="boite-tete"><h2>Référentiel — identification de l'ouvrage</h2><p>Les changements de liste ne modifient jamais les ouvrages déjà enregistrés.</p></div>
-    <div class="boite-corps"><div class="onglets-listes">${GROUPES_LISTES.map(([id, nom]) => `<button class="${groupe === id ? "active" : ""}" data-liste="${id}">${nom}</button>`).join("")}</div>
+    <div class="boite-corps"><div class="onglets-listes">${[...GROUPES_LISTES, ...ongletsSegments].map(([id, nom]) => `<button class="${groupe === id ? "active" : ""}" data-liste="${id}">${nom}</button>`).join("")}</div>
     <div class="liste-config">${tab.length ? `<table><thead><tr><th>${codeLibelle ? "Code" : "Valeur"}</th>${codeLibelle ? `<th>${groupe === "lieux" ? "Nom du lieu" : "Libellé"}</th>` : ""}${groupe === "lieux" ? "<th>Regroupement</th>" : ""}${groupe === "automates" ? "<th>Catégorie</th>" : ""}<th>Actions</th></tr></thead><tbody>
       ${tab.map(x => { const v = codeLibelle ? x.code : x; return `<tr><td class="mono">${esc(v)}</td>${codeLibelle ? `<td>${esc(x.libelle)}</td>` : ""}${groupe === "lieux" ? `<td>${esc((x.regie || "AUTRE").toUpperCase() === "AUTRE" ? "—" : x.regie)}</td>` : ""}${groupe === "automates" ? `<td>${esc(categorieSource(v))}</td>` : ""}<td><button data-edit-ref="${esc(v)}">Modifier</button> <button class="danger" data-sup-ref="${esc(v)}">Retirer</button></td></tr>`; }).join("")}</tbody></table>` : `<div class="vide-bloc">Liste vide : ajoutez la première valeur.</div>`}</div>
     <h3>${enEdition ? "Modifier une valeur" : "Ajouter une valeur"}</h3><div class="champs">
       ${groupe === "lieux" ? `<label for="ref-libelle">Nom du lieu</label><input id="ref-libelle" value="${esc(enEdition ? enEdition.libelle : "")}" maxlength="100" placeholder="ex. nom de la commune ou du site">` : ""}
-      <label for="ref-code">${codeLibelle ? "Code" : "Valeur"}</label><div class="code-lieu"><input id="ref-code" value="${esc(old)}" ${groupe === "lieux" ? 'maxlength="8" style="text-transform:uppercase" placeholder="code selon votre charte (exemple : 4 caractères)"' : groupe === "types_ouvrage" ? 'maxlength="8" style="text-transform:uppercase" placeholder="code selon votre charte (exemple : 2 lettres)"' : 'maxlength="100"'}>${groupe === "lieux" ? '<span class="aide" id="ref-prop">Un code est proposé à partir du nom (règle d’abréviation d’exemple) ; vous restez libre de saisir le vôtre.</span>' : ""}</div>
+      <label for="ref-code">${codeLibelle ? "Code" : "Valeur"}</label><div class="code-lieu"><input id="ref-code" value="${esc(old)}" ${groupe === "lieux" ? 'maxlength="8" style="text-transform:uppercase" placeholder="code selon votre charte (exemple : 4 caractères)"' : groupe === "types_ouvrage" || segment ? 'maxlength="8" style="text-transform:uppercase" placeholder="code selon votre charte (exemple : 2 lettres)"' : 'maxlength="100"'}>${groupe === "lieux" ? '<span class="aide" id="ref-prop">Un code est proposé à partir du nom (règle d’abréviation d’exemple) ; vous restez libre de saisir le vôtre.</span>' : ""}</div>
       ${groupe === "automates" ? `<label for="ref-regie">Catégorie</label><select id="ref-regie">${CATEGORIES_SOURCES.map(c => `<option ${categorieSource(old) === c ? "selected" : ""}>${c}</option>`).join("")}</select>` : ""}
-      ${groupe === "types_ouvrage" ? `<label for="ref-libelle">Libellé</label><input id="ref-libelle" value="${esc(enEdition ? enEdition.libelle : "")}" maxlength="100">` : ""}
+      ${groupe === "types_ouvrage" || segment ? `<label for="ref-libelle">Libellé</label><input id="ref-libelle" value="${esc(enEdition ? enEdition.libelle : "")}" maxlength="100">` : ""}
+      ${segment === "famille_equipement" ? `<label for="ref-types">Types d'équipement de la famille</label><input id="ref-types" class="mono" value="${esc((enEdition?.types || []).join(" "))}" placeholder="ex. PM SU">` : ""}
       ${groupe === "lieux" ? `<label for="ref-regie">Regroupement</label><input id="ref-regie" list="ref-regroupements" maxlength="40" style="text-transform:uppercase" value="${esc((enEdition?.regie || "AUTRE").toUpperCase() === "AUTRE" ? "" : enEdition.regie)}" placeholder="facultatif : exploitant, secteur..."><datalist id="ref-regroupements">${[...new Set(tab.map(x => (x.regie || "AUTRE").toUpperCase()).filter(x => x !== "AUTRE"))].map(x => `<option value="${esc(x)}">`).join("")}</datalist>` : ""}
     </div><div class="erreur-form" id="ref-err"></div></div>
     <div class="boite-pied"><span class="gauche">Les anciennes valeurs restent dans les projets.</span>${enEdition ? '<button id="ref-annuler">Annuler la modification</button>' : ""}<button data-fermer>Fermer</button><button id="ref-ok" class="prim">${enEdition ? "Enregistrer" : "Ajouter"}</button></div>`, true);
@@ -2827,7 +2949,7 @@ function modaleListes(groupe = "lieux", edition = "") {
   if (m.querySelector("#ref-annuler")) m.querySelector("#ref-annuler").onclick = () => modaleListes(groupe);
   if (groupe === "lieux") proposerCodeLieu(m, old);
   m.querySelector("#ref-ok").onclick = async () => {
-    const payload = {action: enEdition ? "modifier" : "ajouter", groupe, ancien: old, code:m.querySelector("#ref-code").value, libelle:codeLibelle ? m.querySelector("#ref-libelle").value : "", regie:(groupe === "lieux" || groupe === "automates") ? m.querySelector("#ref-regie").value : ""};
+    const payload = {action: enEdition ? "modifier" : "ajouter", groupe, ancien: old, code:m.querySelector("#ref-code").value, libelle:codeLibelle ? m.querySelector("#ref-libelle").value : "", regie:(groupe === "lieux" || groupe === "automates") ? m.querySelector("#ref-regie").value : "", types: m.querySelector("#ref-types")?.value || ""};
     try { await api("/api/listes-ouvrage/action", payload); await actualiser(); toast("Référentiel mis à jour."); }
     catch (e) { m.querySelector("#ref-err").textContent = e.message; }
   };

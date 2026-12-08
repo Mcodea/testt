@@ -128,6 +128,27 @@ en les citant tous, l'export TOPKAPI avertit d'un libellé de plus de 40 caract�
 silence. Dans une charte de nommage, la longueur du sous-ensemble (1 à 4) et la longueur maximale du repère se
 règlent aussi. Le nommage d'exemple produit exactement les noms d'avant (`REGLES_DE_NOMMAGE.md`).
 
+**Format du repère** (« Nouveau standard… » › « Composer le format du repère… », ou « Nouvelle charte de
+nommage… ») : un parcours en quatre étapes.
+
+1. **Segments** : cochez ceux de votre codification dans la liste complète — pour l'ouvrage : lieu, site /
+   installation, unité de process, zone / atelier, ligne / train, fonction / procédé, niveau / étage, type et numéro
+   d'ouvrage, année du lot de travaux ; pour l'équipement : sous-ensemble, famille d'équipement, code du type et
+   numéro d'équipement (ou le code et numéro sur 4 caractères de l'exemple) ; un texte fixe où vous voulez. Vous
+   pouvez partir d'un format existant ou d'un format vide.
+2. **Ordre et longueurs** : flèches pour ordonner, longueur exacte de chaque segment, caractères permis, valeur prise
+   dans une liste ou saisie, séparateur, longueur maximale du repère (32 au plus).
+3. **Listes de valeurs** : collez vos codes (« CODE;Libellé », une ligne par valeur, depuis Excel) ; pour les
+   familles d'équipement, « P;Pompes;PM SU » range les types PM et SU dans la famille P.
+4. **Aperçu et enregistrement** : nommez le format ; le bilan dit ce qui est garanti (repère identifiable, longueur).
+
+L'aperçu du bas de la fenêtre est recalculé par OGIAS à chaque changement et explique tout refus (segment en double,
+repère trop long, famille manquante…). Le format enregistré est retenu dans le standard en cours. À la création d'un
+ouvrage selon ce standard, la fiche demande les segments du format (site, unité…) et affiche le repère. Un ouvrage
+déjà équipé ne change jamais de format ; une valeur retirée d'une liste reste dans les ouvrages qui l'emploient.
+
+![Composer le format du repère](docs/manuel/captures/12_format_repere.png)
+
 Une installation existante garde ses réglages : ses lieux enregistrés ne changent jamais, et le standard livré
 s'affiche sous son nouveau nom « Exemple OGIAS » sans autre changement.
 

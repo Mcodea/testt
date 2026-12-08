@@ -8,6 +8,17 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Outil ouvert, lot O3 (08/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 8) : le client compose le format de son repère.
+  Catalogue de seize segments (`genvar/charte.py`) : lieu, site / installation, unité de process, zone / atelier,
+  ligne / train, fonction / procédé, niveau, type et numéro d'ouvrage, année, texte fixe, sous-ensemble, famille
+  d'équipement (table famille → types figée dans la charte), code du type et numéro d'équipement, code et numéro
+  d'équipement ; longueur exacte, caractères et source (liste du client ou saisie contrôlée) par segment. Listes de
+  valeurs par segment, communes comme les lieux (« Gérer les listes », import collé tout ou rien). Validation en
+  français (doublons, repère identifiable, longueur, plafond de 32) et règle R-OUV-07. Parcours guidé en quatre
+  étapes dans Outils › Standards › « Nouveau standard… » › « Composer le format du repère… », aperçu contrôlé par le
+  serveur, format retenu dans le standard ; la fiche ouvrage demande les segments du format. Charte d'exemple,
+  chartes enregistrées et ouvrages existants inchangés à l'octet (empreintes O1 et O2) ; fichiers relus sans
+  écriture ; un ouvrage équipé ne change jamais de charte.
 - **Plafond de 32 caractères (08/12/2026)** : un nom de variable et un repère font 32 caractères au plus, quel que soit
   le standard (réglable de 8 à 32). Plus petit plafond commun aux cibles ; PcVue et InTouch sont décrits à titre indicatif.
   Le libellé de supervision est plafonné à 60 caractères (40 par défaut).

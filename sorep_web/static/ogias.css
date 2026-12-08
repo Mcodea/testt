@@ -765,6 +765,36 @@ html[data-theme] .std-formulaire { display: flex; flex-direction: column; gap: v
 html[data-theme] .std-formulaire label { margin-top: var(--o-e-2); }
 html[data-theme] .std-apercu { margin-top: var(--o-e-3); font-size: var(--o-t-s); }
 html[data-theme] .std-apercu ul { margin: var(--o-e-1) 0 0; padding-left: var(--o-e-5); }
+/* Lot O3 : parcours « Composer le format du repère » (étapes, catalogue de segments, listes, aperçu) */
+html[data-theme] .fr-etapes { display: flex; flex-wrap: wrap; gap: var(--o-e-2); list-style: none; margin: var(--o-e-2) 0 0; padding: 0; font-size: var(--o-t-s); }
+html[data-theme] .fr-etapes li { display: flex; align-items: center; gap: var(--o-e-1); color: var(--o-texte-2); }
+html[data-theme] .fr-etapes li + li::before { content: "›"; margin-right: var(--o-e-1); color: var(--o-texte-2); }
+html[data-theme] .fr-etapes .fr-num { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%; border: 1px solid var(--o-ligne-forte); font-weight: 600; }
+html[data-theme] .fr-etapes li.en-cours { color: var(--o-texte); font-weight: 600; }
+html[data-theme] .fr-etapes li.en-cours .fr-num { background: var(--o-action-plein); border-color: var(--o-action-plein); color: var(--o-sur-action); }
+html[data-theme] .fr-etapes li.fait .fr-num { border-color: var(--o-ok); color: var(--o-ok); }
+html[data-theme] .fr-titre { margin: 0; font-size: var(--o-t-m); }
+html[data-theme] .fr-catalogue { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--o-e-3); }
+html[data-theme] .fr-catalogue .std-partie { display: flex; flex-direction: column; gap: 2px; }
+html[data-theme] .std-formulaire label.fr-carte { display: flex; align-items: flex-start; gap: var(--o-e-2); margin: 0; padding: var(--o-e-1) var(--o-e-2); border-radius: var(--o-r-m); cursor: pointer; }
+html[data-theme] .fr-carte:hover { background: var(--o-action-fond); }
+html[data-theme] .fr-carte input { margin-top: 3px; }
+html[data-theme] .fr-carte span { display: flex; flex-direction: column; }
+html[data-theme] .fr-carte small { color: var(--o-texte-2); font-size: var(--o-t-xs); }
+html[data-theme] .fr-reglages { display: flex; flex-direction: column; gap: var(--o-e-1); }
+html[data-theme] .fr-reglages select { max-width: 24em; }
+html[data-theme] .fr-corps #charte-depart { max-width: 36em; }
+html[data-theme] .fr-liste { border-top: 1px solid var(--o-ligne); padding-top: var(--o-e-2); margin-top: var(--o-e-2); display: flex; flex-direction: column; gap: var(--o-e-1); }
+html[data-theme] .fr-liste h3 { margin: 0; font-size: var(--o-t-s); }
+html[data-theme] .fr-liste button { align-self: flex-start; }
+html[data-theme] .fr-valeurs { margin: 0; font-size: var(--o-t-xs); }
+html[data-theme] .fr-apercu { margin: 0; background: var(--o-surface-2); border-top: 1px solid var(--o-ligne); padding: var(--o-e-2) 22px; }
+html[data-theme] .fr-liste h3 .aide { font-weight: 400; margin-left: var(--o-e-2); }
+html[data-theme] .fr-repere { display: flex; flex-wrap: wrap; gap: var(--o-e-2) var(--o-e-4); align-items: baseline; margin: 0; }
+html[data-theme] .fr-repere b.mono { font-size: var(--o-t-m); }
+html[data-theme] .fr-bilan { margin: 0 0 var(--o-e-2); padding-left: var(--o-e-5); font-size: var(--o-t-s); }
+html[data-theme] .boite-pied .fr-espace { flex: 1; }
+html[data-theme] .std-composer { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
 html[data-theme] .creation-standard small { display: block; color: var(--o-texte-2); font-size: var(--o-t-xs); }
 @media (max-width: 1200px) { html[data-theme] .std-grille, html[data-theme] .std-briques, html[data-theme] .std-bibliotheque { grid-template-columns: minmax(0, 1fr); }
   html[data-theme] .std-brique:nth-child(even) { border-left: 0; } html[data-theme] .std-brique:nth-child(2) { border-top: 1px solid var(--o-ligne); } }

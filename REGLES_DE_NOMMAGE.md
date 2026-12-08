@@ -14,6 +14,27 @@ La charte de nommage est un réglage propre à chaque utilisateur (Outils › St
 
 Exemple : ouvrage **XTSTRV01**, équipement **XTSTRV01PM01** (longueur maximale d'un repère : 32 caractères).
 
+Chaque client compose son propre format (Outils › Standards › « Nouveau standard… » › « Composer le format du repère… ») en choisissant ses segments dans le catalogue ci-dessous, dans l'ordre voulu, avec un séparateur et une longueur exacte par segment ; le repère ne dépasse jamais 32 caractères :
+
+| Segment | Partie | Longueur réglable | Caractères | Valeur |
+|---|---|---|---|---|
+| Lieu | ouvrage | 1 à 8 | lettres ou chiffres, lettres, chiffres | liste de codes gérée par le client |
+| Site / installation | ouvrage | 1 à 8 | lettres ou chiffres, lettres, chiffres | liste de codes gérée par le client, saisie libre contrôlée |
+| Unité de process | ouvrage | 1 à 6 | chiffres, lettres ou chiffres, lettres | liste de codes gérée par le client, saisie libre contrôlée |
+| Zone / atelier | ouvrage | 1 à 6 | lettres ou chiffres, lettres, chiffres | liste de codes gérée par le client, saisie libre contrôlée |
+| Ligne / train / file | ouvrage | 1 à 3 | lettres ou chiffres, lettres, chiffres | saisie libre contrôlée, liste de codes gérée par le client |
+| Fonction / procédé | ouvrage | 1 à 6 | lettres, lettres ou chiffres | liste de codes gérée par le client, saisie libre contrôlée |
+| Niveau / étage | ouvrage | 1 à 3 | lettres ou chiffres, lettres, chiffres | saisie libre contrôlée, liste de codes gérée par le client |
+| Type d'ouvrage | ouvrage | 1 à 8 | lettres, lettres ou chiffres, chiffres | liste de codes gérée par le client |
+| Numéro d'ouvrage | ouvrage | 1 à 4 | chiffres | saisie libre contrôlée |
+| Année du lot de travaux | ouvrage | 2 à 4 | chiffres | saisie libre contrôlée |
+| Texte fixe | ouvrage ou équipement | 1 à 8 | lettres ou chiffres | texte saisi dans la charte |
+| Sous-ensemble | équipement | 1 à 4 | lettres ou chiffres | saisie libre contrôlée |
+| Famille / fonction d'équipement | équipement | 1 à 4 | lettres, lettres ou chiffres | table famille → types d'équipement (figée dans la charte) |
+| Code du type d'équipement | équipement | 2 | lettres ou chiffres | référentiel métier |
+| Numéro d'équipement | équipement | 2 à 4 | chiffres | numérotation d'OGIAS |
+| Code et numéro d'équipement | équipement | 4 | lettres ou chiffres | référentiel métier |
+
 ## 2. Noms de variables
 
 Avec le nommage d'EXEMPLE livré, une variable se nomme **FAMILLE_REPÈRE_CODE** : la famille, le repère court de l'équipement dans l'ouvrage (sans le lieu), puis le code du signal du référentiel. Ce format, ses préfixes et ses longueurs se règlent par standard (brique « Nommage des variables » : gabarits, préfixes par famille et par nature d'E/S, séparateur, casse, longueurs ; voir `docs/AUDIT_OUVERTURE.md` § 6). Gabarits de l'exemple :
@@ -47,6 +68,7 @@ OGIAS ne renomme jamais une variable de lui-même : un nom en collision est sign
 | R-OUV-04 | Numéro d'ouvrage invalide | Erreur | Saisir un numéro de 01 à 99, ou le laisser vide pour un ouvrage historique. |
 | R-OUV-05 | Sous-ensemble mal formé | Erreur | Saisir 2 caractères (lettres majuscules ou chiffres). |
 | R-OUV-06 | Sous-ensemble déclaré deux fois | Erreur | Supprimer ou renommer le doublon dans la fiche de l'ouvrage. |
+| R-OUV-07 | Repère non conforme à la charte composée | Erreur | Renseigner le segment dans la fiche de l'ouvrage, ou ranger le type d'équipement dans une famille d'une nouvelle charte ; jamais corrigé par OGIAS. |
 | R-EQ-06 | Numéro d'équipement mal formé | Erreur | Saisir 2 chiffres (01 à 99). |
 | R-EQ-07 | Repère en double | Erreur | Renuméroter l'un des deux équipements. |
 | R-NOM-01 | Nom trop long | Erreur | Raccourcir le code du signal ou du repère, ou le gabarit de nommage du standard. |
