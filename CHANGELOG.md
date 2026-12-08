@@ -8,6 +8,9 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Plafond de 32 caractères (08/12/2026)** : un nom de variable et un repère font 32 caractères au plus, quel que soit
+  le standard (réglable de 8 à 32). Plus petit plafond commun aux cibles ; PcVue et InTouch sont décrits à titre indicatif.
+  Le libellé de supervision est plafonné à 60 caractères (40 par défaut).
 - **Outil ouvert, lot O2 (08/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 6) : nommage des variables réglable par
   standard. Nouvelle famille de briques « Nommage des variables » (`genvar/nommage.py`) : gabarits par nature de nom
   (échange, E/S, interne) en champs `{famille}`, `{repere}`, `{code}`… et texte fixe, préfixes par famille et par

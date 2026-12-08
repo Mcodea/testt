@@ -10,6 +10,7 @@
   TOPKAPI : libellé de 40 caractères) : avertissement explicite, jamais de troncature silencieuse.
 """
 import copy
+import unittest.mock
 import dataclasses
 import hashlib
 import json
@@ -191,7 +192,7 @@ class TestValidationDesGabarits(unittest.TestCase):
 
     def test_longueur_fixee_par_le_standard(self):
         self.refus(_nommage(longueur_nom=16), "17 caractères", "le standard en fixe 16 au plus")
-        self.refus(_nommage(longueur_nom=200), "de 8 à 128")
+        self.refus(_nommage(longueur_nom=200), "de 8 à 32")
         self.refus(_nommage(longueur_libelle="x"), "nombre entier")
 
     def test_prefixes_separateur_casse(self):
@@ -220,10 +221,24 @@ def _ouvrage_client(dossier, nom="client", **modif):
     from genvar import nommage
     from genvar.session import Session
     contenu = copy.deepcopy(variantes_o2()["libelle_long"])
+    # Depuis le 08/12 le standard plafonne le nom à 32 : une valeur plus grande (fichier antérieur au plafond) ne passe
+    # plus par le contrôle ; on la pose ensuite à la main pour vérifier que le moteur la traite encore correctement.
+    forcee = modif.pop("longueur_nom", None) if (modif.get("longueur_nom") or 0) > 32 else None
+    forcee_libelle = modif.get("longueur_libelle") if (modif.get("longueur_libelle") or 0) > 60 else None
+    if forcee_libelle:
+        modif["longueur_libelle"] = 60
     m = _nommage(**{k: v for k, v in modif.items() if k != "modeles"})
     m["modeles"] = {**m["modeles"], **modif.get("modeles", {})}
+    with unittest.mock.patch.object(nommage, "LONGUEUR_NOM", (8, 128) if forcee else nommage.LONGUEUR_NOM):
+        if forcee:
+            m["longueur_nom"] = forcee
+        brique = nommage.controler(m)
+    if forcee_libelle:                                  # plafond du libellé : 60 depuis le 08/12 (idem ci-dessus)
+        brique["longueur_libelle"] = forcee_libelle
     contenu["ouvrage"]["standard"]["briques"]["nommage"] = {"ident": "nommage-client", "nom": "Nommage client",
-                                                            **nommage.controler(m)}
+                                                            **brique}
+    if forcee:
+        contenu["ouvrage"]["standard"]["briques"]["nommage"]["longueur_nom"] = forcee
     chemin = os.path.join(dossier, f"{nom}.ouvrage.json")
     with open(chemin, "w", encoding="utf-8") as f:
         json.dump(contenu, f, ensure_ascii=False)

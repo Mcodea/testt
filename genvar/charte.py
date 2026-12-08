@@ -108,14 +108,14 @@ def controler(c) -> dict:
     if sep not in SEPARATEURS:
         raise RegleMetier("Séparateur non pris en charge.")
     normale = {"ouvrage": ouvrage, "equipement": equipement, "separateur": sep}
-    # Lot O2 : longueur maximale du repère fixée par la charte (8 à 64 ; 32 par défaut, clé absente).
+    # Lot O2 : longueur maximale du repère fixée par la charte (8 à 32 ; 32 par défaut, clé absente).
     maxi = c.get("longueur_max_repere", LONGUEUR_MAX_REPERE)
     try:
         maxi = int(maxi if maxi not in (None, "") else LONGUEUR_MAX_REPERE)
     except (TypeError, ValueError):
         raise RegleMetier("Longueur maximale du repère : nombre entier.") from None
-    if not 8 <= maxi <= 64:
-        raise RegleMetier("Longueur maximale du repère : de 8 à 64 caractères.")
+    if not 8 <= maxi <= 32:
+        raise RegleMetier("Longueur maximale du repère : de 8 à 32 caractères.")
     if maxi != LONGUEUR_MAX_REPERE:
         normale["longueur_max_repere"] = maxi
     if len(exemple(normale)["equipement"]) > maxi:

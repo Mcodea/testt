@@ -159,7 +159,7 @@ Décision de l'utilisateur : « le standard fixe sa longueur, l'export signale �
 
 Cinquième famille de briques (`standards.CHOISISSABLES`), copiée dans l'ouvrage à sa création comme les autres. Contenu :
 `modeles` (`echange`, `es`, `interne`), `prefixes` (`familles`, `points` ; famille absente = son code), `separateur`
-(`_` ou aucun), `casse` (`conserver`, `majuscules`, `minuscules`), `longueur_nom` (8 à 128), `longueur_libelle` (10 à
+(`_` ou aucun), `casse` (`conserver`, `majuscules`, `minuscules`), `longueur_nom` (8 à 32, plafond fixé le 08/12), `longueur_libelle` (10 à 60, plafond fixé le 08/12 ; anciennement 10 à
 255). Écart avec le plan du § 4.2 : un gabarit ne contient PAS le séparateur ; c'est une suite de champs et de texte
 fixe, joints par le séparateur (comme les segments d'une charte), ce qui rend le séparateur réellement réglable.
 Champs : `{famille}`, `{point}`, `{repere}`, `{repere_complet}`, `{lieu}`, `{ouvrage}`, `{sous_ensemble}`,
@@ -191,7 +191,7 @@ limite de cible connue, rien à signaler au-delà de la recette.
 ### 6.4 Codification des équipements
 
 Charte : longueur du sous-ensemble 1 à 4 (2 par défaut ; contrôles R-OUV-05, saisie, import d'inventaire), longueur
-maximale du repère 8 à 64 (`longueur_max_repere`, absente = 32). Le nommage d'un ouvrage équipé ne change jamais :
+maximale du repère 8 à 32 (`longueur_max_repere`, absente = 32). Le nommage d'un ouvrage équipé ne change jamais :
 appliquer un standard au nommage différent est refusé, comme pour la charte.
 
 ### 6.5 Interface
@@ -220,3 +220,16 @@ OGIAS ne dépend d'aucun constructeur. `genvar/cibles.py` décrit désormais les
 versions récentes) et TOPKAPI (libellé 40, inchangé). Une supervision non décrite n'impose rien. Le choix reste libre
 par ouvrage ; la limite du nom apparaît dans les contraintes de l'ouvrage. Non établi en ligne : limites TOPKAPI du nom
 et du libellé au-delà de la valeur relevée, limite de libellé PcVue. À confirmer sur les manuels des versions utilisées.
+
+### 7.1 Plafond commun de 32 caractères (08/12/2026)
+
+Décision : un nom de variable ou un repère fait 32 caractères au plus, quel que soit le standard. C'est le plus petit
+plafond commun aux cibles (Control Expert, anciennes versions d'InTouch). Le standard règle sa longueur de 8 à 32 ;
+le libellé reste réglé séparément. Les limites supérieures de PcVue (255) et d'InTouch récent (128) ne servent plus
+de plafond : elles restent décrites dans le catalogue à titre d'information.
+
+### 7.2 Plafond du libellé de supervision : 60 caractères (08/12/2026)
+
+Le libellé se règle de 10 à 60 caractères (40 par défaut, inchangé). 60 est le texte que le fichier TOPKAPI écrit déjà :
+plus aucun libellé n'y est raccourci en silence. L'avertissement TOPKAPI reste à 40. Réserve : les anciennes versions
+d'InTouch (≤ 9.x) n'acceptent que 50 caractères de commentaire (source non officielle).
