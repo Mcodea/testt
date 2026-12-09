@@ -320,6 +320,28 @@ def _assembler(donnees: dict, choix: dict, actuel: dict | None = None) -> dict:
     return briques
 
 
+def refus_valeur_liste(segment: str, code) -> str:
+    """Lot O5 (décision du 09/12) : refus, en français, d'un code de liste (lieux, types d'ouvrage, listes des
+    segments élargis) qui commence par un chiffre alors qu'un standard actif place ce segment en tête du nom des
+    variables (repère ou champ du segment en tête du gabarit) ; chaîne vide sinon. Les listes sont communes à tous les
+    standards : il suffit d'un standard concerné. Un code déjà présent dans la liste n'est jamais retiré."""
+    code = str(code or "").strip()
+    if not code or not code[0].isdigit():
+        return ""
+    for s in lire():
+        if s.get("statut") != "actif":
+            continue
+        b = (s.get("briques") or {}).get("nommage")
+        c = (s.get("briques") or {}).get("charte")
+        c = None if not c or "ouvrage" not in c or charte.est_ogias(c) else c
+        if segment in nommage.segments_en_tete(b, c):
+            return (f"{charte.CATALOGUE[segment]['libelle']} « {code} » refusé : ce code commence par un chiffre et, "
+                    f"avec le standard « {s.get('nom', s.get('ident'))} », il se placerait en tête du nom des "
+                    "variables. Un nom de variable doit commencer par une lettre (IEC 61131-3, Control Expert) ; "
+                    "OGIAS ne transforme jamais un repère. Choisissez un code qui commence par une lettre.")
+    return ""
+
+
 def creer_standard(nom: str, description: str, choix: dict) -> dict:
     donnees = _charger()
     nom = _nom(nom, donnees["standards"], "standard")

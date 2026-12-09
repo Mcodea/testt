@@ -81,3 +81,21 @@ def avertissements_topkapi(libelles) -> list[str]:
                       f"{TEXTE_ECRIT_TOPKAPI} dans le fichier .$$t (écriture d'avant, conservée) : {_liste(coupes)}. "
                       "Saisissez un libellé plus court pour les garder entiers.")
     return sortie
+
+
+# --- Lot O5 (09/12/2026) : avertissements de cible repris dans les dossiers ------------------------------------------
+# Les avertissements d'un export (TOPKAPI : libellés trop longs ou raccourcis) et les refus dus à la limite d'une cible
+# (Control Expert : noms de plus de 32 caractères) sont repris dans le journal de la génération groupée et dans le
+# sommaire du dossier de recette, pièce par pièce, en plus de l'en-tête X-OGIAS-Avertissements de l'export unitaire.
+
+def refus_de_cible(message) -> bool:
+    """Vrai pour un refus d'export dû à la limite d'un logiciel cible (message de `refus_control_expert`)."""
+    return "limite de la cible" in str(message or "")
+
+
+def prendre(session) -> list[str]:
+    """Avertissements de cible laissés par le dernier export de la session, puis remis à zéro."""
+    sortie = list(getattr(session, "avertissements_export", None) or [])
+    session.avertissements_export = []
+    return sortie
+

@@ -1832,11 +1832,13 @@ function blocNommage(b) {
     <p class="std-exemple">Exemple : <span class="mono">${esc(b.apercu?.echange || "")}</span> · <span class="mono">${esc(b.apercu?.es || "")}</span></p>`;
 }
 function modaleNommage(d, agir) {
-  const meta = d.nommage_meta, briques = d.bibliotheque.nommage || [];
+  const meta = d.nommage_meta, briques = d.bibliotheque.nommage || [], chartes = d.bibliotheque.charte || [];
+  // Lot O5 : les segments élargis du format du repère (site, unité, zone…) sont des champs du gabarit.
+  const jetonsSeg = meta.jetons_segments || [], jetonsBase = Object.keys(meta.jetons).filter(j => !jetonsSeg.includes(j));
   const opts = (table, v) => Object.entries(table).map(([k, l]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("");
   const prefixes = (cle, codes) => `<table class="std-plages"><tbody>${codes.map(c => `<tr><th>${esc(c)}</th><td><input data-prefixe="${cle}" data-code="${esc(c)}" maxlength="8" class="std-court" aria-label="Préfixe ${esc(c)}" placeholder="${esc(c)}"></td></tr>`).join("")}</tbody></table>`;
   const m = ouvrirModale(`<div class="boite-tete"><h2>Nouveau nommage des variables</h2>
-    <p>Gabarits des noms : jetons entre accolades (${Object.keys(meta.jetons).map(j => `{${esc(j)}}`).join(", ")}) et texte fixe ; le séparateur se place de lui-même entre deux éléments. La longueur fixée ici est celle du standard ; la limite de chaque logiciel cible (Control Expert, TOPKAPI) est signalée à l'export. La brique ne se modifie plus ensuite ; aucun ouvrage n'est touché.</p></div>
+    <p>Gabarits des noms : jetons entre accolades (${jetonsBase.map(j => `<abbr class="mono" title="${esc(meta.jetons[j])}">{${esc(j)}}</abbr>`).join(", ")}) et texte fixe ; le séparateur se place de lui-même entre deux éléments. Segments du format du repère, utilisables aussi : ${jetonsSeg.map(j => `<abbr class="mono" title="${esc(meta.jetons[j])}">{${esc(j)}}</abbr>`).join(", ")} (le format du standard doit contenir le segment). La longueur fixée ici est celle du standard ; la limite de chaque logiciel cible (Control Expert, TOPKAPI) est signalée à l'export. La brique ne se modifie plus ensuite ; aucun ouvrage n'est touché.</p></div>
     <div class="boite-corps std-formulaire std-nommage">
      <label for="brique-nom">Nom du nommage</label><input id="brique-nom" maxlength="60" placeholder="Ex. Nommage client B">
      <label for="nommage-depart">Partir de</label><select id="nommage-depart">${briques.map(b => `<option value="${esc(b.ident)}">${esc(b.nom)}</option>`).join("")}</select>
@@ -1847,6 +1849,7 @@ function modaleNommage(d, agir) {
      <label for="nommage-longueur-libelle">Longueur maximale d'un libellé</label><input id="nommage-longueur-libelle" inputmode="numeric" class="std-court">
      <label>Préfixes des familles</label>${prefixes("familles", meta.familles)}
      <label>Préfixes des E/S</label>${prefixes("points", meta.points)}
+     <label for="nommage-charte">Aperçu avec le format</label><select id="nommage-charte"><option value="">Repère d'exemple (XTST RV01)</option>${chartes.map(c => `<option value="${esc(c.ident)}">${esc(c.nom)}</option>`).join("")}</select>
      <div id="nommage-apercu" class="std-apercu" aria-live="polite"></div>
     </div>
     <div class="boite-pied"><button type="button" data-fermer>Annuler</button><button type="button" class="prim" id="brique-ok">Ajouter à la bibliothèque</button></div>`, true);
@@ -1860,9 +1863,9 @@ function modaleNommage(d, agir) {
   const zone = m.querySelector("#nommage-apercu");
   let minuterie;
   const apercu = () => { clearTimeout(minuterie); minuterie = setTimeout(async () => {
-    try { const r = await api("/api/standards/nommage-apercu", {nommage: lire()});
+    try { const r = await api("/api/standards/nommage-apercu", {nommage: lire(), charte: m.querySelector("#nommage-charte").value});
       zone.innerHTML = r.erreur ? `<p class="std-erreur">${esc(r.erreur)}</p>`
-        : `<p>Échange : <span class="mono">${esc(r.apercu.echange)}</span> · E/S : <span class="mono">${esc(r.apercu.es)}</span> · interne : <span class="mono">${esc(r.apercu.interne)}</span> <span class="aide">(exemple fictif)</span></p>`; }
+        : `<p>Échange : <span class="mono">${esc(r.apercu.echange)}</span> · E/S : <span class="mono">${esc(r.apercu.es)}</span> · interne : <span class="mono">${esc(r.apercu.interne)}</span> <span class="aide">(exemple fictif)</span></p>${r.avis ? `<p class="std-erreur">${esc(r.avis)}</p>` : ""}`; }
     catch (e) { zone.textContent = e.message; } }, 150); };
   const remplir = () => {
     const b = briques.find(x => x.ident === m.querySelector("#nommage-depart").value) || briques[0] || {};

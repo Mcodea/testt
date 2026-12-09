@@ -34,6 +34,8 @@ import os
 import zipfile
 from datetime import datetime
 
+from . import cibles
+
 FAMILLES = {
     "automate": ("01_Automate", "Automate (Control Expert)"),
     "sofrel": ("02_Telegestion_SOFREL", "Télégestion SOFREL"),
@@ -109,26 +111,32 @@ def constituer(session, produire, familles=None, erreurs_attendues=(ValueError, 
     journal: list[dict] = []
     pris: set[str] = set()
 
-    def ajouter(famille, libelle, nom, octets, remarque=""):
+    def ajouter(famille, libelle, nom, octets, remarque="", cible=()):
         chemin = _nom_libre(f"{FAMILLES[famille][0]}/{nom}", pris)
         fichiers[chemin] = octets
+        if cible:                                    # lot O5 : avertissements de la cible, repris au journal
+            remarque = " ".join([remarque, "Limite du logiciel cible :", *cible]).strip()
         journal.append({"famille": famille, "piece": libelle, "etat": "produit", "fichier": chemin,
-                        "taille": len(octets), "sha256": hashlib.sha256(octets).hexdigest(), "motif": remarque})
+                        "taille": len(octets), "sha256": hashlib.sha256(octets).hexdigest(), "motif": remarque,
+                        "cible": list(cible)})
 
     def refuser(famille, libelle, motif, etat="non produit"):
         journal.append({"famille": famille, "piece": libelle, "etat": etat, "fichier": "", "taille": 0,
-                        "sha256": "", "motif": motif})
+                        "sha256": "", "motif": motif, "cible": [motif] if cibles.refus_de_cible(motif) else []})
 
     for famille, quoi, libelle in PIECES:
         if famille not in familles:
             continue
+        cibles.prendre(session)
         try:
             nom, octets = produire(quoi)
         except erreurs_attendues as exc:
+            cibles.prendre(session)
             refuser(famille, libelle, str(exc) or exc.__class__.__name__)
             continue
         ajouter(famille, libelle, nom, octets,
-                "Export non qualifié : à importer et vérifier dans le logiciel cible." if quoi in NON_QUALIFIES else "")
+                "Export non qualifié : à importer et vérifier dans le logiciel cible." if quoi in NON_QUALIFIES else "",
+                cibles.prendre(session))
     from . import formats_appris as fa           # formats appris (22/11) : formats des outils des constructeurs
     from .perimetres import de_session           # lot 3 : bibliothèques du référentiel de l'ouvrage
     for f in fa.lister(de_session(session)):
@@ -140,14 +148,17 @@ def constituer(session, produire, familles=None, erreurs_attendues=(ValueError, 
         if not ok:
             refuser(famille, libelle, motif, etat="non retenu")
             continue
+        cibles.prendre(session)
         try:
             nom, octets = produire("format_appris:" + f["ident"])
         except erreurs_attendues as exc:
+            cibles.prendre(session)
             refuser(famille, libelle, str(exc) or exc.__class__.__name__)
             continue
         ajouter(famille, libelle, nom, octets,
                 f"Conforme au format qualifié ({f['logiciel']}) : contrôle automatique réussi." if fa.qualifie(f)
-                else f"Format appris non qualifié : à importer une fois dans {f['logiciel']} puis confirmer.")
+                else f"Format appris non qualifié : à importer une fois dans {f['logiciel']} puis confirmer.",
+                cibles.prendre(session))
     for famille, libelle, motif in NON_DISPONIBLES:
         if famille in familles:
             refuser(famille, libelle, motif, etat="non disponible")
@@ -177,7 +188,14 @@ def constituer(session, produire, familles=None, erreurs_attendues=(ValueError, 
                     + " Rien n'est produit à sa place.", etat="manquant")
     ordre = list(FAMILLES)
     journal.sort(key=lambda j: ordre.index(j["famille"]))     # tri stable : l'ordre des pièces est conservé
+    # Lot O5 : avertissements de toutes les pièces, transmis à l'interface comme pour un export unitaire.
+    session.avertissements_export = avertissements_cibles(journal)
     return {"fichiers": fichiers, "journal": journal, "familles": familles}
+
+
+def avertissements_cibles(journal: list[dict]) -> list[str]:
+    """Lot O5 : avertissements et refus dus à la limite d'un logiciel cible, pièce par pièce (« Pièce : message »)."""
+    return [f"{j['piece']} : {m}" for j in journal for m in j.get("cible") or []]
 
 
 def bilan(journal: list[dict]) -> dict:
@@ -199,6 +217,9 @@ def journal_html(session, journal: list[dict], familles: list[str]) -> bytes:
     from . import VERSION
     o, e = session.ouvrage, html.escape
     b = bilan(journal)
+    # Lot O5 : avertissements de cible (TOPKAPI) et refus dus à une limite de cible (Control Expert), pièce par pièce.
+    limites = "".join(f"<li>{e(x)}</li>" for x in avertissements_cibles(journal)) or \
+        "<li>Aucun dépassement des limites connues des logiciels cibles (Control Expert, TOPKAPI).</li>"
     sections = []
     for f in familles:
         lignes = [j for j in journal if j["famille"] == f]
@@ -222,6 +243,7 @@ Chaque pièce est issue de l'export unitaire d'OGIAS, avec les mêmes contrôles
 son motif, jamais remplacée.</p>
 <p class="alerte">Exports Control Expert, TOPKAPI et modèles de l'atelier <b>non qualifiés</b> : ils doivent être
 importés et vérifiés dans les logiciels cibles avant toute mise en service.</p>
+<h2>Limites des logiciels cibles</h2><ul>{limites}</ul>
 {''.join(sections)}
 <p>Empreintes complètes : <code>00_journal.csv</code>.</p></body></html>""".encode("utf-8")
 

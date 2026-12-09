@@ -940,6 +940,14 @@ class Session:
                 self.ouvrage.deja_valide = True
             self._change(devalider=(champ != "statut"))
 
+    def definir_segments(self, segments):
+        """Lot O5 : valeurs des segments élargis de la charte (site, unité, zone…), contrôlées par l'appelant (fiche
+        ou /api/definir). Le repère change : les équipements repassent « à valider », comme pour le lieu."""
+        segments = {k: v for k, v in dict(segments or {}).items() if v}
+        if segments != (self.ouvrage.segments or {}):
+            self.ouvrage.segments = segments
+            self._change()
+
     # ================================================================== sous-ensembles
     def _verifier_se(self, code, ancien=None):
         code = (code or "").strip().upper()

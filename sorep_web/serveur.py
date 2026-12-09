@@ -179,6 +179,12 @@ def _charte_client(standard):
     return None if not c or "ouvrage" not in c or charte.est_ogias(c) else c
 
 
+def nommage_champs():
+    """Lot O5 : champs de l'identification saisis par /api/definir → segment de charte correspondant."""
+    from genvar import nommage
+    return nommage.CHAMPS_SEGMENTS
+
+
 def _SEGMENTS_LISTES():
     """Lot O3 : segments de charte qui ont une liste de valeurs commune, avec leur libellé (onglets de « Gérer les
     listes » et parcours de création du format)."""
@@ -1576,6 +1582,7 @@ class Application:
                                 "caracteres": {k: v[1] for k, v in charte.CARACTERES.items()},
                                 "separateurs": charte.SEPARATEURS, "longueur_max": charte.LONGUEUR_MAX_REPERE},
                 "nommage_meta": {"natures": nommage.NATURES, "jetons": nommage.JETONS,
+                                 "jetons_segments": list(nommage.JETONS_SEGMENTS),          # lot O5
                                  "jetons_permis": {k: list(v) for k, v in nommage.JETONS_PERMIS.items()},
                                  "separateurs": nommage.SEPARATEURS, "casses": nommage.CASSES,
                                  "familles": list(nommage.FAMILLES_PREFIXABLES), "points": list(nommage.POINTS),
@@ -2050,7 +2057,19 @@ class Application:
             b = nommage.controler(d.get("nommage"))
         except RegleMetier as exc:
             return {"erreur": str(exc)}
-        return {"apercu": nommage.apercu(b), "description": nommage.decrire(b), "exemple": nommage.est_exemple(b)}
+        # Lot O5 : aperçu facultatif avec un format de repère de la bibliothèque (champs {site}, {unite}… compris) ;
+        # le refus qu'aurait un standard qui les associe est dit d'avance, sans rien écrire.
+        c, avis = None, ""
+        if d.get("charte"):
+            from genvar import standards
+            brique = next((x for x in standards.bibliotheque(self._perimetre()).get("charte", [])
+                           if x.get("ident") == d.get("charte")), None)
+            if brique is None:
+                return {"erreur": "Format du repère introuvable dans la bibliothèque."}
+            c = {k: v for k, v in brique.items() if k in ("ouvrage", "equipement", "separateur", "longueur_max_repere")}
+            avis = nommage.verifier_avec_charte(b, c)
+        return {"apercu": nommage.apercu(b, c), "description": nommage.decrire(b), "exemple": nommage.est_exemple(b),
+                "avis": avis}
 
     def apercu_charte(self, d):
         """Aperçu d'une charte en cours de saisie : repères fictifs, ou le motif du refus. Rien n'est écrit."""
@@ -2278,6 +2297,57 @@ class Application:
                 return None
         return None
 
+    def _nommage_cible(self, d=None):
+        """Lot O5 : brique de nommage qui s'appliquera aux noms de l'ouvrage : celle copiée dans l'ouvrage ; pour un
+        ouvrage en création, celle du standard choisi. None : nommage d'exemple ({famille} en tête)."""
+        from genvar import nommage
+        o = self.s.ouvrage
+        if o.standard:
+            return nommage.de_ouvrage(o)
+        if self.creation_en_attente or o.statut == "Brouillon":
+            from genvar import standards
+            try:
+                choisi = standards.trouver(str((d or {}).get("standard") or standards.IDENT_INITIAL))
+            except ValueError:
+                return None
+            b = ((choisi or {}).get("briques") or {}).get("nommage")
+            return None if not b or "modeles" not in b or nommage.est_exemple(b) else b
+        return None
+
+    def _refuser_en_tete(self, c, b, segment, valeur, ancienne, reelles=None):
+        """Lot O5 (décision du 09/12) : une valeur de segment qui produirait un nom de variable commençant par un
+        chiffre est refusée dès la saisie. Une valeur déjà enregistrée dans l'ouvrage reste acceptée (ouvrage
+        existant jamais modifié ; il est signalé par R-NOM-02 à la recette)."""
+        from genvar import nommage
+        if not valeur or (self.s.chemin and valeur == ancienne):
+            return
+        o = self.s.ouvrage
+        if reelles is None:
+            reelles = {"lieu": o.lieu, "type_ouvrage": o.code_ouvrage, "numero_ouvrage": o.numero_ouvrage,
+                       **(o.segments or {})}
+        message = nommage.refus_en_tete(b, c, segment, valeur, o.lieu_dans_le_nom, reelles)
+        if message:
+            raise RegleMetier(message)
+
+    def _controler_unicite(self, c, lieu, code, numero, segments):
+        """Unicité stricte sur le code COMPLET. Les archives réservent le numéro.
+        Un ancien ouvrage à préfixe de 6 caractères reste inchangé (migration explicite).
+        Lot O4 (décision de l'utilisateur) : la clé d'unicité est formée de TOUS les segments d'ouvrage de la charte
+        (lieu, site, unité, zone, ligne, fonction, niveau, type, numéro, année, texte fixe) ; avec la charte
+        d'exemple, lieu + type + numéro exactement comme avant. Un repère identique reste toujours refusé.
+        Renvoie le repère de l'ouvrage (identifiant)."""
+        from types import SimpleNamespace
+        identite = SimpleNamespace(lieu=lieu, code_ouvrage=code, numero_ouvrage=numero, segments=segments)
+        identifiant = charte.prefixe(c, identite) if c is not None else lieu + code + numero
+        cle = charte.cle_unicite(c, identite)
+        for fiche in projets.lister():
+            if fiche.chemin == (self.s.chemin or "") or fiche.erreur:
+                continue
+            if fiche.repere == identifiant or (numero and fiche.cle_unicite == cle):
+                raise RegleMetier("Un ouvrage utilise déjà le code " + (fiche.repere or identifiant) +
+                                  ". Choisissez un autre numéro ou ouvrez l’ouvrage existant.")
+        return identifiant
+
     # ------------------------------------------------------------------ actions
     def nouveau(self, d):
         self._clear_inbound()
@@ -2379,6 +2449,14 @@ class Application:
         if code and not charte.conforme(charte.motif(c, "code_ouvrage"), code):
             raise RegleMetier("Sélectionnez un type d'ouvrage (code de 2 lettres)." if c is None else
                               f"Type d'ouvrage selon la charte du standard : {charte.consigne(c, 'code_ouvrage')}.")
+        b = self._nommage_cible(d)                   # lot O5 : valeur qui se placerait en tête d'un nom
+        brut = champs.get("segments")
+        segs: dict = brut if isinstance(brut, dict) else {}
+        saisies = {"lieu": lieu, "type_ouvrage": code, "numero_ouvrage": numero,
+                   **{k: str(v or "").strip().upper() for k, v in segs.items()}}
+        for segment, valeur, avant in (("lieu", lieu, ancien.lieu), ("type_ouvrage", code, ancien.code_ouvrage),
+                                       ("numero_ouvrage", numero, ancien.numero_ouvrage)):
+            self._refuser_en_tete(c, b, segment, valeur, avant, saisies)
         # Ne jamais rendre illisible un ouvrage historique dont une valeur a
         # disparu entre-temps du référentiel utilisateur.
         if lieu and lieu not in lieux and not (self.s.chemin and lieu == ancien.lieu):
@@ -2403,27 +2481,18 @@ class Application:
                               + "le type d'ouvrage et le libellé.")
         if action == "modifier" and ancien.statut != "Brouillon" and (not lieu_ok or not code or not libelle or (ancien.numero_ouvrage and not numero)):
             raise RegleMetier("L'identification d'un ouvrage créé doit rester complète.")
-        segments = self._segments_fiche(c, champs, ancien, action)       # lot O3 : site, unité, zone…
+        segments = self._segments_fiche(c, champs, ancien, action, b, saisies)   # lot O3 : site, unité, zone…
         changement_code = ((lieu, code, numero) != (ancien.lieu, ancien.code_ouvrage, ancien.numero_ouvrage)
                            or segments != ancien.segments)
         if changement_code and ancien.equipements and not d.get("confirmer_changement"):
             raise RegleMetier("Le nouveau code changerait les repères des équipements : confirmation requise.")
-        # Unicité stricte sur le code COMPLET. Les archives réservent le numéro.
-        # Un ancien ouvrage à préfixe de 6 caractères reste inchangé (migration explicite).
-        # Lot O4 (décision de l'utilisateur) : la clé d'unicité est formée de TOUS les segments d'ouvrage de la charte
-        # (lieu, site, unité, zone, ligne, fonction, niveau, type, numéro, année, texte fixe) ; avec la charte
-        # d'exemple, lieu + type + numéro exactement comme avant. Un repère identique reste toujours refusé.
-        from types import SimpleNamespace
-        identite = SimpleNamespace(lieu=lieu, code_ouvrage=code, numero_ouvrage=numero, segments=segments)
-        identifiant = charte.prefixe(c, identite) if c is not None else lieu + code + numero
-        cle = charte.cle_unicite(c, identite)
+        # Unicité (lots O4 et O5 : `_controler_unicite`, partagé avec /api/definir).
         if action != "brouillon" and lieu_ok and code:
-            for fiche in projets.lister():
-                if fiche.chemin == (self.s.chemin or "") or fiche.erreur:
-                    continue
-                if fiche.repere == identifiant or (numero and fiche.cle_unicite == cle):
-                    raise RegleMetier("Un ouvrage utilise déjà le code " + (fiche.repere or identifiant) +
-                                     ". Choisissez un autre numéro ou ouvrez l’ouvrage existant.")
+            identifiant = self._controler_unicite(c, lieu, code, numero, segments)
+        else:
+            from types import SimpleNamespace
+            identite = SimpleNamespace(lieu=lieu, code_ouvrage=code, numero_ouvrage=numero, segments=segments)
+            identifiant = charte.prefixe(c, identite) if c is not None else lieu + code + numero
         # Construire une copie : échec de validation => original inchangé.
         nouveau = copy.deepcopy(ancien)
         changements = {"lieu": lieu, "code_ouvrage": code, "numero_ouvrage": numero, "libelle": libelle,
@@ -2473,7 +2542,7 @@ class Application:
         return self._avec_avertissements({"chemin": self.s.chemin, "statut": self.s.ouvrage.statut,
                                           "creation_confirmee": action == "creer"})
 
-    def _segments_fiche(self, c, champs, ancien, action):
+    def _segments_fiche(self, c, champs, ancien, action, b=None, saisies=None):
         """Lot O3 : valeurs des segments élargis demandés par la charte (site, unité, zone, ligne, fonction, niveau,
         année), contrôlées selon la charte et, pour une valeur de liste, présentes dans la liste du client (une valeur
         déjà enregistrée reste acceptée si elle a disparu de la liste). Charte d'exemple : rien ne change."""
@@ -2492,6 +2561,7 @@ class Application:
             if sg["source"] == "liste" and v not in {x["code"] for x in ref_ident.valeurs_segment(t)} \
                     and not (self.s.chemin and v == ancien.segments.get(t)):
                 raise RegleMetier(f"{sg['libelle']} « {v} » absent de sa liste : ajoutez-le par « Gérer les listes ».")
+            self._refuser_en_tete(c, b, t, v, ancien.segments.get(t), saisies)  # lot O5
             segments[t] = v
         if manquants and (action == "creer" or (action == "modifier" and ancien.statut != "Brouillon")):
             raise RegleMetier("Selon la charte du standard, renseignez aussi : " + ", ".join(manquants) + ".")
@@ -2499,11 +2569,13 @@ class Application:
 
     def definir(self, d):
         champ = d["champ"]
+        if champ in charte.SEGMENTS_LIBRES:            # lot O5 : site, unité, zone, ligne, fonction, niveau, année
+            return self._definir_segment(d, champ)
         if champ not in ("lieu", "code_ouvrage", "numero_ouvrage", "libelle", "automate", "type_ouvrage", "localisation",
                          "communication", "revision"):
             raise RegleMetier("Champ non modifiable.")
         valeur = str(d.get("valeur", "")).strip()
-        c = self._charte_cible()
+        c = self._charte_cible(d)
         if c is None:                                 # charte OGIAS : saisie d'avant, écart connu compris
             motifs = {"lieu": charte.LIEU_SAISIE, "code_ouvrage": charte.CODE_OUVRAGE_SAISIE, "numero_ouvrage": charte.NUMERO_OUVRAGE}
             messages = {"lieu": "Le lieu fait 4 caractères (lettres ou chiffres), ex. EXPL.",
@@ -2513,11 +2585,49 @@ class Application:
             messages = {k: f"Selon la charte de l'ouvrage : {charte.consigne(c, k)}." for k in motifs}
         if champ in motifs and valeur and not charte.conforme(motifs[champ], valeur):
             raise RegleMetier(messages[champ])
+        if champ in nommage_champs():                 # lot O5 : valeur qui se placerait en tête d'un nom
+            segment = nommage_champs()[champ]
+            self._refuser_en_tete(c, self._nommage_cible(d), segment, valeur.upper(),
+                                  getattr(self.s.ouvrage, champ))
         self.s.prendre_avertissements_selection()
         with self._politique_differee_en_conception():
             self.s.definir(champ, valeur)
         self._sauver()
         return self._avec_avertissements({})
+
+    def _definir_segment(self, d, segment):
+        """Lot O5 : saisie champ par champ d'un segment élargi de la charte (site, unité, zone, ligne, fonction,
+        niveau, année), contrôlée comme sur la fiche de l'ouvrage : segment demandé par la charte, motif (longueur,
+        caractères), valeur de la liste du client, valeur qui se placerait en tête d'un nom, confirmation quand
+        l'ouvrage a des équipements (le repère change), unicité d'un ouvrage créé, valeur obligatoire d'un ouvrage
+        créé. Une valeur déjà enregistrée reste acceptée même si elle a disparu de la liste."""
+        c = self._charte_cible(d)
+        sg = next((x for x in charte.segments_saisis(c) if x["type"] == segment), None)
+        if sg is None:
+            raise RegleMetier(f"{charte.CATALOGUE[segment]['libelle']} : segment absent de la charte de l'ouvrage.")
+        o = self.s.ouvrage
+        valeur = str(d.get("valeur", "") or "").strip().upper()
+        avant = str((o.segments or {}).get(segment, "") or "")
+        if valeur == avant:
+            return {}
+        cree = not (self.creation_en_attente or o.statut == "Brouillon")
+        if not valeur and cree:
+            raise RegleMetier(f"{sg['libelle']} : l'identification d'un ouvrage créé doit rester complète.")
+        if valeur and not charte.conforme(sg["motif"], valeur):
+            raise RegleMetier(f"{sg['libelle']} selon la charte de l'ouvrage : {sg['consigne']}.")
+        if valeur and sg["source"] == "liste" and valeur not in {x["code"] for x in ref_ident.valeurs_segment(segment)}:
+            raise RegleMetier(f"{sg['libelle']} « {valeur} » absent de sa liste : ajoutez-le par « Gérer les listes ».")
+        self._refuser_en_tete(c, self._nommage_cible(d), segment, valeur, avant)
+        if o.equipements and not d.get("confirmer_changement"):
+            raise RegleMetier("Le nouveau code changerait les repères des équipements : confirmation requise.")
+        segments = {**(o.segments or {}), segment: valeur}
+        if not valeur:
+            segments.pop(segment)
+        if cree and (o.lieu or not charte.lieu_requis(c)) and o.code_ouvrage:
+            self._controler_unicite(c, o.lieu, o.code_ouvrage, o.numero_ouvrage, segments)
+        self.s.definir_segments(segments)
+        self._sauver()
+        return {}
 
     def uf(self, d):
         a = d.get("action")

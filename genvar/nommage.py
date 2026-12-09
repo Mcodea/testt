@@ -40,10 +40,26 @@ JETONS = {
     "organe": "organe de l'E/S, ex. FDC (vide s'il n'y en a pas)",
     "suffixe": "suffixe de l'E/S : organe et code (ex. FDC_FER), ou suffixe du référentiel",
 }
+# Lot O5 (09/12/2026) : les segments d'ouvrage du catalogue élargi de la charte (lot O3) sont aussi des champs du
+# gabarit. Leur valeur est celle portée par l'ouvrage (`Ouvrage.segments`) ; un segment absent de la charte de
+# l'ouvrage serait toujours vide : le standard qui l'emploie est refusé (verifier_avec_charte). Les gabarits existants
+# n'emploient aucun de ces champs : leurs noms ne changent pas.
+JETONS_SEGMENTS = {
+    "site": "site / installation (segment de la charte), ex. USI",
+    "unite": "unité de process (segment de la charte), ex. 10",
+    "zone": "zone / atelier (segment de la charte), ex. ZA",
+    "ligne": "ligne / train / file (segment de la charte), ex. A",
+    "fonction": "fonction / procédé (segment de la charte), ex. POM",
+    "niveau": "niveau / étage (segment de la charte), ex. R1",
+    "annee": "année du lot de travaux (segment de la charte), ex. 26",
+}
+JETONS.update(JETONS_SEGMENTS)
+_COMMUNS = ("famille", "repere", "repere_complet", "lieu", "ouvrage", "sous_ensemble", "equipement", "code",
+            *JETONS_SEGMENTS)
 JETONS_PERMIS = {
-    "echange": ("famille", "repere", "repere_complet", "lieu", "ouvrage", "sous_ensemble", "equipement", "code"),
+    "echange": _COMMUNS,
     "es": tuple(JETONS),
-    "interne": ("famille", "repere", "repere_complet", "lieu", "ouvrage", "sous_ensemble", "equipement", "code"),
+    "interne": _COMMUNS,
 }
 JETONS_EQUIPEMENT = ("repere", "repere_complet", "equipement")
 CASSES = {"conserver": "conservée", "majuscules": "majuscules", "minuscules": "minuscules"}
@@ -243,10 +259,11 @@ def construire(b: dict, nature: str, valeurs: dict) -> str:
 
 
 def valeurs_equipement(ouvrage, eq) -> dict:
-    """Valeurs des jetons communs à tous les noms d'un équipement."""
+    """Valeurs des jetons communs à tous les noms d'un équipement (lot O5 : segments élargis de l'ouvrage compris)."""
+    segments = getattr(ouvrage, "segments", None) or {}
     return {"repere": ouvrage.repere_nom(eq), "repere_complet": ouvrage.repere(eq), "lieu": ouvrage.lieu,
             "ouvrage": f"{ouvrage.code_ouvrage}{ouvrage.numero_ouvrage}", "sous_ensemble": eq.sous_ensemble,
-            "equipement": eq.code_court()}
+            "equipement": eq.code_court(), **{t: str(segments.get(t, "") or "") for t in JETONS_SEGMENTS}}
 
 
 def nom_variable(b: dict, ouvrage, eq, famille: str, code: str) -> str:
@@ -298,8 +315,12 @@ def longueur_libelle_saisie(ouvrage) -> int:
 # --- Aperçu et vérification sur un ouvrage fictif ---------------------------------------------------------------
 
 class _OuvrageFictif:
-    """Ouvrage d'aperçu (lieu XTST, réservoir RV01, sous-ensemble 11) : repère XTSTRV0111PM01 / RV0111PM01."""
+    """Ouvrage d'aperçu (lieu XTST, réservoir RV01, sous-ensemble 11) : repère XTSTRV0111PM01 / RV0111PM01.
+    Lot O5 : valeurs fictives des segments élargis, pour l'aperçu des gabarits qui les emploient (l'unité commence
+    par une lettre : une unité en chiffres placée en tête du nom est refusée avec la charte, au standard)."""
     lieu, code_ouvrage, numero_ouvrage = "XTST", "RV", "01"
+    segments = {"site": "USI", "unite": "U1", "zone": "ZA", "ligne": "A", "fonction": "POM", "niveau": "R1",
+                "annee": "26"}
 
     def repere(self, eq):
         return f"XTSTRV01{eq.sous_ensemble}{eq.code_court()}"
@@ -393,9 +414,17 @@ def verifier_avec_charte(b: dict | None, c: dict | None) -> str:
     par un chiffre placé en tête du nom, produit un nom refusé (IEC 61131-3, Control Expert). Le standard est alors
     refusé : OGIAS ne transforme jamais un repère en silence. La longueur relève de R-NOM-01 (signalée, pas refusée)."""
     from . import charte
+    b = b if b is not None and "modeles" in b else NOMMAGE_EXEMPLE
+    # Lot O5 : un champ de segment élargi ({site}, {unite}…) n'a de valeur que si la charte contient ce segment.
+    presents = {s["type"] for s in (c or charte.CHARTE_OGIAS)["ouvrage"]}
+    for nature in NATURES:
+        for genre, jeton in _elements(str(b["modeles"][nature]), nature):
+            if genre == "jeton" and jeton in JETONS_SEGMENTS and jeton not in presents:
+                return (f"Standard refusé : le gabarit des {NATURES[nature]} emploie le champ {{{jeton}}}, mais le "
+                        f"format du repère n'a pas de segment « {charte.CATALOGUE[jeton]['libelle']} » : ce champ "
+                        "serait toujours vide. Ajoutez ce segment au format du repère, ou retirez le champ du gabarit.")
     if c is None or charte.est_ogias(c):
         return ""                                # charte d'exemple : déjà vérifiée par verifier_exemples (XTST…)
-    b = b if b is not None and "modeles" in b else NOMMAGE_EXEMPLE
     for avec_lieu in (False, True):
         for nature, origine, nom in exemples(b, _OuvrageCharte(c, avec_lieu)):
             probleme = identifiants.probleme_caracteres(nom)
@@ -417,9 +446,87 @@ def verifier_avec_charte(b: dict | None, c: dict | None) -> str:
     return ""
 
 
-def apercu(b: dict) -> dict:
-    """Aperçu d'une brique contrôlée : un exemple par nature."""
-    ex = exemples(b)
+# --- Lot O5 : valeur saisie qui se placerait en tête d'un nom -------------------------------------------------------
+
+CHAMPS_SEGMENTS = {"lieu": "lieu", "code_ouvrage": "type_ouvrage", "numero_ouvrage": "numero_ouvrage"}
+
+
+class _OuvrageSaisi:
+    """Ouvrage d'essai pour une valeur saisie : chaque segment d'ouvrage porte une valeur de lettres (« A »), sauf le
+    segment essayé, qui porte la valeur saisie. Si un nom produit commence par cette valeur, c'est qu'elle se place
+    EN TÊTE du nom, quelles que soient les autres valeurs de l'ouvrage."""
+    def __init__(self, c, segment, valeur, lieu_dans_le_nom, reelles=None):
+        from . import charte
+        self._c, self.lieu_dans_le_nom = c, lieu_dans_le_nom
+        valeurs = {"lieu": "AAAA", "type_ouvrage": "AA", "numero_ouvrage": "AA"}
+        for s in (c or charte.CHARTE_OGIAS)["ouvrage"]:
+            if s["type"] != "texte":
+                valeurs[s["type"]] = "A" * int(s.get("longueur") or 1)
+        # Valeurs réelles de l'ouvrage (pour un exemple parlant), quand elles sont renseignées.
+        valeurs.update({k: str(v) for k, v in (reelles or {}).items() if v and k in valeurs})
+        valeurs[segment] = valeur
+        self.lieu, self.code_ouvrage = valeurs["lieu"], valeurs["type_ouvrage"]
+        self.numero_ouvrage = valeurs["numero_ouvrage"]
+        self.segments = {t: v for t, v in valeurs.items() if t in charte.SEGMENTS_LIBRES}
+
+    def repere(self, eq, avec_lieu=True):
+        from . import charte
+        if self._c is not None:
+            return charte.repere(self._c, self, eq, avec_lieu=avec_lieu)
+        return f"{self.lieu if avec_lieu else ''}{self.code_ouvrage}{self.numero_ouvrage}{eq.sous_ensemble}{eq.code_court()}"
+
+    def repere_nom(self, eq):
+        return self.repere(eq, avec_lieu=self.lieu_dans_le_nom)
+
+
+def nom_en_tete(b: dict | None, c: dict | None, segment: str, valeur, lieu_dans_le_nom=True, reelles=None) -> str:
+    """Lot O5 : nom d'exemple qui commencerait par un chiffre parce que la valeur `valeur` du segment `segment`
+    (lieu, type_ouvrage, numero_ouvrage ou segment élargi) se place en tête du nom des variables, selon le nommage
+    `b` (None : exemple, {famille} en tête) et la charte `c` (None : exemple) ; chaîne vide sinon."""
+    v = str(valeur or "").strip()
+    if not v or not v[0].isdigit():
+        return ""
+    b = b if b is not None and "modeles" in b else NOMMAGE_EXEMPLE
+    for _nature, origine, nom in exemples(b, _OuvrageSaisi(c, segment, v, lieu_dans_le_nom)):
+        if nom[:1].isdigit() and nom.upper().startswith(v.upper()):
+            if reelles:                         # même nom avec les autres valeurs réelles de l'ouvrage (exemple)
+                o = _OuvrageSaisi(c, segment, v, lieu_dans_le_nom, reelles)
+                nom = next((n for _x, og, n in exemples(b, o) if og == origine), nom)
+            return nom
+    return ""
+
+
+def refus_en_tete(b: dict | None, c: dict | None, segment: str, valeur, lieu_dans_le_nom=True, reelles=None) -> str:
+    """Lot O5 (décision du 09/12) : message de refus, en français, d'une valeur de segment qui produirait un nom de
+    variable commençant par un chiffre (repère, ou champ du segment, en tête du nom) ; chaîne vide si elle est permise.
+    Le repère n'est jamais transformé : la valeur est refusée dès la saisie."""
+    from . import charte
+    nom = nom_en_tete(b, c, segment, valeur, lieu_dans_le_nom, reelles)
+    if not nom:
+        return ""
+    libelle = charte.CATALOGUE.get(segment, {}).get("libelle", segment)
+    return (f"{libelle} « {str(valeur).strip()} » refusé : cette valeur commence par un chiffre et se placerait en "
+            f"tête du nom des variables (ex. « {nom} »). Un nom de variable doit commencer par une lettre "
+            "(IEC 61131-3, Control Expert) ; OGIAS ne transforme jamais un repère. Choisissez une valeur qui commence "
+            "par une lettre, ou un standard dont le nommage place {famille} ou {point} en tête.")
+
+
+def segments_en_tete(b: dict | None, c: dict | None) -> set[str]:
+    """Lot O5 : segments d'ouvrage dont une valeur commençant par un chiffre produirait un nom refusé (en tête du nom),
+    avec ou sans le lieu dans le nom. Nommage d'exemple : aucun ({famille} en tête)."""
+    from . import charte
+    if b is None or "modeles" not in b or est_exemple(b):
+        return set()
+    candidats = {"lieu", "type_ouvrage", "numero_ouvrage",
+                 *(s["type"] for s in (c or charte.CHARTE_OGIAS)["ouvrage"] if s["type"] in charte.SEGMENTS_LIBRES)}
+    return {t for t in candidats for avec in (False, True) if nom_en_tete(b, c, t, "9Q", avec)}
+
+
+def apercu(b: dict, c: dict | None = None) -> dict:
+    """Aperçu d'une brique contrôlée : un exemple par nature. Lot O5 : avec la charte `c` (format du repère choisi
+    dans la fenêtre), les repères et segments de l'exemple suivent ce format (valeurs d'exemple de la charte)."""
+    from . import charte
+    ex = exemples(b, None if c is None or charte.est_ogias(c) else _OuvrageCharte(c, False))
     choisir = lambda nature, origine: next(n for x, o, n in ex if x == nature and o == origine)
     return {"echange": choisir("echange", "PM01 TS DEF"), "es": choisir("es", "PM01 ET FDC FER"),
             "interne": choisir("interne", "PM01 BI DEF")}

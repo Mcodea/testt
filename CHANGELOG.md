@@ -8,6 +8,17 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Outil ouvert, lot O5 (09/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 10) : finitions décidées le 09/12. Une valeur de
+  segment qui produirait un nom de variable commençant par un chiffre (repère ou champ du segment en tête du nom) est
+  refusée dès la saisie, avec un message en français qui cite le nom : fiche de l'ouvrage, `/api/definir`, listes de
+  valeurs et import collé (code refusé dès qu'un standard actif place ce segment en tête). `/api/definir` accepte les
+  segments élargis (site, unité, zone, ligne, fonction, niveau, année) avec les contrôles de la fiche (motif, liste,
+  confirmation d'un ouvrage équipé, unicité). Champs `{site}`, `{unite}`, `{zone}`, `{ligne}`, `{fonction}`,
+  `{niveau}`, `{annee}` dans les gabarits de nommage (standard refusé si le format n'a pas le segment ; aperçu avec un
+  format de la bibliothèque). Avertissements des cibles (TOPKAPI, refus Control Expert) repris dans le journal de la
+  génération groupée et le sommaire du dossier de recette. Liste des 227 mots réservés publiée pour relecture.
+  Écriture XSY non resserrée. Manuel : captures du parcours du format du repère et du nommage, PDF régénéré.
+  Empreintes O1/O2 inchangées ; ouvrages et listes existants jamais modifiés.
 - **Outil ouvert, lot O4 (08/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 9) : trois décisions sur le lot O3.
   Unicité d'un ouvrage sur TOUS les segments de sa charte (`charte.cle_unicite` ; exemple : lieu + type + numéro,
   inchangé), numéro proposé selon la même clé. Lieu facultatif quand la charte n'a pas de segment lieu (fiche,

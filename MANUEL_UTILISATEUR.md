@@ -166,6 +166,23 @@ Depuis le 08/12/2026 (lot O4) :
 
 ![Composer le format du repère](docs/manuel/captures/12_format_repere.png)
 
+Depuis le 09/12/2026 (lot O5) :
+
+- **Valeur qui commencerait un nom par un chiffre** : si votre nommage place le repère (ou le lieu, le site…) en tête
+  du nom des variables, une valeur qui commence par un chiffre (ex. un site « 1AB ») est refusée dès la saisie, sur la
+  fiche de l'ouvrage comme dans « Gérer les listes » ; le message montre le nom qui serait produit. Choisissez une
+  valeur qui commence par une lettre, ou un nommage qui commence par la famille (`{famille}`), comme l'exemple. Une
+  valeur déjà enregistrée n'est jamais modifiée.
+- **Segments du format dans les noms** : la fenêtre « Nouveau nommage des variables… » accepte aussi les champs
+  `{site}`, `{unite}`, `{zone}`, `{ligne}`, `{fonction}`, `{niveau}` et `{annee}` ; « Aperçu avec le format » montre
+  les noms produits avec un format de votre bibliothèque et prévient si le standard serait refusé (segment absent du
+  format, nom commençant par un chiffre).
+- **Limites des logiciels cibles** : le journal de la génération groupée et le sommaire du dossier de recette ont une
+  section « Limites des logiciels cibles » (libellés TOPKAPI trop longs ou raccourcis, noms refusés par Control
+  Expert), pièce par pièce.
+
+![Nouveau nommage des variables](docs/manuel/captures/13_nommage_variables.png)
+
 Une installation existante garde ses réglages : ses lieux enregistrés ne changent jamais, et le standard livré
 s'affiche sous son nouveau nom « Exemple OGIAS » sans autre changement.
 

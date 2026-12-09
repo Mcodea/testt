@@ -1,4 +1,4 @@
-# Audit d'ouverture d'OGIAS (lots O1 à O3) — du propre à un client à l'exemple
+# Audit d'ouverture d'OGIAS (lots O1 à O5) — du propre à un client à l'exemple
 
 Établi le 07/12/2026 sur le commit `7b65850`, puis mis à jour avec la neutralisation du lot O1 (même date).
 
@@ -388,3 +388,101 @@ Restes : une valeur de segment saisie sur la fiche qui commencerait par un chiff
 nom n'est pas refusée à la saisie (signalée par R-NOM-02 à la recette ; le standard ne la laisse passer que si
 l'exemple de la charte commence par une lettre). La longueur d'un nom produite par une charte longue reste signalée
 (R-NOM-01, export Control Expert), pas refusée au standard (décision du lot O2). Pas de nouvelle capture du manuel.
+
+## 10. Lot O5 réalisé (09/12/2026) : finitions de l'ouverture
+
+Décisions de l'utilisateur du 09/12 sur les restes des lots O2 à O4 (§ 6.6, § 8.6, § 9.5).
+
+### 10.1 Valeur de segment en tête d'un nom : refusée dès la saisie
+
+Avant : signalée seulement par R-NOM-02 à la recette. Désormais, une valeur qui produirait un nom de variable
+commençant par un chiffre est **refusée** avec un message en français qui cite le nom produit, la règle (une lettre en
+tête, IEC 61131-3, Control Expert) et quoi changer. Règle (`nommage.nom_en_tete`, `nommage.refus_en_tete`) : on
+fabrique les noms d'exemple de l'ouvrage (deux pompes fictives, toutes natures) en donnant aux AUTRES segments une
+valeur de lettres et au segment saisi sa valeur ; si un nom commence par cette valeur et par un chiffre, elle est en
+tête du nom (repère en tête du gabarit, ou champ `{lieu}`, `{ouvrage}`, `{site}`… en tête), quel que soit l'ordre de
+saisie. Le lieu n'est en tête que s'il entre dans le nom (`lieu_dans_le_nom`). Nommage d'exemple : `{famille}` en
+tête, aucune valeur n'est jamais refusée (comportement d'avant inchangé). Endroits :
+
+- fiche de l'ouvrage (création, brouillon, modification) : lieu, type, numéro et segments élargis, selon la charte et
+  le nommage du standard choisi (création) ou copiés dans l'ouvrage (`_charte_cible`, `_nommage_cible`) ;
+- `/api/definir` : lieu, code et numéro d'ouvrage, segments élargis (§ 10.3) ;
+- listes de valeurs (lieux, types d'ouvrage, listes des segments, ajout, modification du code, import collé tout ou
+  rien) : les listes étant communes à tous les standards, un code commençant par un chiffre est refusé dès qu'UN
+  standard actif place ce segment en tête du nom (`standards.refus_valeur_liste`, `nommage.segments_en_tete`, avec
+  et sans lieu dans le nom). Le message nomme le standard.
+
+Un ouvrage ou une liste existants ne sont jamais modifiés : une valeur déjà enregistrée dans l'ouvrage reste acceptée
+quand la fiche est réenregistrée sans la changer (signalée par R-NOM-02), un code déjà présent dans une liste y reste.
+
+### 10.2 Écriture XSY non resserrée (décision)
+
+`formats_control_expert` garde sa règle plus large (jeu étendu de Control Expert) : aucun export qui passait n'est
+refusé. Seules la recette (R-NOM-02, R-NOM-03, R-NOM-06) et la saisie (§ 10.1) appliquent les règles strictes. Aucun
+changement de code.
+
+### 10.3 `/api/definir` et les segments élargis
+
+`champ` peut valoir `site`, `unite`, `zone`, `ligne`, `fonction`, `niveau` ou `annee` (`charte.SEGMENTS_LIBRES`).
+Contrôles identiques à la fiche (`_definir_segment`) : segment demandé par la charte de l'ouvrage, motif (longueur,
+caractères), valeur de la liste du client pour un segment « liste » (mise en majuscules), valeur en tête d'un nom
+(§ 10.1), confirmation `confirmer_changement` quand l'ouvrage a des équipements (le repère change), unicité d'un ouvrage
+créé sur tous les segments (`_controler_unicite`, extrait de la fiche sans changement), valeur obligatoire d'un ouvrage
+créé. La valeur est rangée dans `Ouvrage.segments` (`Session.definir_segments`) puis l'ouvrage est enregistré. Les
+autres champs de `/api/definir` gardent leurs contrôles d'avant.
+
+### 10.4 Segments élargis, champs du gabarit de nommage
+
+Nouveaux champs `{site}`, `{unite}`, `{zone}`, `{ligne}`, `{fonction}`, `{niveau}`, `{annee}`
+(`nommage.JETONS_SEGMENTS`), permis dans les trois natures ; valeur portée par l'ouvrage. Validation de la brique :
+comme les autres champs (inconnu, en double, noms d'exemple : `{annee}` en tête est refusé, toujours un chiffre).
+Valeurs d'aperçu fictives : USI, U1, ZA, A, POM, R1, 26. Au standard (`verifier_avec_charte`) : un champ dont la charte
+n'a pas le segment serait toujours vide, le standard est refusé avec un message clair. Aperçu : la fenêtre « Nouveau
+nommage des variables… » liste ces champs à part, avec leur aide, et propose « Aperçu avec le format » (charte de la
+bibliothèque) ; le serveur (`/api/standards/nommage-apercu`, paramètre `charte`) calcule l'aperçu selon ce format et
+dit d'avance le refus qu'aurait un standard qui les associe. Gabarits existants et sorties inchangés (aucun n'emploie
+ces champs ; empreintes O1/O2 identiques).
+
+### 10.5 Avertissements de cible dans les dossiers
+
+`cibles.prendre(session)` relève les avertissements laissés par chaque export et `cibles.refus_de_cible` reconnaît un
+refus dû à la limite d'une cible. Génération groupée : chaque pièce produite porte ses avertissements (« Limite du
+logiciel cible : … » dans le motif du CSV et du HTML), chaque refus Control Expert (noms de plus de 32 caractères) y
+figure déjà comme motif ; le journal HTML a une section « Limites des logiciels cibles », pièce par pièce (ou « Aucun
+dépassement… »). Dossier de recette : même reprise dans le tableau des pièces et une section « Limites des logiciels
+cibles » du sommaire ; le manifeste porte `limites_cibles`. Dans les deux cas l'interface reçoit la liste
+(`X-OGIAS-Avertissements`). Le XSY de la génération groupée passe d'abord par le contrôle de la recette : sur un
+ouvrage aux noms trop longs, il peut être refusé par ce contrôle (erreurs de recette) avant la limite de la cible,
+comme avant ; le dossier de recette, qui appelle l'export directement, reprend le refus de la cible.
+
+### 10.6 Mots réservés : liste à relire
+
+La liste reste volontairement large (décision du 09/12). Elle est définie dans `genvar/identifiants.py`
+(`MOTS_RESERVES`, 227 mots, comparés sans tenir compte de la casse, appliqués à un nom COMPLET seulement : R-NOM-06,
+brique de nommage, formats appris). Sources consultées : IEC 61131-3 éd. 2 (2003) § 2.1.2, § 2.1.3 et annexe C
+« Mots-clés » ; éd. 3 (2013) § 6.1.2, § 6.1.3 et annexe « Mots-clés réservés » ; EcoStruxure Control Expert,
+« Langages de programmation et structure, manuel de référence », annexe « Mots-clés réservés » et chapitre « Syntaxe
+des identificateurs ». La liste n'a pas été confrontée à une installation de Control Expert : **à relire par
+l'utilisateur** : mots manquants, et mots peut-être acceptés par Control Expert comme nom de variable, à vérifier en
+particulier pour les mots d'une ou deux lettres (`D`, `L`, `N`, `P`, `S`, `R`, `DT`) et les noms de fonctions (`LEN`,
+`MID`…).
+
+- **Mots-clés du langage (texte structuré, déclarations, POO de l'éd. 3)** (100) : `ACTION`, `END_ACTION`, `ARRAY`, `OF`, `AT`, `CASE`, `ELSE`, `END_CASE`, `CONFIGURATION`, `END_CONFIGURATION`, `CONSTANT`, `EN`, `ENO`, `EXIT`, `FALSE`, `TRUE`, `F_EDGE`, `R_EDGE`, `FOR`, `TO`, `BY`, `DO`, `END_FOR`, `FUNCTION`, `END_FUNCTION`, `FUNCTION_BLOCK`, `END_FUNCTION_BLOCK`, `IF`, `THEN`, `ELSIF`, `END_IF`, `INITIAL_STEP`, `STEP`, `END_STEP`, `NOT`, `MOD`, `AND`, `OR`, `XOR`, `PROGRAM`, `WITH`, `END_PROGRAM`, `READ_ONLY`, `READ_WRITE`, `REPEAT`, `UNTIL`, `END_REPEAT`, `RESOURCE`, `ON`, `END_RESOURCE`, `RETAIN`, `NON_RETAIN`, `RETURN`, `STRUCT`, `END_STRUCT`, `TASK`, `TRANSITION`, `FROM`, `END_TRANSITION`, `TYPE`, `END_TYPE`, `VAR`, `END_VAR`, `VAR_INPUT`, `VAR_OUTPUT`, `VAR_IN_OUT`, `VAR_TEMP`, `VAR_EXTERNAL`, `VAR_ACCESS`, `VAR_CONFIG`, `VAR_GLOBAL`, `WHILE`, `END_WHILE`, `CLASS`, `END_CLASS`, `INTERFACE`, `END_INTERFACE`, `METHOD`, `END_METHOD`, `NAMESPACE`, `END_NAMESPACE`, `USING`, `EXTENDS`, `IMPLEMENTS`, `PUBLIC`, `PRIVATE`, `PROTECTED`, `INTERNAL`, `FINAL`, `ABSTRACT`, `OVERRIDE`, `THIS`, `SUPER`, `REF`, `REF_TO`, `NULL`, `CONTINUE`, `OVERLAP`, `PROPERTY`, `END_PROPERTY`.
+- **Types de données élémentaires et génériques (dont EBOOL, propre à Control Expert)** (46) : `BOOL`, `EBOOL`, `SINT`, `INT`, `DINT`, `LINT`, `USINT`, `UINT`, `UDINT`, `ULINT`, `REAL`, `LREAL`, `TIME`, `LTIME`, `DATE`, `LDATE`, `TIME_OF_DAY`, `TOD`, `LTOD`, `DATE_AND_TIME`, `DT`, `LDT`, `STRING`, `WSTRING`, `CHAR`, `WCHAR`, `BYTE`, `WORD`, `DWORD`, `LWORD`, `ANY`, `ANY_DERIVED`, `ANY_ELEMENTARY`, `ANY_MAGNITUDE`, `ANY_NUM`, `ANY_REAL`, `ANY_INT`, `ANY_UNSIGNED`, `ANY_SIGNED`, `ANY_DURATION`, `ANY_BIT`, `ANY_CHARS`, `ANY_STRING`, `ANY_CHAR`, `ANY_DATE`, `ANY_ARRAY`.
+- **Opérateurs du langage IL (dont les variantes conditionnelles de Control Expert) et qualificatifs d'action SFC** (39) : `LD`, `LDN`, `ST`, `STN`, `S`, `R`, `S1`, `R1`, `ANDN`, `ORN`, `XORN`, `ADD`, `SUB`, `MUL`, `DIV`, `GT`, `GE`, `EQ`, `NE`, `LE`, `LT`, `JMP`, `JMPC`, `JMPCN`, `CAL`, `CALC`, `CALCN`, `RET`, `RETC`, `RETCN`, `N`, `P`, `P0`, `P1`, `D`, `DS`, `L`, `SD`, `SL`.
+- **Fonctions et blocs fonctions standard** (42) : `ABS`, `SQRT`, `LN`, `LOG`, `EXP`, `SIN`, `COS`, `TAN`, `ASIN`, `ACOS`, `ATAN`, `EXPT`, `MOVE`, `SHL`, `SHR`, `ROL`, `ROR`, `SEL`, `MAX`, `MIN`, `LIMIT`, `MUX`, `TRUNC`, `LEN`, `LEFT`, `RIGHT`, `MID`, `CONCAT`, `INSERT`, `DELETE`, `REPLACE`, `FIND`, `SR`, `RS`, `R_TRIG`, `F_TRIG`, `CTU`, `CTD`, `CTUD`, `TP`, `TON`, `TOF`.
+
+### 10.7 Interface, manuel et tests
+
+Interface : fenêtre du nommage (champs des segments, aperçu avec un format). Manuel : `outils/construire_manuel.py`
+prend désormais aussi la capture du parcours « Composer le format du repère » (`12_format_repere.png`, étape 4 :
+bilan et aperçu, format fictif site + unité + type + numéro, famille + code + numéro) et de la fenêtre du nommage
+(`13_nommage_variables.png`) ; toutes les captures et `MANUEL_UTILISATEUR.pdf` sont régénérées. Tests :
+`tests/test_ouverture_o5.py` (refus en tête : règle, fiche, valeur déjà enregistrée, lieu, `/api/definir`, listes et
+import ; `/api/definir` des segments ; champs du nommage, standard refusé, noms produits, interface ; journal de la
+génération groupée et dossier de recette ; liste des mots réservés de ce paragraphe ; empreintes O1/O2). Aucun test
+existant modifié, supprimé ou ignoré.
+
+Restes : la longueur d'un nom produite par une charte longue reste signalée (R-NOM-01, export Control Expert), pas
+refusée au standard (décision du lot O2). Le texte `.$$t` TOPKAPI reste écrit sur 60 caractères au plus (signalé).
+

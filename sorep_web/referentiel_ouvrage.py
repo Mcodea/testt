@@ -314,6 +314,18 @@ def _regroupement(valeur):
     return v
 
 
+SEGMENT_DE_GROUPE = {"lieux": "lieu", "types_ouvrage": "type_ouvrage"}
+
+
+def _refuser_en_tete(segment, code):
+    """Lot O5 (décision du 09/12) : un code qui commence par un chiffre est refusé dès la saisie dans la liste quand
+    un standard actif place ce segment en tête du nom des variables (genvar/standards.refus_valeur_liste)."""
+    from genvar import standards
+    message = standards.refus_valeur_liste(segment, code)
+    if message:
+        raise RegleMetier(message)
+
+
 def groupe_de_segment(segment):
     """Groupe de listes d'un segment de charte : « lieux », « types_ouvrage » ou « segment:<type> »."""
     if segment in GROUPE_SEGMENT:
@@ -361,6 +373,8 @@ def _modifier_segment(action, segment, code, libelle, ancien, types):
         autres = [c for j, c in enumerate(codes) if action == "ajouter" or j != index]
         if code.casefold() in (c.casefold() for c in autres):
             raise RegleMetier(f"Le code « {code} » existe déjà dans la liste.")
+        if action == "ajouter" or code != ancien:
+            _refuser_en_tete(segment, code)                      # lot O5
         entree = {"code": code, "libelle": libelle}
         if segment == "famille_equipement":
             entree["types"] = _types_famille(types)
@@ -453,6 +467,8 @@ def modifier(action, groupe, code="", libelle="", ancien="", regie="", referenti
     anciens_codes = [(x["code"] if isinstance(x, dict) else x) for x in liste]
     if action == "ajouter":
         code, libelle = _valider(groupe, code, libelle)
+        if groupe in SEGMENT_DE_GROUPE:
+            _refuser_en_tete(SEGMENT_DE_GROUPE[groupe], code)    # lot O5
         if groupe == "types_ouvrage" and any(x["libelle"].casefold() == libelle.casefold() for x in liste):
             raise RegleMetier("Ce type d'ouvrage existe déjà sous un autre code.")
         if groupe == "lieux" and any(x["libelle"].casefold() == libelle.casefold() for x in liste):
@@ -472,6 +488,8 @@ def modifier(action, groupe, code="", libelle="", ancien="", regie="", referenti
             del liste[index]
         else:
             code, libelle = _valider(groupe, code, libelle)
+            if groupe in SEGMENT_DE_GROUPE and code != ancien:
+                _refuser_en_tete(SEGMENT_DE_GROUPE[groupe], code)    # lot O5
             if groupe == "types_ouvrage" and any(x["libelle"].casefold() == libelle.casefold() for j, x in enumerate(liste) if j != index):
                 raise RegleMetier("Ce type d'ouvrage existe déjà sous un autre code.")
             if groupe == "lieux" and any(x["libelle"].casefold() == libelle.casefold() for j, x in enumerate(liste) if j != index):

@@ -96,7 +96,58 @@ def captures(url: str, travail: Path) -> None:
         boite.locator("#fa-apercu-zone > *").first.wait_for()
         page.wait_for_timeout(300)
         boite.screenshot(path=str(CAPTURES / "10_format_appris.png"))
+        format_repere(page, url)
+        nommage_variables(page, url)
         nav.close()
+
+
+def _attendre_texte(page, selecteur: str, texte: str) -> None:
+    page.wait_for_function("([s, t]) => document.querySelector(s)?.innerText.includes(t)", arg=[selecteur, texte])
+
+
+def format_repere(page, url: str) -> None:
+    """Lot O5 : parcours « Composer le format du repère » (Outils › Standards › Nouveau standard…), dernière étape
+    (aperçu contrôlé par le serveur et bilan), sur un format fictif : site, unité, type, numéro ; famille, code et
+    numéro d'équipement. Rien n'est enregistré (le parcours est annulé)."""
+    page.goto(url + "#/standards", wait_until="networkidle")
+    page.locator("#std-nouveau").click()
+    page.locator("#std-nom").fill("Client fictif")
+    page.locator("#std-composer").click()
+    _attendre_texte(page, "#charte-apercu", "XTSTRV01PM01")
+    for segment in ("lieu", "site", "unite", "equipement", "famille_equipement", "code_equipement",
+                    "numero_equipement"):
+        page.locator(f'[data-segment="{segment}"]').click()
+    page.locator("#fr-suivant").click()
+    page.locator('.std-seg[data-partie="ouvrage"][data-i="0"] [data-champ="source"]').select_option("saisie")
+    page.locator('.std-seg[data-partie="ouvrage"][data-i="1"] [data-champ="source"]').select_option("saisie")
+    page.locator('.std-seg[data-partie="ouvrage"][data-i="1"] [data-champ="caracteres"]').select_option("chiffres")
+    page.locator("#charte-separateur").select_option("_")
+    page.locator("#fr-suivant").click()
+    page.locator("#fr-familles").fill("P;Pompes;PM SU\nV;Vannes;HV MV")
+    page.locator("#fr-familles").dispatch_event("input")
+    _attendre_texte(page, "#charte-apercu", "_P_PM_01")
+    page.locator("#fr-suivant").click()
+    page.locator("#brique-nom").fill("Format fictif (site, unité)")
+    _attendre_texte(page, "#fr-bilan", "Repère identifiable")
+    page.wait_for_timeout(300)
+    page.locator(".boite").screenshot(path=str(CAPTURES / "12_format_repere.png"))
+    page.keyboard.press("Escape")
+
+
+def nommage_variables(page, url: str) -> None:
+    """Lot O5 : fenêtre « Nouveau nommage des variables… » avec un champ de segment du format ({site}) et l'aperçu
+    calculé par le serveur. Rien n'est enregistré."""
+    page.goto(url + "#/standards", wait_until="networkidle")
+    page.locator('[data-nouvelle-brique="nommage"]').click()
+    boite = page.locator(".boite")
+    boite.locator("#brique-nom").fill("Nommage fictif avec le site")
+    boite.locator("#nommage-echange").fill("{famille}{site}{repere}{code}")
+    boite.locator("#nommage-echange").dispatch_event("input")
+    _attendre_texte(page, "#nommage-apercu", "TS_USI_")
+    boite.locator("#nommage-apercu").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    boite.screenshot(path=str(CAPTURES / "13_nommage_variables.png"))
+    page.keyboard.press("Escape")
 
 
 GABARIT = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>{titre}</title><style>
