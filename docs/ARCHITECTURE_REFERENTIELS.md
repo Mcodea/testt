@@ -853,6 +853,13 @@ modifié : un écart reste signalé par R-MAT-01.
 Décision appliquée : note de conception § 8.9. Module : `genvar/essais_reference.py` (s'appuie sur les cahiers
 d'essais existants, `genvar/essais.py`). Tests : `tests/test_referentiels_lot6.py`.
 
+> **Lot O9 (09/12/2026)** : les cahiers d'essais s'appellent désormais « Cahier de recette entrées-sorties et matériel
+> automatismes » (FAT · recette en usine, SAT · recette sur site) : vérification des E/S et du matériel déclarés, pas
+> un test fonctionnel. Ils s'éditent aussi en Word et en PDF (`genvar/cahier_recette*.py`) ; chaque édition passe par
+> `generer` ci-dessous (même document de référence, mêmes identifiants) et est tracée au journal (« édition Word /
+> PDF », `tracer_edition`). Identifiants, formats et comparaison à la référence initiale inchangés
+> (`docs/AUDIT_OUVERTURE.md` § 14).
+
 ### 17.1 Existant réutilisé
 
 | Élément existant | Rôle dans le lot 6 |

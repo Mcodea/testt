@@ -15,6 +15,8 @@ Apache, ISC) : tous les composants livrés les respectent.
 | cryptography | 50.0.1 | Apache-2.0 ou BSD-3-Clause | Dépendance de pdfminer.six (PDF chiffrés) | Conforme |
 | cffi | 2.1.1 | MIT-0 | Dépendance de cryptography | Conforme |
 | pycparser | 3.0 | BSD-3-Clause | Dépendance de cffi | Conforme |
+| reportlab | 5.1.3 | BSD-3-Clause | Cahier de recette entrées-sorties et matériel automatismes en PDF (lot O9) | Conforme |
+| pillow | 13.0.0 | MIT-CMU (HPND, permissive de type MIT) | Dépendance de reportlab ; contrôle et réécriture du logo en PNG (lot O9) | Conforme (licence permissive de la famille MIT) |
 
 **PyMuPDF (AGPL-3.0) n'est plus livré** depuis le 23/11/2026 : remplacé par pdfminer.six, qui produit des
 inventaires identiques sur les PDF de référence (`tests/test_analyse_pdf_pl7.py::TestEquivalenceMoteurs`). Il reste

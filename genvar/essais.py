@@ -1,4 +1,10 @@
-"""Cahiers d'essais FAT / SAT (lot 3 de la feuille de route du 19/11/2026).
+"""Cahier de recette entrées-sorties et matériel automatismes, FAT et SAT (lot 3 de la feuille de route du 19/11/2026 ;
+renommé au lot O9 du 09/12/2026, ancien nom « cahier d'essais »).
+
+Périmètre (lot O9, décision de l'utilisateur) : vérification des entrées-sorties et du matériel automatismes DÉCLARÉS
+dans OGIAS. Ce n'est PAS un test fonctionnel : le cahier de test FAT / SAT fonctionnel s'établit à partir de l'analyse
+fonctionnelle, hors périmètre d'OGIAS. Les identifiants techniques (natures « FAT » / « SAT », clés, identifiants
+d'essai `FAT-<équipement>-<clé>-<point>`) sont inchangés.
 
 Idée reprise des outils d'ingénierie de données (fiches d'essai point par point générées depuis la base), adaptée
 à OGIAS :
@@ -17,8 +23,13 @@ import time
 
 from .export_xlsx import ecrire_xlsx
 
-NATURES = {"FAT": "Essais en atelier (FAT) : entrées / sorties physiques",
-           "SAT": "Essais sur site (SAT) : variables de télétransmission"}
+TITRE = "Cahier de recette entrées-sorties et matériel automatismes"
+TITRE_COURT = "Cahier de recette E/S et matériel automatismes"
+NATURES = {"FAT": "Recette en usine (FAT) : entrées-sorties et matériel automatismes déclarés",
+           "SAT": "Recette sur site (SAT) : entrées-sorties transmises (variables de télétransmission)"}
+PERIMETRE = ("Vérification des entrées-sorties et du matériel automatismes déclarés. Ce n'est pas un test fonctionnel : "
+             "le cahier de test FAT / SAT issu de l'analyse fonctionnelle est hors périmètre.")
+CHEMIN_ECRAN = "Recette et livrables > Cahier de recette entrées-sorties et matériel automatismes"
 RESULTATS = ("Conforme", "Non conforme", "Sans objet")
 SYNONYMES = {"CONFORME": "Conforme", "OK": "Conforme", "C": "Conforme",
              "NON CONFORME": "Non conforme", "NOK": "Non conforme", "NC": "Non conforme",
@@ -125,7 +136,7 @@ def exporter(chemin, session, nature: str, reference: dict | None = None) -> Non
     feuille_de = noms_feuilles(par_eq)
     ids = {x["cle"]: x["id"] for x in reference["essais"]} if reference else {}
     e = etat(session, nature)
-    sommaire = [["Ouvrage", f"{o.prefixe()} - {o.libelle}"], ["Cahier", NATURES[nature]],
+    sommaire = [["Ouvrage", f"{o.prefixe()} - {o.libelle}"], ["Cahier", NATURES[nature]], ["Périmètre", PERIMETRE],
                 ["Édité le", time.strftime("%d/%m/%Y")], ["Points", str(len(ps))],
                 ["Déjà reportés", f"{e['compte']['Conforme']} conformes, {e['compte']['Non conforme']} non conformes, "
                                   f"{e['compte']['Sans objet']} sans objet, {e['compte']['à refaire']} à refaire"]]
@@ -135,11 +146,11 @@ def exporter(chemin, session, nature: str, reference: dict | None = None) -> Non
     sommaire += [["", ""], ["Mode d'emploi", "Remplir la colonne Résultat : Conforme, Non conforme ou Sans objet (OK, NOK, SO acceptés)."],
                  ["", "Remarque, date et visa sont facultatifs. Une cellule vide ne change rien dans OGIAS."],
                  ["", "Ne pas modifier la colonne « Clé OGIAS »" + (" ni la colonne « Identifiant d'essai »" if reference else "")
-                  + ". Reporter ensuite le cahier : Recette et livrables > Essais."],
+                  + f". Reporter ensuite le cahier : {CHEMIN_ECRAN}."],
                  ["", ""], ["Équipement", "Points"]]
     sommaire += [[rep, str(len(lst)) + ("" if feuille_de[rep] == rep else f" (feuille « {feuille_de[rep]} »)")]
                  for rep, lst in par_eq.items()]
-    feuilles = [("Sommaire", [f"Cahier d'essais {nature}", ""], sommaire, [22, 90])]
+    feuilles = [("Sommaire", [f"{TITRE} ({nature})", ""], sommaire, [22, 90])]
     for rep, lst in par_eq.items():
         nom = feuille_de[rep]
         lignes = []

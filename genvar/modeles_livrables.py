@@ -318,7 +318,7 @@ def decoder(octets: bytes) -> tuple[str, str]:
     """(texte, encodage) : UTF-8 (avec ou sans BOM) sinon Windows-1252, comme les fichiers des outils Windows."""
     if b"\x00" in octets[:4096]:
         raise ModeleRefuse("Fichier binaire : seuls les modèles texte (CSV, TXT, XML, SCL…) sont pris en charge "
-                           "pour l'instant ; les documents Word viendront avec les cahiers d'essais.")
+                           "pour l'instant ; seul le cahier de recette E/S et matériel est produit en Word.")
     try:
         return octets.decode("utf-8-sig"), "utf-8"
     except UnicodeDecodeError:

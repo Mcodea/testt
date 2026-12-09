@@ -128,7 +128,10 @@ class TestDocumentReference(Base):
         for nom, l in feuilles.items():
             if nom != "Sommaire":
                 self.assertEqual(l[0][-1], essais.CLE_COLONNE)
-        self.assertIn(["", "Ne pas modifier la colonne « Clé OGIAS ». Reporter ensuite le cahier : Recette et livrables > Essais."],
+        # Lot O9 (adapté, justification dans docs/AUDIT_OUVERTURE.md § 14) : le chemin d'écran cité suit le nouveau nom
+        # « Cahier de recette entrées-sorties et matériel automatismes » ; les colonnes et la clé restent identiques.
+        self.assertIn(["", "Ne pas modifier la colonne « Clé OGIAS ». Reporter ensuite le cahier : Recette et livrables > "
+                           "Cahier de recette entrées-sorties et matériel automatismes."],
                       feuilles["Sommaire"])
 
     def test_refus(self):

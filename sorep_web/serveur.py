@@ -1097,10 +1097,23 @@ class Application:
                 raise RegleMetier(str(exc)) from None
             self.s._marquer_exporte()                    # R6 : livré au logiciel du constructeur
             return nom, octets
-        if quoi in ("essais_fat", "essais_sat"):         # cahiers d'essais (lot 3, 19/11)
-            from genvar import essais, essais_reference
+        if quoi in ("cahier_recette_fat_docx", "cahier_recette_fat_pdf", "cahier_recette_sat_docx",
+                    "cahier_recette_sat_pdf"):             # lot O9 : cahier de recette E/S et matériel, Word et PDF
+            from genvar import cahier_recette, essais
+            nature, fmt = quoi.split("_")[2].upper(), quoi.split("_")[3]
+            nom = cahier_recette.nom_fichier(base, nature, fmt)
+            if self.s.modifie:
+                self._sauver()                           # édité depuis une version enregistrée et identifiée
+            try:
+                cahier_recette.generer(os.path.join(dossier, nom), self.s, nature, fmt)
+            except essais.EssaiRefuse as exc:
+                raise RegleMetier(str(exc)) from None
+            with open(os.path.join(dossier, nom), "rb") as f:
+                return nom, f.read()
+        if quoi in ("essais_fat", "essais_sat"):         # cahier de recette E/S et matériel, classeur (lot 3, 19/11)
+            from genvar import cahier_recette, essais, essais_reference
             nature = quoi[-3:].upper()
-            nom = f"{base}_cahier_essais_{nature}.xlsx"
+            nom = cahier_recette.nom_fichier(base, nature, "xlsx")
             if self.s.modifie:
                 self._sauver()                           # lot 6 : cahier édité depuis une version enregistrée et identifiée
             try:                                         # lot 6 : document de référence figé à chaque édition
@@ -1791,6 +1804,43 @@ class Application:
         for n in essais.NATURES:
             sortie[n]["references"] = [r for r in refs if r["nature"] == n][:10]
         return sortie
+
+    def personnalisation_web(self, _=None):
+        """Lot O9 : réglages du poste pour le cahier de recette (entreprise, client, couleur, pied, logo en aperçu)."""
+        from genvar import personnalisation
+        r = personnalisation.lire()
+        logo = personnalisation.logo() if r["logo"] else None
+        return {**r, "logo_apercu": ("data:image/png;base64," + base64.b64encode(logo).decode("ascii")) if logo else "",
+                "limites": {**personnalisation.LIMITES, "logo_ko": personnalisation.TAILLE_MAX_LOGO // 1024,
+                            "cote_min": personnalisation.COTE_MIN, "cote_max": personnalisation.COTE_MAX}}
+
+    def personnalisation_action(self, d):
+        """Enregistrer les réglages, téléverser ou retirer le logo. Rangé sur le poste, jamais envoyé ailleurs."""
+        from genvar import personnalisation
+        d = d or {}
+        action = str(d.get("action") or "")
+        try:
+            if action == "enregistrer":
+                personnalisation.enregistrer({k: d[k] for k in ("entreprise", "client", "couleur", "pied") if k in d})
+            elif action == "logo":
+                if os.path.splitext(str(d.get("nom") or ""))[1].lower() not in (".png", ".jpg", ".jpeg"):
+                    raise RegleMetier("Logo attendu au format PNG ou JPEG (.png, .jpg, .jpeg).")
+                contenu = str(d.get("contenu") or "")
+                if len(contenu) > personnalisation.TAILLE_MAX_LOGO * 4 // 3 + 8:
+                    raise RegleMetier(f"Logo trop volumineux : {personnalisation.TAILLE_MAX_LOGO // 1024} Ko au plus.")
+                try:
+                    octets = base64.b64decode(contenu, validate=True)
+                except (ValueError, binascii.Error):
+                    raise RegleMetier("Contenu du fichier invalide.") from None
+                personnalisation.definir_logo(octets)
+            elif action == "retirer_logo":
+                personnalisation.retirer_logo()
+            else:
+                raise RegleMetier("Action inconnue.")
+        except personnalisation.PersonnalisationRefusee as exc:
+            raise RegleMetier(str(exc)) from None
+        evenement(f"Personnalisation du cahier de recette : {action}.")
+        return self.personnalisation_web()
 
     def essais_reporter(self, d):
         """Reporter un cahier rempli. Sans « confirme » : aperçu seulement (rien n'est écrit). Avec : copie de sécurité,
@@ -3528,7 +3578,7 @@ ROUTES_GET = {"/api/session-locale": "session_locale", "/api/referentiel/cycle":
               "/api/referentiel": "referentiel", "/api/listes-ouvrage": "listes_ouvrage", "/api/modele": "modele", "/api/numero": "numero_libre", "/api/recherche": "recherche_globale", "/api/rapprochement": "rapprochement_web", "/api/activite": "activite_recente",
               "/api/es": "es", "/api/numero-ouvrage": "numero_ouvrage_suggere",
               "/api/lieu-proposition": "lieu_proposition", "/api/inbound/lignes": "inbound_page", "/api/profils-import": "profils_import_web",
-              "/api/variables": "variables_web", "/api/adressage": "adressage_web", "/api/materiel": "materiel", "/api/supervision": "supervision_web", "/api/recette": "recette_web", "/api/parcours": "parcours_web", "/api/fil": "fil_web", "/api/regles": "regles_web", "/api/outils": "outils_web", "/api/standards": "standards_web", "/api/grille": "grille_web", "/api/attributs": "attributs_web", "/api/essais": "essais_web", "/api/modeles-livrables": "modeles_livrables_web", "/api/formats-appris": "formats_appris_web", "/api/gammes-materiel": "gammes_materiel_web", "/api/revisions": "revisions_web", "/api/journal": "journal_web", "/api/equipement/ordre-export": "ordre_export_web", "/api/historique": "historique_web", "/api/modeles-livrables/texte": "modeles_livrables_texte", "/api/reglages/sources": "reglages_sources",
+              "/api/variables": "variables_web", "/api/adressage": "adressage_web", "/api/materiel": "materiel", "/api/supervision": "supervision_web", "/api/recette": "recette_web", "/api/parcours": "parcours_web", "/api/fil": "fil_web", "/api/regles": "regles_web", "/api/outils": "outils_web", "/api/standards": "standards_web", "/api/grille": "grille_web", "/api/attributs": "attributs_web", "/api/essais": "essais_web", "/api/personnalisation": "personnalisation_web", "/api/modeles-livrables": "modeles_livrables_web", "/api/formats-appris": "formats_appris_web", "/api/gammes-materiel": "gammes_materiel_web", "/api/revisions": "revisions_web", "/api/journal": "journal_web", "/api/equipement/ordre-export": "ordre_export_web", "/api/historique": "historique_web", "/api/modeles-livrables/texte": "modeles_livrables_texte", "/api/reglages/sources": "reglages_sources",
               "/api/referentiel/synchronisation": "synchronisation_referentiel", "/api/ouvrage/copies": "copies_ouvrage",
               "/api/referentiel/impact": "rapport_impact", "/api/referentiel/propagation": "apercu_propagation",
               "/api/referentiel/apercu-modele": "apercu_modele",
@@ -3540,7 +3590,7 @@ ROUTES_GET = {"/api/session-locale": "session_locale", "/api/referentiel/cycle":
 ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer": "fermer",
                "/api/supprimer_ouvrage": "supprimer_ouvrage", "/api/definir": "definir",
                "/api/fiche-ouvrage": "fiche_ouvrage",
-               "/api/listes-ouvrage/action": "listes_ouvrage_action", "/api/listes-ouvrage/importer": "listes_ouvrage_importer", "/api/outils/action": "outils_action", "/api/standards/action": "standards_action", "/api/grille/appliquer": "grille_appliquer", "/api/attributs/action": "attributs_action", "/api/equipement/attribut": "equipement_attribut", "/api/essais/reporter": "essais_reporter", "/api/modeles-livrables/action": "modeles_livrables_action", "/api/formats-appris/action": "formats_appris_action", "/api/gammes-materiel/action": "gammes_materiel_action", "/api/revisions/action": "revisions_action", "/api/annuler": "annuler", "/api/retablir": "retablir", "/api/standards/appliquer": "appliquer_standard", "/api/standards/charte-apercu": "apercu_charte", "/api/standards/nommage-apercu": "apercu_nommage", "/api/reglages/reprendre": "reprendre_reglages",
+               "/api/listes-ouvrage/action": "listes_ouvrage_action", "/api/listes-ouvrage/importer": "listes_ouvrage_importer", "/api/outils/action": "outils_action", "/api/standards/action": "standards_action", "/api/grille/appliquer": "grille_appliquer", "/api/attributs/action": "attributs_action", "/api/equipement/attribut": "equipement_attribut", "/api/essais/reporter": "essais_reporter", "/api/personnalisation/action": "personnalisation_action", "/api/modeles-livrables/action": "modeles_livrables_action", "/api/formats-appris/action": "formats_appris_action", "/api/gammes-materiel/action": "gammes_materiel_action", "/api/revisions/action": "revisions_action", "/api/annuler": "annuler", "/api/retablir": "retablir", "/api/standards/appliquer": "appliquer_standard", "/api/standards/charte-apercu": "apercu_charte", "/api/standards/nommage-apercu": "apercu_nommage", "/api/reglages/reprendre": "reprendre_reglages",
                "/api/identification/type": "identifier_type",
                "/api/identification/selection": "identifier_selection", "/api/uf": "uf",
                "/api/equipement/ajouter": "ajouter_equipement", "/api/equipement/ajouter-serie": "ajouter_equipements_serie", "/api/equipement/modifier": "modifier_equipement",
@@ -3586,7 +3636,9 @@ ENTETES_SECURITE = (
 )
 ENTETE_JETON = "X-OGIAS-Jeton"
 # Exports GET qui écrivent dans l'ouvrage (mémoire de l'export, dossier de recette) : jamais déclenchés par un lien.
-EXPORTS_A_EFFET = {"dossier_recette", "generation_groupee", "package", "essais_fat", "essais_sat"}   # lot 6 : référence FAT
+EXPORTS_A_EFFET = {"dossier_recette", "generation_groupee", "package", "essais_fat", "essais_sat",   # lot 6 : référence FAT
+                   "cahier_recette_fat_docx", "cahier_recette_fat_pdf", "cahier_recette_sat_docx",
+                   "cahier_recette_sat_pdf"}                                               # lot O9 : Word et PDF
 DECONNEXIONS = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
 
@@ -3715,7 +3767,9 @@ def fabriquer_gestionnaire(app):
             # Livrable d'un modèle (19/11) : extension libre et encodage du modèle → octets bruts, sans charset supposé.
             entetes = [("Content-Type", {".xsy": "application/xml", ".txt": "text/plain; charset=utf-8",
                                          ".json": "application/json; charset=utf-8", ".zip": "application/zip",
-                                         ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+                                         ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                         ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                         ".pdf": "application/pdf"}
                         .get(ext, "application/octet-stream") if not app_quoi_modele(u.query) else "application/octet-stream"),
                        ("Content-Disposition", _content_disposition(nom)), ("Cache-Control", "no-store")]
             if bilan:

@@ -1,9 +1,12 @@
 # Dépendances applicatives figées ; les outils CI ne sont pas distribués.
 # Analyse PDF : pdfminer.six (MIT) et ses dépendances, en remplacement de PyMuPDF (AGPL-3.0) depuis le 23/11/2026.
+# Cahier de recette en PDF (lot O9) : reportlab (BSD) et sa dépendance pillow (MIT-CMU), qui contrôle aussi le logo.
 cffi==2.1.1
 charset-normalizer==3.5.2
 cryptography==50.0.1
 et_xmlfile==2.0.0
 openpyxl==3.1.5
 pdfminer.six==20260107
+pillow==13.0.0
 pycparser==3.0
+reportlab==5.1.3

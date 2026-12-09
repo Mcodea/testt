@@ -639,3 +639,106 @@ Restes / questions métier :
    (dit à l'écran). Faut-il des listes propres à chaque standard ?
 3. Un classeur importé d'un standard inconnu sur ce poste crée un nouveau standard ; faut-il plutôt passer par les
    packages (`Échanger des packages`) entre postes ?
+
+## 14. Lot O9 réalisé (09/12/2026) : cahier de recette entrées-sorties et matériel automatismes (Word et PDF)
+
+Demande : « Le cahier de recette FAT et SAT doit être exporté en Word et PDF, avec la possibilité de le personnaliser
+avec l'ajout d'un logo, et il doit être synthétique et bien structuré. En plus ça doit s'appeler “Cahier de recette
+entrées-sorties et matériel automatismes”, car on ne teste pas le fonctionnel mais plutôt les entrées-sorties et le
+matériel automatismes qui est déclaré. Ça se fait en usine. Le vrai cahier de test FAT et SAT se fait à partir d'une
+analyse fonctionnelle. »
+
+### 14.1 Audit (avant le lot)
+
+| Élément | Avant | Après |
+|---|---|---|
+| Nom | « Cahier d'essais FAT / SAT », « Essais en atelier / sur site » | **« Cahier de recette entrées-sorties et matériel automatismes »** (FAT · recette en usine, SAT · recette sur site) : code (`essais.TITRE`, `NATURES`), écran, classeur, génération groupée, manuel |
+| Formats | classeur Excel seulement (sommaire + une feuille par équipement) | **Word (.docx) et PDF**, plus le classeur, renommé « classeur de report » (format inchangé) |
+| Périmètre | non dit | dit partout : vérification des E/S et du matériel **déclarés** ; **pas un test fonctionnel** (cahier de test issu de l'analyse fonctionnelle : hors périmètre) ; règles conservées : conformité documentaire ≠ preuve fonctionnelle, exports non qualifiés |
+| Matériel | absent du cahier | tableau compact : racks, alimentation, processeur (double largeur fusionnée), communication, cartes (voies utilisées / total), cases C / NC |
+| Personnalisation | aucune | logo, entreprise, client, couleur d'accent, pied de page ; réglages du **poste** |
+
+### 14.2 Ce qui est livré
+
+- `genvar/cahier_recette.py` : contenu unique du cahier (`contenu`) mis en page par `cahier_recette_docx.py` (WordprocessingML
+  écrit sans bibliothèque, comme `export_xlsx`) et `cahier_recette_pdf.py` (ReportLab). Structure : page de garde
+  (logo, entreprise, titre exact, FAT/SAT, encadré de périmètre, identification : ouvrage, client, automate,
+  standard, référentiel, indice et empreinte, référence `CR-ES-<ouvrage>-<FAT|SAT>-<indice>`, identifiant de
+  génération, date ; visas rédigé / vérifié / accepté), sommaire (PDF : numéros de page ; Word : champ TOC mis à
+  jour par F9), 1. objet et périmètre (tableau de 7 lignes courtes), 2. matériel déclaré, 3. entrées-sorties par
+  équipement (N°, nom + identifiant d'essai, désignation, nature, adresse, carte, voie, C / NC / SO, visa ; SAT :
+  registre Modbus et libellé supervision ; légende « à vérifier » une seule fois), 4. réserves (non-conformités et
+  points « à refaire » déjà connus + lignes vierges), 5. synthèse et signatures. En-tête (logo ou entreprise, titre,
+  FAT/SAT, référence) et pied (texte personnalisé ou titre + référence, « Page X / Y ») à partir de la page 2. A4
+  portrait, marges 12 mm, tableaux à largeur fixe de 186 mm, en-têtes de tableau répétés, lignes insécables.
+- Chaque édition Word ou PDF passe par `essais_reference.generer` : **document de référence figé**, identifiants
+  stables `FAT-<équipement>-<clé>-<point>` (registre inchangé), classeur conservé ; le journal chaîné reçoit
+  « édition Word » / « édition PDF » avec l'empreinte du fichier remis (`tracer_edition`). Le cahier imprimé porte
+  l'identifiant de génération. Les résultats déjà reportés sont pré-cochés ; une adresse changée depuis l'essai
+  remet le point à blanc et le porte en réserve (« à refaire »).
+- `genvar/personnalisation.py` : `<dossier de données>/Personnalisation/cahier_recette.json` et `logo.png`. Logo :
+  PNG ou JPEG (signature et décodage), 1 Mo, 16 à 4000 px de côté (lus dans l'en-tête avant décodage), puis
+  **réécrit en PNG** (métadonnées retirées, 1200 px au plus) ; recontrôlé à chaque lecture. Texte : longueurs
+  bornées (80 / 80 / 120), aucun caractère de contrôle ; couleur `#RRGGBB`, texte d'en-tête de tableau blanc ou encre
+  selon la luminance. Rien n'est envoyé hors du poste.
+- Serveur : exports `cahier_recette_{fat|sat}_{docx|pdf}` (dans `EXPORTS_A_EFFET` : jamais lancés par un simple
+  lien), types MIME Word et PDF ; `GET /api/personnalisation` (réglages + aperçu du logo en `data:`),
+  `POST /api/personnalisation/action` (`enregistrer`, `logo`, `retirer_logo`). Nom des fichiers :
+  `<ouvrage>_cahier_recette_es_materiel_<FAT|SAT>.<xlsx|docx|pdf>`.
+- Écran Recette et livrables : section « Cahier de recette entrées-sorties et matériel automatismes » avec le
+  périmètre, boutons **Cahier de recette (Word)**, **Cahier de recette (PDF)**, **Classeur de report (Excel)**,
+  **Reporter un cahier rempli…** par nature, et **Personnaliser (logo, nom)…** (champs, téléversement et retrait du
+  logo, aperçu simplifié de la page de garde, papier blanc dans les deux thèmes : jetons `--o-papier`).
+
+### 14.3 Bibliothèques
+
+PDF : **ReportLab 5.1.3** (BSD-3-Clause, pur Python) et sa dépendance **Pillow 13.0.0** (MIT-CMU), qui sert aussi au
+contrôle du logo ; `charset-normalizer` était déjà livré. Choix : production directe du PDF, sans Word ni
+LibreOffice installé, reproductible (`invariant`), polices standard du PDF (aucun fichier de police embarqué ; un
+caractère hors Windows-1252 est remplacé lisiblement, « ? » en dernier recours). Word : aucun ajout (XML écrit à la
+main ; python-docx et lxml évités). Versions épinglées dans `requirements-runtime.lock` et `requirements-ci.lock`
+(Pillow 12.3.0 écarté : vulnérabilités connues, corrigées en 13.0.0) ; `pip-audit --strict` : aucune vulnérabilité
+connue. Portable : `construire_portable.py` installe le verrou runtime (roues Windows `pillow-13.0.0-cp312-win_amd64`
+et `reportlab-5.1.3-py3-none-any` disponibles) et vérifie désormais `import PIL, reportlab` dans le runtime isolé ;
+audit des données d'un runtime simulé (roues Windows) : 0 détection. `LICENCES_TIERCES.md` à jour.
+
+### 14.4 Compatibilité
+
+- Identifiants techniques inchangés : natures `FAT` / `SAT`, clés `<équipement>|<clé>`, identifiants d'essai,
+  colonnes « Clé OGIAS (ne pas modifier) » et « Identifiant d'essai (ne pas modifier) », libellé « Identifiant de
+  génération », exports `essais_fat` / `essais_sat`, dossier `05_Essais/` de la génération groupée.
+- Reprise d'un cahier réimporté : toujours comparé à **sa** référence initiale, même après des éditions Word / PDF
+  postérieures (test). Un document de référence existant garde son ancien titre (il n'est jamais réécrit).
+- Le classeur de report gagne une ligne « Périmètre » au sommaire et son titre change ; ni les colonnes ni la lecture
+  ne changent. Les sorties d'exports XLSX, XSY, TXT, TOPKAPI et les empreintes O1 / O2 sont identiques.
+- **Ancien dossier de recette (zip + `00_sommaire.html`)** : conservé tel quel et fonctionnel. C'est le dossier des
+  **livrables** (équipements, E/S, cartes, variables, formats cibles avec empreintes), pas le cahier de recette : il
+  n'est ni renommé ni remplacé ; il n'embarque pas le cahier Word / PDF (pour ne pas créer de documents de
+  référence à chaque dossier ni changer ses pièces).
+
+### 14.5 Tests adaptés (justification)
+
+| Test | Changement | Justification |
+|---|---|---|
+| `tests/test_referentiels_lot6.py::test_cahier_sans_reference_inchange` | phrase « Reporter ensuite le cahier : Recette et livrables > **Cahier de recette entrées-sorties et matériel automatismes**. » au lieu de « > Essais. » | le mode d'emploi du classeur cite le chemin d'écran, renommé à la demande de l'utilisateur ; le test vérifie toujours la même chose (pas de colonne d'identifiant ni de génération sans référence) |
+
+Aucun test supprimé ni ignoré. Nouveaux : `tests/test_ouverture_o9.py` (20 essais : titre exact, périmètre, aucun
+texte fonctionnel hors mentions du périmètre, structure Word et PDF, en-tête / pied / « Page X / Y » / sommaire,
+mêmes octets pour le même contenu, identifiants stables identiques au classeur, reprise comparée à la référence
+initiale, journal, pré-cochage et réserves, logo présent / absent / refusé (vide, texte, GIF, PNG tronqué, trop petit,
+trop grand, trop lourd, SVG), JPEG et transparence réécrits en PNG, réglages contrôlés, routes et exports du
+serveur, dépendances épinglées et embarquées, interface) et
+`tests_web/test_coque_bureau.py::test_cahier_de_recette_word_pdf_et_personnalisation` (boutons visibles,
+téléchargements Word et PDF, logo refusé puis accepté avec aperçu, logo dans le Word, retrait).
+
+### 14.6 Restes et questions métier
+
+1. Regroupement des E/S : par équipement (comme le classeur et les identifiants). Faut-il, pour la FAT en usine, une
+   variante **par carte puis voie** (ordre de câblage) ?
+2. Réglages du **poste** : faut-il aussi un logo / client par **standard** ou par **ouvrage** (client différent d'un
+   ouvrage à l'autre) ? Aujourd'hui le champ « Client » est celui du poste.
+3. SAT : contrôle de présence du matériel repris ; faut-il un tableau matériel propre au site (armoire, télégestion,
+   alimentation secourue) hors catalogue OGIAS ?
+4. La génération groupée (« Tous les livrables ») contient les classeurs de report, pas encore le Word / PDF.
+5. Sommaire Word : les numéros de page s'affichent après « Mettre à jour le champ » (F9) dans Word ; le PDF les porte
+   directement.

@@ -100,6 +100,7 @@ def captures(url: str, travail: Path) -> None:
         nommage_variables(page, url)
         modifier_standard(page, url)
         referentiel_en_place(page, url)
+        cahier_recette(page, url, travail)
         nav.close()
 
 
@@ -169,6 +170,32 @@ def referentiel_en_place(page, url: str) -> None:
     page.wait_for_timeout(300)
     page.screenshot(path=str(CAPTURES / "15_referentiel_en_place.png"))
     api(url, "/api/referentiel/cycle/action", {"action": "abandonner"})
+
+
+def cahier_recette(page, url: str, travail: Path) -> None:
+    """Lot O9 : cahier de recette entrées-sorties et matériel automatismes (boutons Word et PDF) et fenêtre
+    « Personnaliser (logo, nom) » avec un logo FICTIF et son aperçu."""
+    from PIL import Image, ImageDraw
+    logo = travail / "logo_fictif.png"
+    image = Image.new("RGB", (360, 120), "white")
+    dessin = ImageDraw.Draw(image)
+    dessin.rectangle([8, 8, 112, 112], fill="#0F5C4D")
+    dessin.text((130, 50), "LOGO FICTIF", fill="#14243B")
+    image.save(logo)
+    page.goto(url + "#/recette", wait_until="networkidle")
+    page.locator('#rc-essais [data-cahier-recette="FAT"]').first.wait_for()
+    page.locator("#rc-essais").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    page.locator("#rc-essais").screenshot(path=str(CAPTURES / "16_cahier_recette.png"))
+    page.locator("#rc-personnaliser").click()
+    boite = page.locator(".boite")
+    boite.locator("#pc-entreprise").fill("Intégrateur fictif")
+    boite.locator("#pc-client").fill("Client fictif")
+    boite.locator("#pc-fichier").set_input_files(str(logo))
+    boite.locator("#pc-apercu img").wait_for()
+    page.wait_for_timeout(300)
+    boite.screenshot(path=str(CAPTURES / "17_personnaliser_cahier.png"))
+    page.keyboard.press("Escape")
 
 
 GABARIT = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>{titre}</title><style>

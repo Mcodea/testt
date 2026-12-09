@@ -1,6 +1,7 @@
 """Préparation FAT (lot 6 du référentiel par client, décision de l'utilisateur du 06/12/2026, § 8.9).
 
-Cycle de vie d'un cahier d'essais (FAT, et SAT par le même mécanisme) :
+Cycle de vie d'un cahier de recette entrées-sorties et matériel automatismes (FAT, et SAT par le même mécanisme ;
+ancien nom « cahier d'essais », renommé au lot O9 sans changer les identifiants ni les formats) :
 
 1. GÉNÉRATION depuis une version identifiée de l'ouvrage : chaque édition d'un cahier enregistre un DOCUMENT DE
    RÉFÉRENCE figé (identifiant de génération, date, auteur, référence du référentiel : identifiant, révision,
@@ -237,6 +238,14 @@ def _tracer(st: StockageLocal, racine: str, entree: dict) -> None:
     precedent = _sha(_canonique(journal[-1])) if journal else ""
     journal.append({"numero": len(journal) + 1, "le": _maintenant(), **entree, "precedent": precedent})
     st.ecrire_json(cle, journal)
+
+
+def tracer_edition(ident_projet: str, generation: str, nature: str, fmt: str, octets: bytes,
+                   base: str | None = None) -> None:
+    """Lot O9 : édition Word ou PDF du cahier rattachée à son document de référence (empreinte du fichier remis)."""
+    st, racine = _cles(ident_projet, base)
+    _tracer(st, racine, {"action": "édition " + {"docx": "Word", "pdf": "PDF"}.get(fmt, fmt), "nature": nature,
+                         "generation": generation, "sha256": _sha(octets), "taille": len(octets)})
 
 
 def journal(ident_projet: str, base: str | None = None) -> dict:

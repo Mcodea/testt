@@ -8,7 +8,8 @@ produire pour l'ouvrage ouvert, avec un journal de ce qui a été produit et de 
 - `03_Supervision/`      : table TOPKAPI (zip, compte rendu des points exclus) ;
 - `04_Documents/`        : formats d'études (E/S par carte, liste de travail, télétransmission, variables, cartes,
                            nomenclature) et la liste des équipements en aller-retour Excel ;
-- `05_Essais/`           : cahiers FAT et SAT ;
+- `05_Essais/`           : cahiers de recette entrées-sorties et matériel automatismes FAT et SAT (classeurs de
+                           report ; dossier « 05_Essais » gardé tel quel pour ne pas changer la structure du zip) ;
 - `06_Modeles_client/`   : chaque modèle de la bibliothèque de l'atelier, rempli pour l'ouvrage ;
 - `00_journal.html` (imprimable en PDF) et `00_journal.csv` : pièce par pièce, produite (empreinte SHA-256,
   taille) ou non produite **avec son motif**.
@@ -41,7 +42,7 @@ FAMILLES = {
     "sofrel": ("02_Telegestion_SOFREL", "Télégestion SOFREL"),
     "supervision": ("03_Supervision", "Supervision / IHM"),
     "documents": ("04_Documents", "Documents d'études"),
-    "essais": ("05_Essais", "Cahiers d'essais FAT / SAT"),
+    "essais": ("05_Essais", "Cahiers de recette entrées-sorties et matériel automatismes (FAT / SAT)"),
     "modeles": ("06_Modeles_client", "Modèles de l'atelier"),
 }
 
@@ -59,8 +60,8 @@ PIECES = [
     ("documents", "nomenclature", "Nomenclature matériel"),
     ("documents", "equipements", "Liste des équipements (aller-retour Excel)"),
     ("documents", "modifications", "Liste des modifications depuis le dernier indice livré"),
-    ("essais", "essais_fat", "Cahier d'essais FAT"),
-    ("essais", "essais_sat", "Cahier d'essais SAT"),
+    ("essais", "essais_fat", "Cahier de recette E/S et matériel automatismes FAT (classeur de report)"),
+    ("essais", "essais_sat", "Cahier de recette E/S et matériel automatismes SAT (classeur de report)"),
 ]
 
 # Formats nommés à l'écran Recette mais qu'OGIAS ne produit pas : jamais simulés, signalés au journal.

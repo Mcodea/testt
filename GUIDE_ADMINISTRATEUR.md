@@ -61,6 +61,8 @@ vôtres (`docs/AUDIT_OUVERTURE.md`).
 | `gammes_materiel/` | Gammes de matériel déclarées par l'atelier. |
 | `formats_appris/` | Formats d'export appris (et classeurs gabarits des formats Excel). |
 | `modeles_livrables/` | Modèles de livrables de l'atelier. |
+| `Essais/<ouvrage>/` | Documents de référence des cahiers de recette E/S et matériel (FAT / SAT), retours rendus, journal chaîné. |
+| `Personnalisation/` | Réglages du poste pour le cahier de recette Word / PDF : `cahier_recette.json` (entreprise, client, couleur, pied de page) et `logo.png` (logo contrôlé, réécrit en PNG). Jamais envoyés ailleurs. |
 | `Exports/` | Fichiers exportés. |
 | `journal.log` (+ `journal.1.log`, `journal.2.log`) | Journal technique (§ 6). |
 

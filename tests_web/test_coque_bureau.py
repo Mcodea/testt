@@ -665,6 +665,61 @@ class TestCoqueBureau(ServeurNavigateur):
         self.assertEqual((compte['Conforme'], compte['Non conforme']), (1, 1))
         self.page.wait_for_function("() => document.querySelector('[data-essai=\"SAT\"]')?.innerText.includes('Libellé fictif inversé')")
 
+    def test_cahier_de_recette_word_pdf_et_personnalisation(self):
+        """Lot O9 : « Cahier de recette entrées-sorties et matériel automatismes » en Word et en PDF depuis l'écran
+        Recette ; personnalisation du poste (entreprise, logo contrôlé avec aperçu, retrait)."""
+        import io
+        import tempfile
+        import zipfile
+        from PIL import Image
+        self.ouvrir('#/recette')
+        zone = self.page.locator('#rc-essais')
+        zone.locator('[data-essai="SAT"]').wait_for()
+        self.assertIn('Cahier de recette entrées-sorties et matériel automatismes', zone.locator('h2').inner_text())
+        self.assertIn("pas un test fonctionnel", zone.inner_text())
+        for n in ('FAT', 'SAT'):
+            for fmt, libelle in (('docx', 'Cahier de recette (Word)'), ('pdf', 'Cahier de recette (PDF)')):
+                b = zone.locator(f'[data-cahier-recette="{n}"][data-format="{fmt}"]')
+                self.assertTrue(b.is_visible())
+                self.assertEqual(b.inner_text().strip(), libelle)
+        dossier = Path(tempfile.mkdtemp())
+        with self.page.expect_download() as telechargement:
+            zone.locator('[data-cahier-recette="SAT"][data-format="pdf"]').click()
+        self.assertTrue(telechargement.value.suggested_filename.endswith('_cahier_recette_es_materiel_SAT.pdf'))
+        chemin = dossier / telechargement.value.suggested_filename
+        telechargement.value.save_as(chemin)
+        self.assertEqual(chemin.read_bytes()[:5], b'%PDF-')
+        # Personnaliser : entreprise, logo refusé puis accepté (aperçu), Word avec le logo, logo retiré
+        zone.locator('#rc-personnaliser').click()
+        boite = self.page.locator('.boite')
+        boite.locator('#pc-entreprise').fill('Intégrateur fictif')
+        self.assertIn('Intégrateur fictif', boite.locator('#pc-apercu').inner_text())
+        faux = dossier / 'faux.png'
+        faux.write_bytes(b'pas une image')
+        boite.locator('#pc-fichier').set_input_files(str(faux))
+        self.page.wait_for_function("() => document.querySelector('#pc-err')?.textContent.includes('PNG')")
+        logo = dossier / 'logo.png'
+        tampon = io.BytesIO()
+        Image.new('RGB', (240, 80), (192, 57, 43)).save(tampon, 'PNG')
+        logo.write_bytes(tampon.getvalue())
+        boite.locator('#pc-fichier').set_input_files(str(logo))
+        boite.locator('#pc-apercu img').wait_for()
+        boite.locator('#pc-ok').click()
+        self.page.wait_for_function("() => document.querySelector('#toasts')?.innerText.includes('Personnalisation')")
+        with self.page.expect_download() as telechargement:
+            zone.locator('[data-cahier-recette="SAT"][data-format="docx"]').click()
+        chemin = dossier / telechargement.value.suggested_filename
+        telechargement.value.save_as(chemin)
+        with zipfile.ZipFile(chemin) as z:
+            self.assertIn('word/media/logo.png', z.namelist())
+            self.assertIn('Intégrateur fictif', z.read('word/document.xml').decode('utf-8'))
+        zone.locator('#rc-personnaliser').click()
+        self.page.locator('#pc-retirer').click()
+        self.page.wait_for_function("() => document.querySelector('#pc-retirer')?.disabled")
+        self.assertEqual(self.page.locator('#pc-apercu img').count(), 0)
+        self.page.locator('.boite [data-fermer]').last.click()
+        self.assertFalse(self.api('/api/personnalisation')['logo'])
+
     def test_attributs_d_equipement(self):
         """19/11, lot 4 : attribut créé dans la bibliothèque de l'atelier, saisi sur la fiche (contrôlé), signalé
         tant qu'il manque (obligatoire)."""

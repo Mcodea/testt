@@ -8,6 +8,20 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Cahier de recette entrées-sorties et matériel automatismes en Word et PDF, lot O9 (09/12/2026)**
+  (`docs/AUDIT_OUVERTURE.md` § 14) : le « cahier d'essais FAT / SAT » est renommé **« Cahier de recette
+  entrées-sorties et matériel automatismes »** (FAT · recette en usine, SAT · recette sur site) et dit son périmètre :
+  vérification des E/S et du matériel automatismes déclarés, **pas un test fonctionnel** (cahier de test issu de
+  l'analyse fonctionnelle : hors périmètre). Nouveaux exports **Word (.docx)** et **PDF**, synthétiques : page de
+  garde (titre, ouvrage, client, standard, référentiel, indice, date, référence, visas), sommaire, objet et périmètre,
+  matériel déclaré (racks, alimentation, processeur, communication, cartes), E/S par équipement en tableaux denses
+  (carte, voie, adresse, cases C / NC / SO, visa), réserves, synthèse et signatures ; en-tête et pied de page avec
+  titre, référence et « Page X / Y ». **Personnaliser (logo, nom)** : logo PNG / JPEG contrôlé et réécrit en PNG,
+  entreprise, client, couleur d'accent, pied de page, rangés sur le poste et jamais envoyés ailleurs ; aperçu de la
+  page de garde. Chaque édition fige son document de référence (identifiants d'essai stables, journal « édition Word
+  / PDF ») ; le classeur Excel devient le « classeur de report » (format et reprise inchangés). Dépendances livrées :
+  ReportLab 5.1.3 (BSD) et Pillow 13.0.0 (MIT-CMU). Empreintes O1/O2 inchangées. Tests : `tests/test_ouverture_o9.py`,
+  `tests_web/test_coque_bureau.py`. Manuel : deux captures.
 - **Référentiel et standards modifiables facilement, lot O8 (09/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 13) :
   **standards** — « Modifier ce standard » ouvre un éditeur en place (un onglet par brique, cellules modifiables,
   ajout de ligne en un clic, suppression avec confirmation, « Annuler la dernière modification », recherche, contrôle

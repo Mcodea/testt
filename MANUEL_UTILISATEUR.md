@@ -3,7 +3,8 @@
 OGIAS est un logiciel d'ingénierie en automatisme, télégestion et supervision. À partir de l'inventaire des
 équipements d'un ouvrage (réservoir, station de pompage…), il établit la liste des entrées et sorties, propose le
 matériel automate, attribue les adresses des variables, contrôle la cohérence de l'ensemble et produit les livrables :
-fichiers pour l'automate et la supervision, documents d'études, cahiers d'essais.
+fichiers pour l'automate et la supervision, documents d'études, cahier de recette entrées-sorties et matériel
+automatismes (FAT et SAT).
 
 Les captures de ce manuel sont prises sur un ouvrage **fictif** (lieu XTST). Ce manuel décrit la version indiquée
 dans Aide › À propos ; les évolutions sont consignées dans `CHANGELOG.md`.
@@ -83,7 +84,7 @@ ici.
 
 ![Recette et livrables](docs/manuel/captures/07_recette.png)
 
-- **Tous les livrables** : un zip rangé par destination (automate, télégestion, supervision, documents, essais,
+- **Tous les livrables** : un zip rangé par destination (automate, télégestion, supervision, documents, cahiers de recette,
   modèles) avec un journal de ce qui a été produit et de ce qui ne l'a pas été, et pourquoi.
 - **Dossier de recette** : sommaire imprimable en PDF et pièces du dossier.
 - **Indices de livraison** : livrez l'indice courant (A, B…) ; OGIAS fige l'ouvrage à cet indice et liste ensuite
@@ -92,6 +93,28 @@ ici.
 ![Indices de livraison](docs/manuel/captures/08_indices.png)
 
 Un export « non qualifié » doit être importé une fois dans le logiciel cible avant d'être utilisé en service.
+
+#### Cahier de recette entrées-sorties et matériel automatismes (FAT et SAT)
+
+Le cahier vérifie les **entrées-sorties et le matériel automatismes déclarés** : en usine (FAT, carte par carte,
+voie par voie) puis sur site (SAT, variables de télétransmission vues en supervision). **Ce n'est pas un test
+fonctionnel** : le cahier de test FAT / SAT fonctionnel s'établit à partir de l'analyse fonctionnelle, hors d'OGIAS.
+
+![Cahier de recette entrées-sorties et matériel automatismes](docs/manuel/captures/16_cahier_recette.png)
+
+- **Cahier de recette (Word)** et **(PDF)** : document synthétique à imprimer et signer — page de garde (ouvrage,
+  client, standard, référentiel, indice, date, visas), sommaire, objet et périmètre, matériel déclaré, entrées-sorties
+  par équipement (carte, voie, adresse, cases C / NC / SO, visa), réserves, synthèse et signatures. En-tête et pied de
+  page avec le titre, la référence du cahier et « Page X / Y ». Les résultats déjà reportés sont pré-cochés.
+- **Classeur de report (Excel)** : mêmes points, mêmes identifiants d'essai ; remplissez-le puis **Reporter un cahier
+  rempli…** : OGIAS montre ce qui changera et n'enregistre qu'après confirmation. Chaque édition (Excel, Word ou PDF)
+  fige un document de référence ; un cahier rendu est toujours comparé à sa référence initiale. Cette conformité est
+  documentaire : elle ne prouve pas la conformité fonctionnelle.
+- **Personnaliser (logo, nom)** : entreprise, client, couleur d'accent, pied de page et logo (PNG ou JPEG, 1 Mo au
+  plus). Ces réglages restent sur ce poste ; le logo est contrôlé puis réécrit en PNG, il n'est envoyé nulle part. Il
+  apparaît en page de garde et en en-tête, dans le Word comme dans le PDF.
+
+![Personnaliser le cahier de recette](docs/manuel/captures/17_personnaliser_cahier.png)
 
 ## 4. Votre travail est protégé
 

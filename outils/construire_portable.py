@@ -62,7 +62,7 @@ def build(output: Path) -> Path:
             "industrial_formats_qualified": False,
         }, indent=2) + "\n", encoding="utf-8")
         subprocess.run([str(runtime / "python.exe"), "-I", "-c",
-                        'import openpyxl, pdfminer, cryptography; print("Runtime portable disponible")'],
+                        'import openpyxl, pdfminer, cryptography, PIL, reportlab; print("Runtime portable disponible")'],
                        check=True, cwd=staging)
         name = f"OGIAS-{VERSION}-windows-x64.zip"
         archive = output / name

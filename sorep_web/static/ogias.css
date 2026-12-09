@@ -18,6 +18,8 @@
   --o-ligne: #D3DAE3;           /* filets, bordures */
   --o-ligne-forte: #A9B5C3;     /* séparation marquée */
   --o-champ-bord: #768599;      /* bordure de champ : contraste 3:1 (WCAG 1.4.11) */
+  --o-papier: #FFFFFF;          /* aperçu d'un document imprimé (lot O9) : blanc dans les deux thèmes */
+  --o-papier-encre: #14243B;    /* texte de cet aperçu */
   /* Textes */
   --o-texte: #16212F;
   --o-texte-2: #475569;         /* texte secondaire */
@@ -54,6 +56,8 @@
 html[data-theme="dark"] {
   --o-fond: #0E141D;
   --o-surface: #151D29;
+  --o-papier: #FFFFFF;
+  --o-papier-encre: #14243B;
   --o-surface-2: #1A2433;
   --o-surface-3: #223042;
   --o-ligne: #2A384B;
@@ -901,6 +905,20 @@ html[data-theme] .rc-essai .rc-jauge > span:last-child { color: var(--o-texte-2)
 html[data-theme] .rc-essai-compte { margin: 0; display: flex; flex-wrap: wrap; gap: var(--o-e-1); }
 html[data-theme] .rc-essai-liste { margin: 0; padding-left: var(--o-e-5); font-size: var(--o-t-s); }
 @media (max-width: 1100px) { html[data-theme] .rc-essais-grille { grid-template-columns: minmax(0, 1fr); } }
+/* Lot O9 : personnalisation du cahier de recette (aperçu simplifié de la page de garde, papier blanc dans les deux thèmes) */
+html[data-theme] .rc-essais .rc-groupe-tete { flex-wrap: wrap; }
+html[data-theme] .rc-essais .rc-groupe-tete h2 { white-space: nowrap; }
+html[data-theme] .rc-essais .rc-groupe-tete p { flex: 1 1 320px; }
+html[data-theme] .rc-essais .rc-perso { margin-left: auto; white-space: nowrap; }
+html[data-theme] .pc-corps { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: var(--o-e-4); align-items: start; }
+html[data-theme] .pc-champs { display: flex; flex-direction: column; gap: var(--o-e-1); }
+html[data-theme] .pc-apercu { margin: 0; display: flex; flex-direction: column; gap: var(--o-e-1); }
+html[data-theme] .pc-page { aspect-ratio: 210 / 297; background: var(--o-papier); color: var(--o-papier-encre); border: 1px solid var(--o-ligne-forte); border-radius: var(--o-r-s); padding: var(--o-e-3); display: flex; flex-direction: column; gap: var(--o-e-1); font-size: var(--o-t-xs); overflow: hidden; }
+html[data-theme] .pc-page img { max-width: 60%; max-height: 48px; object-fit: contain; align-self: flex-start; }
+html[data-theme] .pc-sans-logo { font-style: italic; }
+html[data-theme] .pc-titre { font-size: var(--o-t-m); line-height: 1.2; margin-top: var(--o-e-3); }
+html[data-theme] .pc-sous { color: var(--pc-accent); font-weight: 600; border-bottom: 2px solid var(--pc-accent); padding-bottom: var(--o-e-1); }
+html[data-theme] .pc-pied { margin-top: auto; border-top: 1px solid var(--o-ligne); padding-top: var(--o-e-1); }
 
 /* Modèles de livrables à variables (19/11) */
 html[data-theme] .std-modeles { margin-top: var(--o-e-4); }

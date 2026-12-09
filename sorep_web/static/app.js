@@ -720,25 +720,72 @@ const LIVRABLES = [
     {titre: "Nomenclature", texte: "Configuration matérielle : références, quantités et rôles, à confirmer à la commande.", formats: [["XLSX", "nomenclature"]]}]}];
 /* Livrables à partir des modèles de l'utilisateur (lot 1, 19/11) : chaque modèle de la bibliothèque, rempli pour
    l'ouvrage ouvert. Un modèle à corriger est montré avec sa raison, jamais généré. */
-/* Cahiers d'essais FAT / SAT (lot 3, 19/11) : édition du cahier, report des résultats saisis (aperçu puis
-   confirmation), avancement. Un résultat n'est jamais déduit par OGIAS ; une adresse changée depuis l'essai
-   remet le point « à refaire ». */
+/* Cahier de recette entrées-sorties et matériel automatismes, FAT et SAT (lot 3, 19/11 ; renommé et exporté en Word
+   et PDF au lot O9) : vérification des E/S et du matériel DÉCLARÉS, jamais un test fonctionnel (le cahier de test issu
+   de l'analyse fonctionnelle est hors périmètre). Édition (Word, PDF, classeur de report), report des résultats saisis
+   (aperçu puis confirmation), avancement. Un résultat n'est jamais déduit par OGIAS ; une adresse changée depuis
+   l'essai remet le point « à refaire ». */
+const LIEU_RECETTE = {FAT: "recette en usine", SAT: "recette sur site"};
 async function blocEssaisRecette() {
   const zone = $("#rc-essais"); if (!zone) return;
   let d; try { d = await api("/api/essais"); } catch (e) { zone.innerHTML = `<div class="vide-bloc">${esc(e.message)}</div>`; return; }
   if (!document.body.contains(zone)) return;
-  const carte = (n, e) => { const c = e.compte, faits = c.Conforme + c["Non conforme"] + c["Sans objet"];
-    return `<div class="rc-essai" data-essai="${n}"><div class="rc-essai-tete"><h3>Cahier ${n}</h3><span class="aide">${esc(e.titre.split(" : ")[1] || "")}</span></div>
-      <div class="rc-jauge" role="meter" aria-label="Points essayés ${n}" aria-valuemin="0" aria-valuemax="${e.total}" aria-valuenow="${faits}"><span class="rc-jauge-barre"><i style="width:${e.total ? Math.round(faits / e.total * 100) : 0}%"></i></span><b>${faits}</b><span>/ ${e.total} essayés</span></div>
+  const carte = (n, e) => { const c = e.compte, faits = c.Conforme + c["Non conforme"] + c["Sans objet"], vide = e.total ? "" : "disabled title=\"Aucun point à vérifier\"";
+    return `<div class="rc-essai" data-essai="${n}"><div class="rc-essai-tete"><h3>${n} · ${LIEU_RECETTE[n]}</h3><span class="aide">${esc(e.titre.split(" : ")[1] || "")}</span></div>
+      <div class="rc-jauge" role="meter" aria-label="Points vérifiés ${n}" aria-valuemin="0" aria-valuemax="${e.total}" aria-valuenow="${faits}"><span class="rc-jauge-barre"><i style="width:${e.total ? Math.round(faits / e.total * 100) : 0}%"></i></span><b>${faits}</b><span>/ ${e.total} vérifiés</span></div>
       <p class="rc-essai-compte"><span class="badge b-ok">${c.Conforme} conforme(s)</span> <span class="badge ${c["Non conforme"] ? "b-err" : "b-n"}">${c["Non conforme"]} non conforme(s)</span> <span class="badge b-n">${c["Sans objet"]} sans objet</span> <span class="badge b-n">${c["à faire"]} à faire</span>${c["à refaire"] ? ` <span class="badge b-al">${c["à refaire"]} à refaire</span>` : ""}</p>
       ${blocReferencesEssais(n, e.references || [])}
       ${e.a_voir.length ? `<ul class="rc-essai-liste">${e.a_voir.slice(0, 8).map(x => `<li><span class="mono">${esc(x.nom)}</span> · ${esc(x.etat)}${x.remarque ? ` — ${esc(x.remarque)}` : ""}${x.visa ? ` <span class="aide">(${esc(x.visa)}${x.date ? `, ${esc(x.date)}` : ""})</span>` : ""}</li>`).join("")}${e.a_voir.length > 8 ? `<li class="aide">… et ${e.a_voir.length - 8} autre(s), dans le cahier.</li>` : ""}</ul>` : ""}
-      <div class="boutons-ligne"><button type="button" class="prim" data-essai-cahier="${n}" ${e.total ? "" : "disabled title=\"Aucun point à essayer\""}>Éditer le cahier ${n} (xlsx)</button><button type="button" data-essai-reporter="${n}" ${e.total ? "" : "disabled"}>Reporter un cahier rempli…</button></div></div>`; };
-  zone.innerHTML = `<div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span><h2>Essais FAT / SAT</h2><p>Cahier par équipement, un point par ligne ; les résultats saisis reviennent ici. OGIAS ne déduit aucun résultat.</p></div>
+      <div class="boutons-ligne"><button type="button" class="prim" data-cahier-recette="${n}" data-format="docx" ${vide}>Cahier de recette (Word)</button><button type="button" class="prim" data-cahier-recette="${n}" data-format="pdf" ${vide}>Cahier de recette (PDF)</button></div>
+      <div class="boutons-ligne"><button type="button" data-essai-cahier="${n}" ${vide} title="Classeur à remplir puis à reporter dans OGIAS : mêmes points, mêmes identifiants d'essai">Classeur de report (Excel)</button><button type="button" data-essai-reporter="${n}" ${e.total ? "" : "disabled"}>Reporter un cahier rempli…</button></div></div>`; };
+  zone.innerHTML = `<div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span><h2>Cahier de recette entrées-sorties et matériel automatismes</h2><p>Vérification des E/S et du matériel automatismes déclarés, en usine (FAT) puis sur site (SAT). Ce n'est pas un test fonctionnel : le cahier de test issu de l'analyse fonctionnelle est hors périmètre. OGIAS ne déduit aucun résultat.</p>
+      <button type="button" class="rc-perso" id="rc-personnaliser" title="Logo, entreprise, client, couleur et pied de page du cahier Word et PDF (réglages de ce poste)">Personnaliser (logo, nom)…</button></div>
     <div class="rc-essais-grille">${carte("FAT", d.FAT)}${carte("SAT", d.SAT)}</div>`;
+  zone.querySelectorAll("[data-cahier-recette]").forEach(b => b.onclick = () => telecharger(`cahier_recette_${b.dataset.cahierRecette.toLowerCase()}_${b.dataset.format}`));
   zone.querySelectorAll("[data-essai-cahier]").forEach(b => b.onclick = () => telecharger("essais_" + b.dataset.essaiCahier.toLowerCase()));
   zone.querySelectorAll("[data-essai-reporter]").forEach(b => b.onclick = () => modaleReporterEssais(b.dataset.essaiReporter));
   zone.querySelectorAll("[data-essai-rapport]").forEach(b => b.onclick = () => telecharger(`rapport_essais&generation=${encodeURIComponent(b.dataset.essaiRapport)}&retour=${encodeURIComponent(b.dataset.retour)}`));
+  $("#rc-personnaliser").onclick = modalePersonnalisation;
+}
+/* Lot O9 : personnalisation du cahier de recette (logo, entreprise, client, couleur, pied de page). Réglages du
+   poste, rangés avec ses données ; le logo est contrôlé et réécrit en PNG par le serveur, jamais envoyé ailleurs. */
+async function modalePersonnalisation() {
+  let d; try { d = await api("/api/personnalisation"); } catch (e) { return toast(e.message, true); }
+  const L = d.limites;
+  const m = ouvrirModale(`<div class="boite-tete"><h2>Personnaliser le cahier de recette</h2><p>Page de garde et en-tête du cahier Word et PDF. Réglages de ce poste, rangés avec ses données : rien n'est envoyé ailleurs.</p></div>
+    <div class="boite-corps std-formulaire pc-corps"><div class="pc-champs">
+      <label for="pc-entreprise">Entreprise</label><input id="pc-entreprise" maxlength="${L.entreprise}" value="${esc(d.entreprise)}" placeholder="Ex. votre société">
+      <label for="pc-client">Client</label><input id="pc-client" maxlength="${L.client}" value="${esc(d.client)}" placeholder="Ex. maître d'ouvrage">
+      <label for="pc-couleur">Couleur d'accent</label><input type="color" id="pc-couleur" value="${esc(d.couleur)}">
+      <label for="pc-pied">Pied de page</label><input id="pc-pied" maxlength="${L.pied}" value="${esc(d.pied)}" placeholder="Vide : titre et référence du cahier">
+      <label for="pc-fichier">Logo (PNG ou JPEG, ${L.logo_ko % 1024 ? L.logo_ko + " Ko" : L.logo_ko / 1024 + " Mo"} au plus, ${L.cote_min} à ${L.cote_max} pixels de côté)</label>
+      <div class="boutons-ligne"><input type="file" id="pc-fichier" accept=".png,.jpg,.jpeg,image/png,image/jpeg"><button type="button" id="pc-retirer" ${d.logo ? "" : "disabled"}>Retirer le logo</button></div>
+      <div class="erreur-form" id="pc-err" role="alert"></div></div>
+      <figure class="pc-apercu" id="pc-apercu" aria-label="Aperçu de la page de garde"></figure></div>
+    <div class="boite-pied"><button type="button" data-fermer>Fermer</button><button type="button" class="prim" id="pc-ok">Enregistrer</button></div>`, true);
+  const err = m.querySelector("#pc-err"), val = id => m.querySelector(id).value;
+  const apercu = () => { m.querySelector("#pc-apercu").innerHTML = `<div class="pc-page" style="--pc-accent:${esc(val("#pc-couleur"))}">
+      ${d.logo_apercu ? `<img src="${d.logo_apercu}" alt="Logo enregistré">` : '<span class="pc-sans-logo">Sans logo</span>'}
+      <b class="pc-ent">${esc(val("#pc-entreprise") || "Entreprise")}</b><strong class="pc-titre">Cahier de recette entrées-sorties et matériel automatismes</strong>
+      <span class="pc-sous">FAT · recette en usine</span><span class="pc-client">Client : ${esc(val("#pc-client") || "—")}</span>
+      <span class="pc-pied">${esc(val("#pc-pied") || "Titre et référence du cahier")}</span></div><figcaption class="aide">Aperçu simplifié de la page de garde</figcaption>`; };
+  ["#pc-entreprise", "#pc-client", "#pc-couleur", "#pc-pied"].forEach(id => m.querySelector(id).oninput = apercu);
+  const majLogo = r => { d = {...d, ...r}; m.querySelector("#pc-retirer").disabled = !r.logo; apercu(); };
+  m.querySelector("#pc-fichier").onchange = async ev => {
+    err.textContent = "";
+    try { const f = await lireFichier(ev.target); majLogo(await api("/api/personnalisation/action", {action: "logo", nom: f.nom, contenu: f.contenu})); toast("Logo enregistré."); }
+    catch (e) { err.textContent = e.message; }
+    ev.target.value = "";
+  };
+  m.querySelector("#pc-retirer").onclick = async () => {
+    try { majLogo(await api("/api/personnalisation/action", {action: "retirer_logo"})); toast("Logo retiré."); } catch (e) { err.textContent = e.message; }
+  };
+  m.querySelector("#pc-ok").onclick = async () => {
+    try { await api("/api/personnalisation/action", {action: "enregistrer", entreprise: val("#pc-entreprise"), client: val("#pc-client"), couleur: val("#pc-couleur"), pied: val("#pc-pied")});
+      fermerModale(); toast("Personnalisation du cahier de recette enregistrée."); }
+    catch (e) { err.textContent = e.message; }
+  };
+  apercu();
 }
 /* Préparation FAT (lot 6) : chaque édition d'un cahier fige un document de référence ; un cahier rendu est comparé à
    SA référence initiale. Conformité DOCUMENTAIRE seulement : jamais une preuve de conformité fonctionnelle. */
@@ -896,7 +943,7 @@ function vueRecette() {
      <div class="rc-jauge" role="meter" aria-label="Livrables prêts" aria-valuemin="0" aria-valuemax="${toutes.length}" aria-valuenow="${prets}">
        <span class="rc-jauge-barre"><i style="width:${part}%"></i></span><b>${prets}</b><span>/ ${toutes.length} prêts</span></div>
      <div class="rc-hero-actions"><button class="prim" id="r-dossier" title="Zip : sommaire imprimable en PDF, équipements, E/S, cartes, variables et formats cibles">Dossier de recette complet (zip)</button>
-       <button id="r-groupe" title="Un zip rangé par destination : formats automate et supervision, documents, cahiers d'essais, vos modèles, avec le journal de ce qui a été produit ou refusé">Tous les livrables (zip)</button>
+       <button id="r-groupe" title="Un zip rangé par destination : formats automate et supervision, documents, cahiers de recette E/S et matériel, vos modèles, avec le journal de ce qui a été produit ou refusé">Tous les livrables (zip)</button>
        <button id="r-actualiser">Actualiser les contrôles</button></div>
    </header>
    <section class="rc-indices" id="rc-indices" aria-label="Indices de livraison"><div class="vide-bloc">Chargement des indices…</div></section>
@@ -910,7 +957,7 @@ function vueRecette() {
      <section class="rc-groupe" data-groupe="modeles" id="rc-modeles"><div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span>
        <h2>Vos modèles</h2><p>Fichiers de vos outils remplis par OGIAS · conformes au modèle fourni, à essayer dans l'outil cible</p></div>
        <div class="vide-bloc">Chargement…</div></section></div>
-   <section class="rc-essais" id="rc-essais" aria-label="Cahiers d'essais"><div class="vide-bloc">Chargement des essais…</div></section>
+   <section class="rc-essais" id="rc-essais" aria-label="Cahier de recette entrées-sorties et matériel automatismes"><div class="vide-bloc">Chargement du cahier de recette…</div></section>
    <details class="rc-controles" ${d.erreurs ? "open" : ""}><summary><h2>Contrôles consolidés</h2>
      <span class="rc-compte">${d.erreurs ? `<span class="badge b-err">${d.erreurs} erreur(s)</span>` : '<span class="badge b-ok">aucune erreur</span>'} ${d.alertes ? `<span class="badge b-al">${d.alertes} alerte(s)</span>` : ""}</span>
      <span class="aide">chaque constat se corrige à l'endroit indiqué</span></summary>
@@ -952,7 +999,7 @@ const FAMILLES_GROUPE = [
   ["sofrel", "Télégestion SOFREL", "Format non décrit dans OGIAS : seulement signalé au journal"],
   ["supervision", "Supervision / IHM", "Table TOPKAPI ; Vijeo signalé comme non disponible"],
   ["documents", "Documents d'études", "E/S, télétransmission, variables, cartes, nomenclature, liste des équipements"],
-  ["essais", "Cahiers d'essais", "FAT et SAT, résultats déjà reportés compris"],
+  ["essais", "Cahiers de recette E/S et matériel", "FAT et SAT (classeurs de report), résultats déjà reportés compris"],
   ["modeles", "Vos modèles", "Chaque modèle de la bibliothèque, rempli pour cet ouvrage"]];
 function modaleGenerationGroupee() {
   const m = ouvrirModale(`<div class="boite-tete"><h2>Générer tous les livrables</h2>
