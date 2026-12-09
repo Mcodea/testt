@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from . import VERSION, chemins, perimetres
+from . import VERSION, chemins, fiche_client, perimetres
 from .referentiel_depot import Depot, DepotRefuse, auteur_par_defaut, empreinte
 from .stockage import StockageLocal
 
@@ -283,12 +283,20 @@ def _exporter_referentiel(c: _Contenu, ident: str, base: str, registre: dict[str
     if depot.stockage.existe(depot.cle_journal):
         journal = c.ajouter(f"referentiels/{k}/journal_tracabilite.json", depot.stockage.lire_octets(depot.cle_journal))
     derniere = depot.revision(numeros[-1])
-    return {"type": "referentiel", "cle": f"referentiel:{ident}", "ident": ident, "nom": nom,
-            "client": str(r.get("client") or ""), "statut": str(r.get("statut") or "actif"),
-            "provenance": copy.deepcopy(r.get("provenance") or {}), "tete": numeros[-1],
-            "empreinte": revisions[-1]["empreinte"],
-            "version": str(derniere["donnees"]["catalogue"].get("version", "")), "revisions": revisions,
-            "journal": journal}
+    element = {"type": "referentiel", "cle": f"referentiel:{ident}", "ident": ident, "nom": nom,
+               "client": str(r.get("client") or ""), "statut": str(r.get("statut") or "actif"),
+               "provenance": copy.deepcopy(r.get("provenance") or {}), "tete": numeros[-1],
+               "empreinte": revisions[-1]["empreinte"],
+               "version": str(derniere["donnees"]["catalogue"].get("version", "")), "revisions": revisions,
+               "journal": journal}
+    fiche = None if chemins.est_defaut(ident) else fiche_client.pour_package(ident, base)
+    if fiche is not None:                   # lot O10 : fiche du client (logo, couleur, pied), clé absente sinon
+        octets_fiche, octets_logo = fiche
+        element["fiche_client"] = {
+            "entree": c.ajouter(f"referentiels/{k}/fiche_client.json", octets_fiche),
+            "logo": c.ajouter(f"referentiels/{k}/logo_client.png", octets_logo) if octets_logo else "",
+            "empreinte": fiche_client.contenu_empreinte(json.loads(octets_fiche.decode("utf-8")))}
+    return element
 
 
 def _exporter_bibliotheques(c: _Contenu, ident: str, base: str) -> list[dict]:
@@ -650,6 +658,18 @@ def _controler_contenu(p: Package) -> None:
             if el.get("journal"):
                 entree(el["journal"], "journal du référentiel")
                 _exiger(isinstance(objet(el["journal"], "journal du référentiel"), dict), "journal mal formé.")
+            if "fiche_client" in el:          # lot O10 : fiche du client contrôlée comme à la saisie (logo compris)
+                fc = el["fiche_client"]
+                _exiger(isinstance(fc, dict) and not chemins.est_defaut(el["ident"]), "fiche client mal formée.")
+                octets_fiche = p.entrees[entree(fc.get("entree"), "fiche client")]
+                octets_logo = p.entrees[entree(fc["logo"], "logo du client")] if fc.get("logo") else b""
+                try:
+                    brute = fiche_client.controler(json.loads(octets_fiche.decode("utf-8")))
+                    fiche_client.lire_package(octets_fiche, octets_logo)
+                except (UnicodeDecodeError, ValueError, RecursionError) as exc:
+                    raise PackageRefuse(f"Package refusé : {exc if isinstance(exc, fiche_client.FicheRefusee) else 'fiche client illisible.'}") from None
+                _exiger(fiche_client.contenu_empreinte(brute) == fc.get("empreinte"),
+                        "empreinte de la fiche client incohérente.")
             refs[el["ident"]] = el
         elif t == "bibliotheque":
             _exiger(el.get("categorie") in CATEGORIES, f"bibliothèque inconnue « {str(el.get('categorie'))[:40]} ».")
@@ -788,6 +808,33 @@ def _etat_referentiel(el: dict, local: _Local) -> dict:
                             "local (les révisions existantes ne changent pas)."], **infos)
 
 
+def _avec_fiche_client(el: dict, a: dict, local: _Local) -> dict:
+    """Lot O10 : état de la fiche client transportée face à celle du poste. Jamais d'écrasement : une fiche locale
+    différente est CONSERVÉE (motif affiché). Un référentiel identique dont seule la fiche manque sur ce poste passe
+    en « mise à jour » (ajout de la fiche, rien d'autre ne change)."""
+    fc = el.get("fiche_client")
+    if not fc:
+        return a
+    locale = fiche_client.lire(el["ident"], local.base) if el["ident"] in local.registre else None
+    etat = "nouvelle" if locale is None else "identique" if locale["empreinte"] == fc["empreinte"] else "différente"
+    a["fiche_client"] = {"etat": etat, "logo": bool(fc.get("logo")), "empreinte": fc["empreinte"]}
+    if etat == "différente" and a["etat"] in ("identique", "mise_a_jour", "plus_recent_local"):
+        a["motifs"] = [*a["motifs"], "Fiche client (logo, couleur, pied de page) différente sur ce poste : la fiche "
+                                     "locale est conservée (aucun écrasement). Retirez-la puis réimportez pour "
+                                     "prendre celle du package."]
+    elif etat == "nouvelle" and a["etat"] == "identique":
+        statut = (local.registre.get(el["ident"]) or {}).get("statut")
+        if statut == "archivé":
+            a["motifs"] = [*a["motifs"], "Fiche client du package non ajoutée : référentiel archivé sur ce poste."]
+        else:
+            a.update(etat="mise_a_jour", actions=["importer", "ignorer"], action_proposee="importer",
+                     motifs=[*a["motifs"], "Fiche client (logo, couleur, pied de page) ajoutée au référentiel de ce "
+                                           "poste ; ses révisions sont déjà identiques."])
+    elif etat == "nouvelle" and a["etat"] == "mise_a_jour":
+        a["motifs"] = [*a["motifs"], "Fiche client (logo, couleur, pied de page) ajoutée."]
+    return a
+
+
 def _nom_libre_referentiel(nom: str, local: _Local, suffixe: str = "import") -> str:
     pris = {str(r.get("nom", "")).casefold() for r in local.registre.values()}
     nom = _texte(nom, 80) or "Référentiel importé"
@@ -915,7 +962,7 @@ def analyser(package: bytes | Package, base: str | None = None) -> dict:
     etats_ref: dict[str, dict] = {}
     for el in p.elements:
         if el["type"] == "referentiel":
-            a = _etat_referentiel(el, local)
+            a = _avec_fiche_client(el, _etat_referentiel(el, local), local)
             etats_ref[el["ident"]] = a
             sortie.append(a)
     for el in p.elements:
@@ -1051,9 +1098,11 @@ class _Application:
                 depot = Depot(self.base, el["ident"], stockage=tx)
                 locales = depot.numeros_revisions()
                 nouvelles = [x for x in revisions if x[0] > (locales[-1] if locales else 0)]
-                depot.importer_revisions(nouvelles, self.qui, f"Mise à jour depuis le {self.libelle()}")
-                self.journal_source(tx, el, el["ident"])
-                self.refs_mis_a_jour.append(el["ident"])
+                if nouvelles:                    # lot O10 : une mise à jour peut n'apporter que la fiche client
+                    depot.importer_revisions(nouvelles, self.qui, f"Mise à jour depuis le {self.libelle()}")
+                    self.journal_source(tx, el, el["ident"])
+                    self.refs_mis_a_jour.append(el["ident"])
+                self.fiche_client(el, el["ident"], tx)
                 return el["ident"], "mis à jour"
             copie = action == "copie"
             derniere = Depot.lire_revision_octets(revisions[-1][1], revisions[-1][0])
@@ -1075,7 +1124,24 @@ class _Application:
         except (RegistreRefuse, DepotRefuse) as exc:
             raise PackageRefuse(str(exc)) from None
         self.journal_source(tx, el, entree["ident"])
+        self.fiche_client(el, entree["ident"], tx)
         return entree["ident"], "copie" if copie else "importé"
+
+    def fiche_client(self, el: dict, ident: str, tx: _Transaction) -> None:
+        """Lot O10 : fiche du client transportée, recontrôlée (logo réécrit en PNG) et ajoutée seulement si le
+        référentiel local n'en a pas (jamais d'écrasement). Tracée au journal du référentiel."""
+        fc = el.get("fiche_client")
+        if not fc or fiche_client.lire(ident, self.base, tx) is not None:
+            return
+        try:
+            fiche, propre = fiche_client.lire_package(self.p.entrees[fc["entree"]],
+                                                      self.p.entrees[fc["logo"]] if fc.get("logo") else b"")
+        except fiche_client.FicheRefusee as exc:
+            raise PackageRefuse(str(exc)) from None
+        fiche_client.ecrire_import(tx, ident, fiche, propre)
+        Depot(self.base, ident, stockage=tx).tracer(
+            "fiche client", f"Fiche client v{fiche['version']} reçue du {self.libelle()}",
+            fiche_client.contenu_empreinte(fiche), None, self.qui)
 
     def journal_source(self, tx: _Transaction, el: dict, ident: str) -> None:
         """Le journal de traçabilité du poste d'origine est gardé tel quel à côté du référentiel (traçabilité)."""

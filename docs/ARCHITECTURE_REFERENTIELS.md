@@ -1218,3 +1218,32 @@ Détail et audit : `docs/AUDIT_OUVERTURE.md` § 13.
   la modification élémentaire existante `editer` (`modifier_signal`, `ajouter_signal`, `supprimer_signal`).
 - **Compatibilité** : lecture des standards, référentiels et listes sans écriture ; empreintes O1/O2 inchangées ;
   composeur O7 inchangé (paramètre facultatif `chartePartie` pour partir du format en cours).
+
+## 27. Lot O10 : fiche client du référentiel, regroupement et matériel du site du cahier de recette (09/12/2026)
+
+Détail et audit : `docs/AUDIT_OUVERTURE.md` § 15.
+
+- **Fiche client** (`genvar/fiche_client.py`, format `ogias-fiche-client`) : présentation du cahier de recette
+  propre au client — couleur d'accent, pied de page, logo. Rangée dans le dossier du référentiel du client par le
+  stockage abstrait : `Referentiel/clients/<id>/fiche_client/fiche.json` et `logo.png` (clés calculées, jamais un
+  chemin fourni). Le nom du client reste le champ `client` du registre. L'Atelier n'a pas de fiche.
+- **Versionnement** : compteur `version` propre à la fiche, empreinte SHA-256 du contenu (couleur, pied,
+  `logo_sha256`), entrée « fiche client » au journal chaîné du référentiel à chaque changement (aucune écriture si
+  rien ne change). La fiche est **hors des révisions publiées** : elle ne modifie ni leur contenu ni leur empreinte,
+  ni le cycle brouillon / publication (une donnée de présentation ne fait pas bouger une référence d'ingénierie).
+  Référentiel archivé : fiche en lecture seule.
+- **Résolution** (`pour_ouvrage`) : référentiel de l'ouvrage → fiche si présente et valide, sinon réglages du poste
+  (`genvar/personnalisation.py`, lot O9) ; entreprise toujours du poste. Lue à l'édition, jamais copiée dans
+  l'ouvrage ; l'édition trace la source et l'empreinte de la présentation (`essais_reference.tracer_edition`).
+- **Packages** : élément `referentiel` + champ facultatif `fiche_client` {`entree`
+  `referentiels/<k>/fiche_client.json`, `logo` `referentiels/<k>/logo_client.png` ou vide, `empreinte`}, absent sans
+  fiche. Lecture : format, empreinte, logo re-normalisé, sinon package refusé. Aperçu : `nouvelle` (importée, y
+  compris pour un référentiel identique, qui passe en `mise_a_jour`), `identique`, `différente` (conservée, jamais
+  écrasée). Écriture dans la transaction du package, tracée au journal du référentiel.
+- **Ouvrage** : clé facultative `recette` (`genvar/recette_ouvrage.py`) — `regroupement_fat` (`carte` ; défaut
+  `equipement` non écrit) et `materiel_site` (lignes contrôlées) ; omise quand vide, donc un ouvrage existant garde
+  ses octets. Le regroupement ne change que l'ordre et les feuilles ; les identifiants d'essai et la comparaison à la
+  référence initiale sont inchangés.
+- **Génération groupée** : classeur, Word et PDF d'une même nature issus d'un seul document de référence
+  (`cahier_recette.editer_jeu`).
+

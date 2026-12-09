@@ -13,8 +13,9 @@ import zipfile
 from collections.abc import Sequence
 
 from . import personnalisation
-from .cahier_recette import (COLONNES_MATERIEL, COLONNES_RESERVES, COLONNES_SIGNATURES, LIGNES_RESERVE_MIN,
-                             ROLES_SIGNATURE, SECTIONS, cases, colonnes_es)
+from .cahier_recette import (COLONNES_MATERIEL, COLONNES_RESERVES, COLONNES_SIGNATURES, COLONNES_SITE,
+                             LIGNES_RESERVE_MIN, ROLES_SIGNATURE, SECTIONS, TITRE_SITE, cellules_es, centrees_es,
+                             colonnes_es)
 from .export_xlsx import DATE_ZIP, _texte_xml
 
 TWIP_MM = 56.6929                   # 1 mm en vingtièmes de point
@@ -182,24 +183,34 @@ def _document(doc: dict) -> str:
     else:
         corps.append(_p(_run("Aucun matériel déclaré dans OGIAS pour cet ouvrage : rien à vérifier ici.", italique=True,
                              taille=8)))
+    if doc.get("materiel_site"):                         # lot O10 : cahier SAT, matériel saisi par l'opérateur
+        corps.append(_p(_run(TITRE_SITE, gras=True, taille=8.5, couleur=accent), garder=True, avant=160, apres=40))
+        lignes = [[str(i), x["designation"], _run(x["repere"], taille=7, mono=True), x["reference"],
+                   str(x["quantite"]), "", "", x["observation"]] for i, x in enumerate(doc["materiel_site"], 1)]
+        corps.append(_tableau(COLONNES_SITE, lignes, accent=accent, texte_accent=sur, centrer=(0, 4, 5, 6)))
     # ---------------------------------------------------------------- 3. entrées-sorties
     corps.append(_titre(3, SECTIONS[2]))
     corps.append(_p(_run("À vérifier · ", gras=True, taille=7.5)
                     + _run(" · ".join(f"{k} : {v}" for k, v in doc["legende"]), taille=7.5), apres=60))
-    cols = colonnes_es(m["nature"])
+    mode = m.get("regroupement", "equipement")
+    cols = colonnes_es(m["nature"], mode)
+    carte = m["nature"] == "FAT" and mode == "carte"
     for g in doc["groupes"]:
         corps.append(_p(_run(g["repere"], gras=True, taille=8.5, couleur=accent)
-                        + _run(f"  {g['libelle']} · {len(g['lignes'])} point(s)", taille=8, couleur=GRIS_TEXTE),
-                        garder=True, avant=120, apres=40))
+                        + _run(f"  {g['libelle'] + ' · ' if g['libelle'] else ''}{len(g['lignes'])} point(s)", taille=8,
+                               couleur=GRIS_TEXTE), garder=True, avant=120, apres=40))
         lignes = []
         for x in g["lignes"]:
             nom = (_run(x["nom"], taille=7, mono=True, gras=True) + "<w:r><w:br/></w:r>"
                    + _run(x["id"], taille=5.5, mono=True, couleur=GRIS_TEXTE))
-            lignes.append([str(x["n"]), nom, x["designation"], x["nature"], _run(x["adresse"], taille=7, mono=True),
-                           _run(x["complement1"], taille=7, mono=m["nature"] == "FAT"), x["complement2"],
-                           *cases(x["resultat"]), _run(x["visa"], taille=6)])
-        corps.append(_tableau(cols, lignes, accent=accent, texte_accent=sur, centrer=(0, 3, 5, 6, 7, 8, 9)
-                              if m["nature"] == "FAT" else (0, 3, 7, 8, 9)))
+            c = cellules_es(x, m["nature"], mode)
+            if carte:                                     # N°, voie, nom, équipement, désignation, nature, adresse…
+                lignes.append([c[0], _run(c[1], taille=7, mono=True), nom, _run(c[3], taille=7, mono=True), c[4], c[5],
+                               _run(c[6], taille=7, mono=True), *c[7:10], _run(c[10], taille=6)])
+            else:
+                lignes.append([c[0], nom, c[2], c[3], _run(c[4], taille=7, mono=True),
+                               _run(c[5], taille=7, mono=m["nature"] == "FAT"), c[6], *c[7:10], _run(c[10], taille=6)])
+        corps.append(_tableau(cols, lignes, accent=accent, texte_accent=sur, centrer=centrees_es(m["nature"], mode)))
     # ---------------------------------------------------------------- 4. réserves
     corps.append(_titre(4, SECTIONS[3]))
     res = [[str(i), _run(x["id"], taille=6, mono=True) + "<w:r><w:br/></w:r>" + _run(x["point"], taille=7),

@@ -736,8 +736,10 @@ async function blocEssaisRecette() {
       <p class="rc-essai-compte"><span class="badge b-ok">${c.Conforme} conforme(s)</span> <span class="badge ${c["Non conforme"] ? "b-err" : "b-n"}">${c["Non conforme"]} non conforme(s)</span> <span class="badge b-n">${c["Sans objet"]} sans objet</span> <span class="badge b-n">${c["à faire"]} à faire</span>${c["à refaire"] ? ` <span class="badge b-al">${c["à refaire"]} à refaire</span>` : ""}</p>
       ${blocReferencesEssais(n, e.references || [])}
       ${e.a_voir.length ? `<ul class="rc-essai-liste">${e.a_voir.slice(0, 8).map(x => `<li><span class="mono">${esc(x.nom)}</span> · ${esc(x.etat)}${x.remarque ? ` — ${esc(x.remarque)}` : ""}${x.visa ? ` <span class="aide">(${esc(x.visa)}${x.date ? `, ${esc(x.date)}` : ""})</span>` : ""}</li>`).join("")}${e.a_voir.length > 8 ? `<li class="aide">… et ${e.a_voir.length - 8} autre(s), dans le cahier.</li>` : ""}</ul>` : ""}
+      ${n === "FAT" ? reglageRegroupement(rec) : blocMaterielSite(rec)}
       <div class="boutons-ligne"><button type="button" class="prim" data-cahier-recette="${n}" data-format="docx" ${vide}>Cahier de recette (Word)</button><button type="button" class="prim" data-cahier-recette="${n}" data-format="pdf" ${vide}>Cahier de recette (PDF)</button></div>
       <div class="boutons-ligne"><button type="button" data-essai-cahier="${n}" ${vide} title="Classeur à remplir puis à reporter dans OGIAS : mêmes points, mêmes identifiants d'essai">Classeur de report (Excel)</button><button type="button" data-essai-reporter="${n}" ${e.total ? "" : "disabled"}>Reporter un cahier rempli…</button></div></div>`; };
+  const rec = d.recette || {regroupement_fat: "equipement", regroupements: {}, materiel_site: []};
   zone.innerHTML = `<div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span><h2>Cahier de recette entrées-sorties et matériel automatismes</h2><p>Vérification des E/S et du matériel automatismes déclarés, en usine (FAT) puis sur site (SAT). Ce n'est pas un test fonctionnel : le cahier de test issu de l'analyse fonctionnelle est hors périmètre. OGIAS ne déduit aucun résultat.</p>
       <button type="button" class="rc-perso" id="rc-personnaliser" title="Logo, entreprise, client, couleur et pied de page du cahier Word et PDF (réglages de ce poste)">Personnaliser (logo, nom)…</button></div>
     <div class="rc-essais-grille">${carte("FAT", d.FAT)}${carte("SAT", d.SAT)}</div>`;
@@ -746,13 +748,89 @@ async function blocEssaisRecette() {
   zone.querySelectorAll("[data-essai-reporter]").forEach(b => b.onclick = () => modaleReporterEssais(b.dataset.essaiReporter));
   zone.querySelectorAll("[data-essai-rapport]").forEach(b => b.onclick = () => telecharger(`rapport_essais&generation=${encodeURIComponent(b.dataset.essaiRapport)}&retour=${encodeURIComponent(b.dataset.retour)}`));
   $("#rc-personnaliser").onclick = modalePersonnalisation;
+  const regroupement = zone.querySelector("#rc-regroupement");
+  if (regroupement) regroupement.onchange = async () => {
+    try { await api("/api/recette/action", {action: "regroupement", valeur: regroupement.value});
+      toast(`Cahier FAT : entrées-sorties regroupées ${regroupement.value === "carte" ? "par carte puis par voie" : "par équipement"} (Word, PDF et classeur).`); }
+    catch (e) { toast(e.message, true); blocEssaisRecette(); }
+  };
+  const site = zone.querySelector("#rc-materiel-site");
+  if (site) site.onclick = () => modaleMaterielSite(rec);
+}
+/* Lot O10 : regroupement des E/S du cahier FAT (par équipement, ou par carte puis par voie : ordre de câblage). Même
+   choix pour le Word, le PDF et le classeur ; les identifiants d'essai et la comparaison à la référence ne changent pas. */
+function reglageRegroupement(rec) {
+  const options = Object.entries(rec.regroupements || {equipement: "par équipement", carte: "par carte puis par voie"});
+  return `<div class="rc-reglage"><label for="rc-regroupement">Regrouper par</label><select id="rc-regroupement">${options.map(([v]) =>
+    `<option value="${esc(v)}" ${v === rec.regroupement_fat ? "selected" : ""}>${v === "carte" ? "carte et voie (ordre de câblage)" : "équipement"}</option>`).join("")}</select>
+    <span class="aide">Word, PDF et classeur ; mêmes identifiants d'essai.</span></div>`;
+}
+/* Lot O10 : matériel propre au site (armoire, télégestion, équipements absents du catalogue OGIAS), repris dans le
+   cahier SAT. Saisi par l'opérateur, enregistré avec l'ouvrage, annulable (Ctrl+Z). */
+function blocMaterielSite(rec) {
+  const n = (rec.materiel_site || []).length;
+  return `<div class="rc-reglage"><span>Matériel propre au site : <b>${n ? `${n} ligne(s)` : "aucun"}</b></span>
+    <button type="button" id="rc-materiel-site">${n ? "Modifier le matériel du site…" : "Saisir le matériel du site…"}</button></div>`;
+}
+function modaleMaterielSite(rec) {
+  const L = rec.limites_site || {designation: 120, repere: 40, reference: 80, observation: 200, lignes: 200, quantite: 9999};
+  let lignes = (rec.materiel_site || []).map(x => ({...x}));
+  const vide = () => ({designation: "", repere: "", reference: "", quantite: 1, observation: ""});
+  const m = ouvrirModale(`<div class="boite-tete"><h2>Matériel propre au site</h2><p>Armoire, télégestion, alimentation secourue, équipements absents du catalogue OGIAS : repris dans le cahier de recette SAT (Word, PDF et classeur), à cocher C / NC sur site. Rien n'en est déduit.</p></div>
+    <div class="boite-corps"><div class="ms-defile"><table class="ms-table" data-o-tableau="sans-selection"><caption class="aide">Cliquez dans une cellule pour la modifier. La désignation est obligatoire ; la quantité vaut 1 si elle est vide.</caption>
+      <thead><tr><th scope="col">N°</th><th scope="col">Désignation *</th><th scope="col">Repère</th><th scope="col">Fabricant / référence</th><th scope="col">Qté</th><th scope="col">Observation</th><th scope="col"><span class="aide">Retirer</span></th></tr></thead><tbody id="ms-corps"></tbody></table></div>
+      <div class="boutons-ligne"><button type="button" id="ms-ajouter">Ajouter une ligne</button><button type="button" id="ms-vider" ${lignes.length ? "" : "disabled"}>Vider le tableau…</button></div>
+      <div id="ms-confirmation"></div><div class="erreur-form" id="m-err" role="alert"></div></div>
+    <div class="boite-pied"><button type="button" data-fermer>Annuler</button><button type="button" class="prim" id="m-ok">Enregistrer</button></div>`, true);
+  const corps = m.querySelector("#ms-corps"), err = m.querySelector("#m-err");
+  const champ = (i, k, x, attrs = "") => `<input class="ms-cel${k === "repere" ? " mono" : ""}" data-i="${i}" data-k="${k}" value="${esc(x[k] ?? "")}" ${attrs} aria-label="${esc({designation: "Désignation", repere: "Repère", reference: "Fabricant / référence", quantite: "Quantité", observation: "Observation"}[k])} ligne ${i + 1}">`;
+  const dessiner = () => {
+    corps.innerHTML = lignes.map((x, i) => `<tr><td class="num">${i + 1}</td><td>${champ(i, "designation", x, `maxlength="${L.designation}"`)}</td>
+      <td>${champ(i, "repere", x, `maxlength="${L.repere}"`)}</td><td>${champ(i, "reference", x, `maxlength="${L.reference}"`)}</td>
+      <td>${champ(i, "quantite", x, `type="number" min="1" max="${L.quantite}" step="1"`)}</td><td>${champ(i, "observation", x, `maxlength="${L.observation}"`)}</td>
+      <td><button type="button" class="lien" data-ms-retirer="${i}" aria-label="Retirer la ligne ${i + 1}">Retirer</button></td></tr>`).join("")
+      || '<tr><td colspan="7" class="vide">Aucun matériel propre au site. « Ajouter une ligne » pour commencer.</td></tr>';
+    corps.querySelectorAll(".ms-cel").forEach(c => c.oninput = () => { lignes[+c.dataset.i][c.dataset.k] = c.value; });
+    corps.querySelectorAll("[data-ms-retirer]").forEach(b => b.onclick = () => { lignes.splice(+b.dataset.msRetirer, 1); dessiner(); });
+    m.querySelector("#ms-vider").disabled = !lignes.length && !(rec.materiel_site || []).length;
+  };
+  m.querySelector("#ms-ajouter").onclick = () => {
+    if (lignes.length >= L.lignes) { err.textContent = `${L.lignes} lignes au plus.`; return; }
+    lignes.push(vide()); dessiner(); corps.querySelector(`[data-i="${lignes.length - 1}"][data-k="designation"]`)?.focus();
+  };
+  m.querySelector("#ms-vider").onclick = () => {
+    const zone = m.querySelector("#ms-confirmation");
+    zone.innerHTML = `<div class="avert"><p>Retirer toutes les lignes du matériel propre au site de cet ouvrage ? Annulable ensuite par Ctrl+Z.</p>
+      <div class="boutons-ligne"><button type="button" id="ms-vider-non">Garder</button><button type="button" class="prim" id="ms-vider-oui">Vider le tableau</button></div></div>`;
+    zone.querySelector("#ms-vider-non").onclick = () => { zone.innerHTML = ""; };
+    zone.querySelector("#ms-vider-oui").onclick = async () => {
+      try { await api("/api/recette/action", {action: "vider_materiel_site", confirmer: true}); fermerModale(); toast("Matériel propre au site vidé."); blocEssaisRecette(); }
+      catch (e) { err.textContent = e.message; }
+    };
+    zone.querySelector("#ms-vider-oui").focus();
+  };
+  m.querySelector("#m-ok").onclick = async () => {
+    err.textContent = "";
+    try { const r = await api("/api/recette/action", {action: "materiel_site", lignes});
+      fermerModale(); toast(`Matériel propre au site enregistré : ${r.materiel_site.length} ligne(s), repris dans le cahier SAT.`); blocEssaisRecette(); }
+    catch (e) { err.textContent = e.message; }
+  };
+  if (!lignes.length) lignes.push(vide());
+  dessiner();
 }
 /* Lot O9 : personnalisation du cahier de recette (logo, entreprise, client, couleur, pied de page). Réglages du
    poste, rangés avec ses données ; le logo est contrôlé et réécrit en PNG par le serveur, jamais envoyé ailleurs. */
 async function modalePersonnalisation() {
   let d; try { d = await api("/api/personnalisation"); } catch (e) { return toast(e.message, true); }
   const L = d.limites;
-  const m = ouvrirModale(`<div class="boite-tete"><h2>Personnaliser le cahier de recette</h2><p>Page de garde et en-tête du cahier Word et PDF. Réglages de ce poste, rangés avec ses données : rien n'est envoyé ailleurs.</p></div>
+  const o = d.ouvrage;
+  const source = !o ? "" : o.source === "client"
+    ? `<div class="pc-source" id="pc-source"><p><b>Cet ouvrage prend la fiche de son client</b> « ${esc(o.client || o.referentiel_nom)} » (référentiel « ${esc(o.referentiel_nom)} », fiche v${esc(o.version)}) : logo, couleur et pied de page. Seule l'entreprise ci-dessous vient du poste.</p>
+        <button type="button" id="pc-fiche">Modifier la fiche du client…</button></div>`
+    : `<div class="pc-source" id="pc-source"><p><b>Cet ouvrage prend les réglages du poste</b>${o.fiche_possible ? ` : son client (référentiel « ${esc(o.referentiel_nom)} ») n'a pas encore de fiche.` : " (ouvrage de l'Atelier, sans client)."}</p>
+        ${o.fiche_possible ? '<button type="button" id="pc-fiche">Créer la fiche du client (logo chargé une seule fois)…</button>' : ""}</div>`;
+  const m = ouvrirModale(`<div class="boite-tete"><h2>Personnaliser le cahier de recette</h2><p>Page de garde et en-tête du cahier Word et PDF. Le logo, la couleur et le pied de page appartiennent au client : ils se règlent une fois dans la fiche du client (Référentiel › Gérer les référentiels). Les réglages ci-dessous sont ceux du poste : entreprise, et repli pour un ouvrage sans fiche client. Rien n'est envoyé ailleurs.</p></div>
+    ${source ? `<div class="boite-corps pc-source-corps">${source}</div>` : ""}
     <div class="boite-corps std-formulaire pc-corps"><div class="pc-champs">
       <label for="pc-entreprise">Entreprise</label><input id="pc-entreprise" maxlength="${L.entreprise}" value="${esc(d.entreprise)}" placeholder="Ex. votre société">
       <label for="pc-client">Client</label><input id="pc-client" maxlength="${L.client}" value="${esc(d.client)}" placeholder="Ex. maître d'ouvrage">
@@ -770,6 +848,8 @@ async function modalePersonnalisation() {
       <span class="pc-sous">FAT · recette en usine</span><span class="pc-client">Client : ${esc(val("#pc-client") || "—")}</span>
       <span class="pc-pied">${esc(val("#pc-pied") || "Titre et référence du cahier")}</span></div><figcaption class="aide">Aperçu simplifié de la page de garde</figcaption>`; };
   ["#pc-entreprise", "#pc-client", "#pc-couleur", "#pc-pied"].forEach(id => m.querySelector(id).oninput = apercu);
+  const fiche = m.querySelector("#pc-fiche");
+  if (fiche) fiche.onclick = () => rcFicheClient({ident: o.referentiel, nom: o.referentiel_nom}, modalePersonnalisation);
   const majLogo = r => { d = {...d, ...r}; m.querySelector("#pc-retirer").disabled = !r.logo; apercu(); };
   m.querySelector("#pc-fichier").onchange = async ev => {
     err.textContent = "";

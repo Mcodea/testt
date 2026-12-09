@@ -919,6 +919,20 @@ html[data-theme] .pc-sans-logo { font-style: italic; }
 html[data-theme] .pc-titre { font-size: var(--o-t-m); line-height: 1.2; margin-top: var(--o-e-3); }
 html[data-theme] .pc-sous { color: var(--pc-accent); font-weight: 600; border-bottom: 2px solid var(--pc-accent); padding-bottom: var(--o-e-1); }
 html[data-theme] .pc-pied { margin-top: auto; border-top: 1px solid var(--o-ligne); padding-top: var(--o-e-1); }
+/* Lot O10 : regroupement FAT, matériel propre au site (édition en place), source de la personnalisation */
+html[data-theme] .rc-reglage { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-e-2); font-size: var(--o-t-s); }
+html[data-theme] .rc-reglage select { width: auto; min-width: 0; }
+html[data-theme] .rc-reglage .aide { flex: 1 1 14em; }
+html[data-theme] .ms-defile { max-height: 52vh; overflow: auto; }
+html[data-theme] .ms-table { width: 100%; }
+html[data-theme] .ms-table caption { caption-side: top; text-align: left; padding-bottom: var(--o-e-1); }
+html[data-theme] .ms-table td { vertical-align: middle; }
+html[data-theme] .ms-table td input { width: 100%; min-width: 6em; min-height: 28px; padding: 0 var(--o-e-1); font-size: var(--o-t-s); }
+html[data-theme] .ms-table td input[data-k="designation"], html[data-theme] .ms-table td input[data-k="observation"] { min-width: 12em; }
+html[data-theme] .ms-table td input[data-k="quantite"] { min-width: 4.5em; width: 5em; }
+html[data-theme] .pc-source-corps { padding-bottom: 0; }
+html[data-theme] .pc-source { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-e-2); border: 1px solid var(--o-ligne); border-radius: var(--o-r-m); background: var(--o-surface-2); padding: var(--o-e-2) var(--o-e-3); }
+html[data-theme] .pc-source p { margin: 0; flex: 1 1 24em; font-size: var(--o-t-s); }
 
 /* Modèles de livrables à variables (19/11) */
 html[data-theme] .std-modeles { margin-top: var(--o-e-4); }

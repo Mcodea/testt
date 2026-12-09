@@ -191,7 +191,12 @@ def generer(chemin: str, session, nature: str, *, auteur: str = "", base: str | 
     generation, date = uuid.uuid4().hex, _maintenant()
     types_eq = {e.ident: e.type for e in o.equipements}
     res = (o.essais or {}).get(nature, {})
-    feuille_de = essais.noms_feuilles(dict.fromkeys(p["repere"] for p in points))
+    from .recette_ouvrage import grouper, materiel_site, regroupement, titre_groupe
+    mode = regroupement(o, nature)                       # lot O10 : feuille par équipement (défaut) ou par carte
+    groupes = grouper(points, mode)
+    groupe_de = {p["cle"]: titre_groupe(k, mode) for k, lst in groupes for p in lst}
+    feuille_de = essais.noms_feuilles([titre_groupe(k, mode) for k, _ in groupes],
+                                      (essais.FEUILLE_SITE,) if nature == "SAT" and materiel_site(o) else ())
     try:
         verrou = st.verrou(f"{racine}/.essais.lock")
         verrou.__enter__()
@@ -206,7 +211,7 @@ def generer(chemin: str, session, nature: str, *, auteur: str = "", base: str | 
             r = res.get(p["cle"]) or {}
             refaire = essais._etat_point(p, r) == "à refaire"
             liste.append({"id": ids[p["cle"]], "cle": p["cle"], "eq": p["eq"], "repere": p["repere"],
-                          "libelle_eq": p["libelle_eq"], "feuille": feuille_de[p["repere"]],
+                          "libelle_eq": p["libelle_eq"], "feuille": feuille_de[groupe_de[p["cle"]]],
                           **{k: str(p[k] or "") for k in champs},
                           "prerempli": "" if refaire else str(r.get("resultat") or "")})
         reference = {"format": FORMAT, "version_format": VERSION_FORMAT, "ident": generation, "nature": nature,
@@ -214,6 +219,8 @@ def generer(chemin: str, session, nature: str, *, auteur: str = "", base: str | 
                      "auteur": " ".join(str(auteur or auteur_par_defaut()).split())[:80], "ogias_version": VERSION,
                      "ouvrage": version_ouvrage(session), "referentiel": reference_referentiel(session),
                      "essais": liste, "colonnes": champs}
+        if mode != "equipement":
+            reference["regroupement"] = mode             # lot O10 : clé absente pour le regroupement d'avant
         essais.exporter(chemin, session, nature, reference=reference)
         with open(chemin, "rb") as f:
             octets = f.read()
@@ -241,11 +248,15 @@ def _tracer(st: StockageLocal, racine: str, entree: dict) -> None:
 
 
 def tracer_edition(ident_projet: str, generation: str, nature: str, fmt: str, octets: bytes,
-                   base: str | None = None) -> None:
-    """Lot O9 : édition Word ou PDF du cahier rattachée à son document de référence (empreinte du fichier remis)."""
+                   base: str | None = None, personnalisation: str = "") -> None:
+    """Lot O9 : édition Word ou PDF du cahier rattachée à son document de référence (empreinte du fichier remis).
+    Lot O10 : `personnalisation` nomme la fiche client employée (version et empreinte) ; absent : réglages du poste."""
     st, racine = _cles(ident_projet, base)
-    _tracer(st, racine, {"action": "édition " + {"docx": "Word", "pdf": "PDF"}.get(fmt, fmt), "nature": nature,
-                         "generation": generation, "sha256": _sha(octets), "taille": len(octets)})
+    entree = {"action": "édition " + {"docx": "Word", "pdf": "PDF"}.get(fmt, fmt), "nature": nature,
+              "generation": generation, "sha256": _sha(octets), "taille": len(octets)}
+    if personnalisation:
+        entree["personnalisation"] = personnalisation
+    _tracer(st, racine, entree)
 
 
 def journal(ident_projet: str, base: str | None = None) -> dict:

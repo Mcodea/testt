@@ -173,8 +173,8 @@ def referentiel_en_place(page, url: str) -> None:
 
 
 def cahier_recette(page, url: str, travail: Path) -> None:
-    """Lot O9 : cahier de recette entrées-sorties et matériel automatismes (boutons Word et PDF) et fenêtre
-    « Personnaliser (logo, nom) » avec un logo FICTIF et son aperçu."""
+    """Lot O9 : cahier de recette entrées-sorties et matériel automatismes (boutons Word et PDF, lot O10 : regroupement
+    FAT et matériel du site SAT) et fenêtre « Personnaliser (logo, nom) » avec un logo FICTIF et son aperçu."""
     from PIL import Image, ImageDraw
     logo = travail / "logo_fictif.png"
     image = Image.new("RGB", (360, 120), "white")
@@ -195,6 +195,25 @@ def cahier_recette(page, url: str, travail: Path) -> None:
     boite.locator("#pc-apercu img").wait_for()
     page.wait_for_timeout(300)
     boite.screenshot(path=str(CAPTURES / "17_personnaliser_cahier.png"))
+    page.keyboard.press("Escape")
+    fiche_client(page, url, logo)
+
+
+def fiche_client(page, url: str, logo: Path) -> None:
+    """Lot O10 : fiche client d'un référentiel client FICTIF (logo chargé une seule fois, couleur, pied de page),
+    ouverte depuis Outils › Gérer les référentiels."""
+    ref = api(url, "/api/referentiels/action", {"action": "creer", "nom": "Client fictif", "client": "Syndicat fictif",
+                                                 "source": "socle"})["referentiel"]
+    page.goto(url + "#/referentiel", wait_until="networkidle")
+    page.locator("#rc-gerer").click()
+    boite = page.locator(".boite")
+    boite.locator(f'[data-rc-fiche="{ref["ident"]}"]').click()
+    boite.locator("#fc-client").wait_for()
+    boite.locator("#fc-fichier").set_input_files(str(logo))
+    boite.locator("#fc-apercu img").wait_for()
+    boite.locator("#fc-pied").fill("Syndicat fictif · recette des entrées-sorties")
+    page.wait_for_timeout(300)
+    boite.screenshot(path=str(CAPTURES / "18_fiche_client.png"))
     page.keyboard.press("Escape")
 
 

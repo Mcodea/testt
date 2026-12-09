@@ -94,6 +94,7 @@ class Session:
         self._edition_brouillon = False
         # Lot O2 : avertissements du dernier export sur la limite de sa cible (genvar/cibles.py), jamais tus.
         self.avertissements_export: list[str] = []
+        self.generations_cahier: dict[str, str] = {}      # lot O10 : génération groupée en cours (nature → id)
         # Référentiel lu par la session (lot 2) : celui de l'ouvrage ouvert, l'Atelier sans ouvrage. L'Atelier se
         # charge exactement comme avant ; un autre référentiel ne lit que ses propres fichiers (genvar/rattachement.py).
         self._referentiel = chemins.REFERENTIEL_DEFAUT

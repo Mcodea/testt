@@ -8,6 +8,19 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Cahier de recette : regroupement par carte, logo par client, matériel du site, lot O10 (09/12/2026)**
+  (`docs/AUDIT_OUVERTURE.md` § 15) : FAT **« Regrouper par : équipement / carte et voie »** (ordre de câblage, une
+  section ou feuille par carte, colonne Équipement), réglage enregistré avec l'ouvrage et suivi par le Word, le PDF et
+  le classeur, identifiants d'essai et comparaison à la référence initiale inchangés. **Fiche client** (Outils ›
+  Gérer les référentiels › Fiche client…) : logo, couleur et pied de page chargés une seule fois par client, rangés
+  avec son référentiel, versionnés et tracés à son journal (hors révisions publiées : empreintes inchangées), repris
+  automatiquement par le cahier de chaque ouvrage du référentiel ; réglages du poste en repli (Atelier) ; transportée
+  et contrôlée par les packages d'échange (une fiche locale différente n'est jamais écrasée). SAT : **matériel propre
+  au site** (désignation, repère, fabricant / référence, quantité, observation) modifiable sur place, enregistré
+  avec l'ouvrage, repris dans le cahier SAT (Word, PDF, feuille « Matériel site »), « Vider le tableau… » avec
+  confirmation. **Tous les livrables** : le zip contient le cahier en Word et PDF en plus des classeurs, un seul
+  document de référence par nature. Empreintes O1/O2 et exports inchangés. Tests : `tests/test_ouverture_o10.py`,
+  `tests_web/test_recette_o10.py`. Manuel : capture « Fiche client ».
 - **Cahier de recette entrées-sorties et matériel automatismes en Word et PDF, lot O9 (09/12/2026)**
   (`docs/AUDIT_OUVERTURE.md` § 14) : le « cahier d'essais FAT / SAT » est renommé **« Cahier de recette
   entrées-sorties et matériel automatismes »** (FAT · recette en usine, SAT · recette sur site) et dit son périmètre :

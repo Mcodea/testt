@@ -8,8 +8,9 @@ produire pour l'ouvrage ouvert, avec un journal de ce qui a été produit et de 
 - `03_Supervision/`      : table TOPKAPI (zip, compte rendu des points exclus) ;
 - `04_Documents/`        : formats d'études (E/S par carte, liste de travail, télétransmission, variables, cartes,
                            nomenclature) et la liste des équipements en aller-retour Excel ;
-- `05_Essais/`           : cahiers de recette entrées-sorties et matériel automatismes FAT et SAT (classeurs de
-                           report ; dossier « 05_Essais » gardé tel quel pour ne pas changer la structure du zip) ;
+- `05_Essais/`           : cahiers de recette entrées-sorties et matériel automatismes FAT et SAT : classeurs de
+                           report, et (lot O10) Word et PDF de la MÊME édition, donc un seul document de référence
+                           par nature ; dossier « 05_Essais » gardé tel quel pour ne pas changer la structure du zip ;
 - `06_Modeles_client/`   : chaque modèle de la bibliothèque de l'atelier, rempli pour l'ouvrage ;
 - `00_journal.html` (imprimable en PDF) et `00_journal.csv` : pièce par pièce, produite (empreinte SHA-256,
   taille) ou non produite **avec son motif**.
@@ -61,8 +62,16 @@ PIECES = [
     ("documents", "equipements", "Liste des équipements (aller-retour Excel)"),
     ("documents", "modifications", "Liste des modifications depuis le dernier indice livré"),
     ("essais", "essais_fat", "Cahier de recette E/S et matériel automatismes FAT (classeur de report)"),
+    ("essais", "cahier_recette_fat_docx", "Cahier de recette E/S et matériel automatismes FAT (Word)"),
+    ("essais", "cahier_recette_fat_pdf", "Cahier de recette E/S et matériel automatismes FAT (PDF)"),
     ("essais", "essais_sat", "Cahier de recette E/S et matériel automatismes SAT (classeur de report)"),
+    ("essais", "cahier_recette_sat_docx", "Cahier de recette E/S et matériel automatismes SAT (Word)"),
+    ("essais", "cahier_recette_sat_pdf", "Cahier de recette E/S et matériel automatismes SAT (PDF)"),
 ]
+# Lot O10 : classeur, Word et PDF d'une même nature viennent d'UNE édition (un seul document de référence) ; le
+# journal le dit pour chacune des trois pièces.
+CAHIERS = {"essais_fat", "essais_sat", "cahier_recette_fat_docx", "cahier_recette_fat_pdf", "cahier_recette_sat_docx",
+           "cahier_recette_sat_pdf"}
 
 # Formats nommés à l'écran Recette mais qu'OGIAS ne produit pas : jamais simulés, signalés au journal.
 NON_DISPONIBLES = [
@@ -135,9 +144,11 @@ def constituer(session, produire, familles=None, erreurs_attendues=(ValueError, 
             cibles.prendre(session)
             refuser(famille, libelle, str(exc) or exc.__class__.__name__)
             continue
-        ajouter(famille, libelle, nom, octets,
-                "Export non qualifié : à importer et vérifier dans le logiciel cible." if quoi in NON_QUALIFIES else "",
-                cibles.prendre(session))
+        remarque = "Export non qualifié : à importer et vérifier dans le logiciel cible." if quoi in NON_QUALIFIES else ""
+        if quoi in CAHIERS and generation_de(session, quoi):
+            remarque = (f"Identifiant de génération {generation_de(session, quoi)} : classeur, Word et PDF de la même "
+                        "édition (un seul document de référence).")
+        ajouter(famille, libelle, nom, octets, remarque, cibles.prendre(session))
     from . import formats_appris as fa           # formats appris (22/11) : formats des outils des constructeurs
     from .perimetres import de_session           # lot 3 : bibliothèques du référentiel de l'ouvrage
     for f in fa.lister(de_session(session)):
@@ -192,6 +203,13 @@ def constituer(session, produire, familles=None, erreurs_attendues=(ValueError, 
     # Lot O5 : avertissements de toutes les pièces, transmis à l'interface comme pour un export unitaire.
     session.avertissements_export = avertissements_cibles(journal)
     return {"fichiers": fichiers, "journal": journal, "familles": familles}
+
+
+def generation_de(session, quoi: str) -> str:
+    """Identifiant de génération du cahier `quoi` édité pendant cette génération groupée (lot O10), vide sinon.
+    L'application le note dans `session.generations_cahier` ({"FAT"|"SAT": identifiant})."""
+    nature = "FAT" if "fat" in quoi else "SAT"
+    return str((getattr(session, "generations_cahier", None) or {}).get(nature) or "")
 
 
 def avertissements_cibles(journal: list[dict]) -> list[str]:

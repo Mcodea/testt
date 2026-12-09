@@ -742,3 +742,119 @@ téléchargements Word et PDF, logo refusé puis accepté avec aperçu, logo dan
 4. La génération groupée (« Tous les livrables ») contient les classeurs de report, pas encore le Word / PDF.
 5. Sommaire Word : les numéros de page s'affichent après « Mettre à jour le champ » (F9) dans Word ; le PDF les porte
    directement.
+
+Points 1 à 4 tranchés par l'utilisateur et réalisés au lot O10 (§ 15).
+
+## 15. Lot O10 réalisé (09/12/2026) : cahier de recette regroupé par carte, logo par client, matériel du site
+
+Décisions de l'utilisateur sur les questions du § 14.6 : (1) FAT regroupable **par carte puis par voie** (ordre de
+câblage), en plus du regroupement par équipement, réglage simple dans l'écran de recette, valable en Word, PDF et
+Excel, sans changer les identifiants d'essai ni la comparaison à la référence initiale ; (2) le logo, le nom du
+client, la couleur et le pied de page appartiennent au **client** : chargés une seule fois là où l'on trouve sa
+version (référentiel), repris automatiquement par le cahier de chaque ouvrage, réglages du poste en repli ; (3) SAT :
+tableau du **matériel propre au site** enregistré avec l'ouvrage ; (4, ajout) le zip « Tous les livrables » contient
+le cahier en **Word et PDF** en plus des classeurs.
+
+### 15.1 Audit (avant le lot)
+
+| Élément | Avant (O9) | Après (O10) |
+|---|---|---|
+| Regroupement des E/S | par équipement seulement | réglage « Regrouper par : équipement / carte et voie » (FAT), enregistré dans l'ouvrage ; Word, PDF et classeur suivent |
+| Logo, client, couleur, pied | réglages du **poste** pour tous les ouvrages | **fiche client** du référentiel (une fois par client) ; poste = repli (Atelier, ouvrage sans fiche) ; entreprise toujours du poste |
+| Matériel du site (SAT) | absent | tableau modifiable sur place, enregistré dans l'ouvrage, repris dans le cahier SAT |
+| « Tous les livrables » | classeurs de report seulement | classeur + Word + PDF par nature, **une seule référence par nature** |
+
+### 15.2 Regroupement par carte et voie (`genvar/recette_ouvrage.py`)
+
+- `Ouvrage.recette` (nouvelle clé facultative, **omise** de l'ouvrage enregistré quand elle est vide : un ouvrage
+  existant relu puis réenregistré sans changement garde les mêmes octets). `regroupement_fat` = `equipement` (défaut, non
+  écrit) ou `carte` ; le réglage ne vaut que pour la FAT (la SAT regroupe les variables par équipement).
+- `grouper(points, mode)` : `equipement` = ordre historique ; `carte` = tri (carte, voie, repère, nom), cartes en ordre
+  naturel (0.2 avant 0.10), points sans carte en fin (« Sans carte »). Les identifiants d'essai
+  `FAT-<équipement>-<clé>-<point>` sont calculés comme avant ; seul l'ordre et l'en-tête de groupe changent.
+- Document de référence : chaque essai garde sa feuille (déjà au lot 6) ; la référence porte `regroupement: carte`
+  seulement hors défaut (référence par équipement octet pour octet inchangée). La reprise compare toujours par
+  identifiant à **la** référence initiale : un cahier édité par carte puis réimporté après repassage par équipement
+  et un classeur par équipement édité avant
+  le passage par carte restent chacun comparés à leur propre référence, sans écart (test).
+- Classeur : en mode carte, une feuille par carte (« Carte 0.2 »), colonne « Équipement » ajoutée, ligne
+  « Regroupement » au sommaire ; Word / PDF : tableau à 9 colonnes (N°, Voie, Nom, Équipement, Désignation, Nat.,
+  Adresse, C/NC/SO, Visa) sous chaque en-tête de carte (référence et nature de la carte), ligne « Regroupement des
+  E/S » en identification.
+
+### 15.3 Fiche client (`genvar/fiche_client.py`) : emplacement et versionnement
+
+- **Où** : `Referentiel/clients/<identifiant>/fiche_client/fiche.json` + `logo.png`, dans le dossier du référentiel
+  du client — c'est là que l'on trouve sa version (Outils › Gérer les référentiels, action **Fiche client…**, badge
+  « logo vN » / « fiche vN » dans la colonne Client). Le **nom du client** est le champ `client` du registre (pas de
+  doublon) ; la fiche porte la couleur, le pied de page et le logo.
+- **Versionnée avec le référentiel, hors des révisions publiées** : compteur de version propre à la fiche + entrée
+  « fiche client » au journal chaîné du référentiel (empreinte SHA-256 du contenu, logo compris) ; rien n'est écrit si
+  le contenu ne change pas. Justification : mettre le logo dans une révision publiée imposerait brouillon, contrôle
+  et publication pour changer une image, et ferait bouger l'empreinte des révisions, référence contractuelle des
+  ouvrages et des cahiers (lot 6) ; une donnée de présentation ne doit pas modifier une référence d'ingénierie.
+- **Reprise** : `pour_ouvrage(ouvrage)` lit, au moment d'éditer, la fiche du référentiel de l'ouvrage ; sans fiche
+  (ou ouvrage de l'Atelier, qui n'en a pas), les réglages du poste (O9). L'édition est tracée avec la source et
+  l'empreinte de la présentation (`tracer_edition(..., personnalisation=…)`). Aucun ouvrage n'est réécrit.
+- **Contrôles** : logo comme au lot O9 (PNG / JPEG, 1 Mo, 16 à 4000 px, réécrit en PNG sans métadonnées, 1200 px
+  au plus, recontrôlé à chaque lecture et rattaché à la fiche par son empreinte) ; couleur `#RRGGBB` ; pied borné ;
+  référentiel archivé : fiche en lecture seule. **Rien n'est envoyé hors du poste.**
+- Remplacer / retirer le logo / supprimer la fiche (avec confirmation) dans la même fenêtre ; « Personnaliser (logo,
+  nom)… » de l'écran Recette dit d'où vient la présentation de l'ouvrage ouvert et ouvre la fiche.
+
+### 15.4 Packages d'échange (`genvar/packages.py`)
+
+- Export : l'élément référentiel porte `fiche_client` (`entree`, `logo`, `empreinte`) **seulement** si une fiche
+  existe (package sans fiche : identique à avant). Contrôle du contenu à la lecture : format, empreinte, logo
+  re-normalisé (un logo piégé — SVG, PNG tronqué, mauvaise empreinte — refuse le package), jamais pour l'Atelier.
+- Aperçu : `nouvelle` (importée), `identique`, `différente` (**conservée, aucun écrasement**, motif affiché) ; un
+  référentiel identique dont seule la fiche est nouvelle passe en « mise à jour » (importer / ignorer). Écriture dans
+  la transaction du package, journal « fiche client » (« Fiche client vN reçue du package … »).
+- Limite : un OGIAS antérieur à ce lot refuse un package qui contient une fiche (entrées non rattachées à un élément
+  qu'il connaît) ; un package sans fiche reste lisible partout.
+
+### 15.5 Matériel propre au site (SAT)
+
+- `Ouvrage.recette["materiel_site"]` : lignes {désignation (obligatoire, 120), repère (40), fabricant / référence
+  (80), quantité (entier 1 à 9999, 1 par défaut), observation (200)} ; lignes vides ignorées, 200 lignes au plus,
+  caractères de contrôle refusés. Lecture tolérante (une ligne abîmée est ignorée, rien n'est réécrit).
+- Écran Recette, carte SAT : « Saisir / Modifier le matériel du site… » (tableau modifiable sur place, ajout et
+  retrait de ligne), **Vider le tableau…** avec confirmation ; enregistrement annulable (Ctrl Z, « réglage du cahier
+  de recette »). Routes `POST /api/recette/action` (`regroupement`, `materiel_site`, `vider_materiel_site`).
+- Cahier SAT : sous-tableau « Matériel propre au site (hors catalogue OGIAS) » en section 2 (Word, PDF) et feuille
+  « Matériel site » du classeur (avec colonnes Constat / Remarque à remplir). Ces constats ne sont **pas** repris par
+  « Reporter un cahier rempli… » (pas d'identifiant d'essai : question métier ci-dessous).
+
+### 15.6 Génération groupée
+
+`PIECES` gagne `cahier_recette_{fat|sat}_{docx|pdf}` après chaque classeur. `cahier_recette.editer_jeu` produit
+classeur, Word et PDF à partir d'**un seul** `essais_reference.generer` par nature (mis en cache pendant la
+génération) : le zip contient 2 documents de référence (FAT, SAT) au lieu de 6. Le journal de génération porte
+« Identifiant de génération X : classeur, Word et PDF de la même édition (un seul document de référence) » ; un
+refus (aucun point) est motivé une fois pour les trois pièces de la nature.
+
+### 15.7 Compatibilité
+
+- Empreintes O1 / O2 et exports XLSX, XSY, TXT, TOPKAPI inchangés (tests existants verts) ; ouvrages existants lus
+  sans écriture (`recette` absente = défaut) ; référence et classeur par équipement identiques à O9 ; ouvrage de
+  l'Atelier : cahier identique à O9 (réglages du poste).
+- Aucun test existant modifié, supprimé ni ignoré. Nouveaux : `tests/test_ouverture_o10.py` (19 essais :
+  regroupement et stabilité des identifiants, reprise de classeurs des deux regroupements, fiche client et versions,
+  journal, archivé, Atelier refusé, reprise par l'ouvrage et repli poste, packages avec fiche nouvelle / identique /
+  différente et logo piégé refusé, matériel du site contrôlé, génération groupée 2 références / 6 pièces et refus
+  motivé, routes, interface) et `tests_web/test_recette_o10.py` (fiche client via Gérer les référentiels puis
+  téléchargement Word avec le logo ; regroupement, matériel du site ajouté / modifié / vidé ; captures clair et
+  sombre). Manuel : capture 18 « Fiche client », captures 16 et 17 régénérées.
+
+### 15.8 Restes et questions métier
+
+1. Fiche **différente** à l'import d'un package : conservée sans écrasement. Faut-il proposer « remplacer par celle
+   du package » (avec confirmation) ?
+2. Le PNG réécrit dépend de la version de Pillow : deux postes de versions différentes peuvent voir une même fiche
+   comme « différente » (sans conséquence : conservée).
+3. Un OGIAS antérieur refuse un package contenant une fiche client : diffuser cette version avant d'échanger des
+   référentiels avec fiche.
+4. SAT : les constats du matériel du site ne sont pas reportés dans OGIAS ; faut-il des identifiants d'essai pour
+   ces lignes ?
+5. Le regroupement est un réglage de l'ouvrage (partagé par tous les postes qui l'ouvrent) ; le faut-il par défaut
+   au niveau du standard ?

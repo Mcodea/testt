@@ -35,6 +35,10 @@ SYNONYMES = {"CONFORME": "Conforme", "OK": "Conforme", "C": "Conforme",
              "NON CONFORME": "Non conforme", "NOK": "Non conforme", "NC": "Non conforme",
              "SANS OBJET": "Sans objet", "SO": "Sans objet", "NA": "Sans objet", "N/A": "Sans objet"}
 CLE_COLONNE = "Clé OGIAS (ne pas modifier)"
+# Lot O10 : feuille du matériel propre au site (cahier SAT) ; sans colonne « Clé OGIAS », elle n'est jamais lue au report.
+FEUILLE_SITE = "Matériel site"
+ENTETES_SITE = ["N°", "Désignation", "Repère", "Fabricant / référence", "Quantité", "Observation", "Constat (C / NC)",
+                "Remarque"]
 VERIFIER = {"ET": "État lu sur la voie et dans la variable", "EA": "Valeur lue sur la voie et dans la variable",
             "ST": "Commande de la voie : action constatée", "SA": "Consigne de la voie : valeur constatée"}
 
@@ -104,11 +108,12 @@ def _entetes(nature: str) -> list[str]:
             "Visa", CLE_COLONNE]
 
 
-def noms_feuilles(reperes) -> dict[str, str]:
+def noms_feuilles(reperes, reserves: tuple[str, ...] = ()) -> dict[str, str]:
     """Nom de la feuille de chaque équipement : son repère ; raccourci (31 caractères, limite d'Excel) et numéroté
     s'il est trop long ou déjà pris. Le raccourcissement n'est jamais silencieux : le sommaire du cahier donne la
-    feuille de chaque repère qui n'a pas son propre nom (lot 6, 06/12/2026)."""
-    noms, pris = {}, {"Sommaire"}
+    feuille de chaque repère qui n'a pas son propre nom (lot 6, 06/12/2026). Lot O10 : sert aussi aux feuilles par
+    carte (« Carte 0.2 ») ; `reserves` : autres feuilles du classeur (« Matériel site »)."""
+    noms, pris = {}, {"Sommaire", *reserves}
     for rep in reperes:
         nom, k = rep[:31], 2
         while nom in pris:
@@ -125,21 +130,25 @@ def exporter(chemin, session, nature: str, reference: dict | None = None) -> Non
     `reference` (lot 6, genvar/essais_reference.py) : document de référence de cette génération. Le sommaire porte
     alors l'identifiant de génération, la référence du référentiel et la version de l'ouvrage, et chaque ligne son
     identifiant d'essai stable (dernière colonne). Sans `reference`, le classeur est celui d'avant le lot 6."""
+    from .recette_ouvrage import grouper, materiel_site, regroupement, titre_groupe
     o = session.ouvrage
     ps = points(session, nature)
     if not ps:
         raise EssaiRefuse("Aucun point à essayer : " + ("aucune E/S câblée." if nature == "FAT" else "aucune variable de télétransmission."))
     res = (o.essais or {}).get(nature, {})
-    par_eq: dict[str, list[dict]] = {}
-    for p in ps:
-        par_eq.setdefault(p["repere"], []).append(p)
-    feuille_de = noms_feuilles(par_eq)
+    mode = regroupement(o, nature)                        # lot O10 : par équipement (défaut) ou par carte puis voie
+    site = materiel_site(o) if nature == "SAT" else []    # lot O10 : matériel propre au site (cahier SAT)
+    par_eq: dict[str, list[dict]] = {titre_groupe(k, mode): lst for k, lst in grouper(ps, mode)}
+    feuille_de = noms_feuilles(par_eq, (FEUILLE_SITE,) if site else ())
     ids = {x["cle"]: x["id"] for x in reference["essais"]} if reference else {}
     e = etat(session, nature)
     sommaire = [["Ouvrage", f"{o.prefixe()} - {o.libelle}"], ["Cahier", NATURES[nature]], ["Périmètre", PERIMETRE],
                 ["Édité le", time.strftime("%d/%m/%Y")], ["Points", str(len(ps))],
                 ["Déjà reportés", f"{e['compte']['Conforme']} conformes, {e['compte']['Non conforme']} non conformes, "
                                   f"{e['compte']['Sans objet']} sans objet, {e['compte']['à refaire']} à refaire"]]
+    if mode == "carte":
+        sommaire.append(["Regroupement", "Entrées-sorties par carte puis par voie (ordre de câblage) ; mêmes points et "
+                                         "mêmes identifiants d'essai que le regroupement par équipement."])
     if reference:
         from .essais_reference import lignes_sommaire
         sommaire += lignes_sommaire(reference)
@@ -147,9 +156,12 @@ def exporter(chemin, session, nature: str, reference: dict | None = None) -> Non
                  ["", "Remarque, date et visa sont facultatifs. Une cellule vide ne change rien dans OGIAS."],
                  ["", "Ne pas modifier la colonne « Clé OGIAS »" + (" ni la colonne « Identifiant d'essai »" if reference else "")
                   + f". Reporter ensuite le cahier : {CHEMIN_ECRAN}."],
-                 ["", ""], ["Équipement", "Points"]]
+                 ["", ""], ["Carte" if mode == "carte" else "Équipement", "Points"]]
     sommaire += [[rep, str(len(lst)) + ("" if feuille_de[rep] == rep else f" (feuille « {feuille_de[rep]} »)")]
                  for rep, lst in par_eq.items()]
+    if site:
+        sommaire += [["", ""], ["Matériel propre au site", f"{len(site)} ligne(s), feuille « {FEUILLE_SITE} » : contrôle "
+                                                            "de présence, non reporté dans OGIAS."]]
     feuilles = [("Sommaire", [f"{TITRE} ({nature})", ""], sommaire, [22, 90])]
     for rep, lst in par_eq.items():
         nom = feuille_de[rep]
@@ -157,16 +169,24 @@ def exporter(chemin, session, nature: str, reference: dict | None = None) -> Non
         for i, p in enumerate(lst, 1):
             r = res.get(p["cle"], {})
             refaire = _etat_point(p, r) == "à refaire"
-            lignes.append([str(i), p["nom"], p["designation"], p["nature"], p["adresse"], p["complement1"], p["complement2"],
-                           p["verifier"], "" if refaire else r.get("resultat", ""),
-                           ("Adresse changée depuis l'essai : à refaire. " if refaire else "") + r.get("remarque", ""),
-                           r.get("date", ""), r.get("visa", ""), p["cle"]] + ([ids[p["cle"]]] if reference else []))
+            lignes.append([str(i)] + ([p["repere"]] if mode == "carte" else [])
+                          + [p["nom"], p["designation"], p["nature"], p["adresse"], p["complement1"], p["complement2"],
+                             p["verifier"], "" if refaire else r.get("resultat", ""),
+                             ("Adresse changée depuis l'essai : à refaire. " if refaire else "") + r.get("remarque", ""),
+                             r.get("date", ""), r.get("visa", ""), p["cle"]] + ([ids[p["cle"]]] if reference else []))
         largeurs = [5, 30, 34, 8, 13, 14, 22, 30, 14, 34, 11, 10, 26]
+        entetes = _entetes(nature)
+        if mode == "carte":                               # lot O10 : l'équipement de chaque voie, en 2e colonne
+            entetes, largeurs = [entetes[0], "Équipement", *entetes[1:]], [5, 18, *largeurs[1:]]
         if reference:
             from .essais_reference import COLONNE_ID
-            feuilles.append((nom, _entetes(nature) + [COLONNE_ID], lignes, largeurs + [34]))
+            feuilles.append((nom, entetes + [COLONNE_ID], lignes, largeurs + [34]))
         else:
-            feuilles.append((nom, _entetes(nature), lignes, largeurs))
+            feuilles.append((nom, entetes, lignes, largeurs))
+    if site:
+        feuilles.append((FEUILLE_SITE, ENTETES_SITE,
+                         [[str(i), x["designation"], x["repere"], x["reference"], str(x["quantite"]), x["observation"],
+                           "", ""] for i, x in enumerate(site, 1)], [5, 40, 18, 28, 9, 34, 14, 34]))
     ecrire_xlsx(chemin, feuilles)
 
 

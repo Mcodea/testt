@@ -263,7 +263,7 @@ class Application:
         "fiche_ouvrage": "fiche de l'ouvrage", "definir": "modification de l'ouvrage", "es_definir": "modification d'E/S",
         "es_valider": "validation d'E/S", "materiel_action": "matériel", "modules": "cartes d'E/S",
         "variables_action": "variables", "adressage_action": "adressage", "grille_appliquer": "grille d'ingénierie",
-        "equipement_attribut": "attribut d'équipement", "revisions_action": "indice de l'ouvrage", "restaurer_copie": "restauration d'une copie",
+        "equipement_attribut": "attribut d'équipement", "revisions_action": "indice de l'ouvrage", "recette_action": "réglage du cahier de recette", "restaurer_copie": "restauration d'une copie",
     }
 
     def _annulable(self):
@@ -1056,12 +1056,17 @@ class Application:
             deja = self.s.ouvrage.deja_exporte
             unitaire = tempfile.mkdtemp(prefix="sorep_groupe_", dir=dossier)
             nom = f"{base}_livrables.zip"
+            self._cahiers_groupes = {}                # lot O10 : une édition (une référence) par nature de cahier
+            self.s.generations_cahier = {}
             try:
                 self.dernier_bilan_groupe = gg.archive(
                     self.s, os.path.join(dossier, nom), lambda x: self._exporter_unitaire(x, unitaire, base),
                     q.get("familles"), erreurs_attendues=(RegleMetier, ValueError, OSError))["bilan"]
             except gg.GenerationRefusee as exc:
                 raise RegleMetier(str(exc)) from None
+            finally:
+                self._cahiers_groupes = None
+                self.s.generations_cahier = {}
             if self.s.ouvrage.deja_exporte is True and deja is not True:
                 self._sauver()
             return nom, _zip_assaini(os.path.join(dossier, nom))
@@ -1071,10 +1076,39 @@ class Application:
             self._sauver()                       # R6 : l'export est mémorisé dans le fichier de l'ouvrage
         return nom, octets
 
+    _cahiers_groupes: dict | None = None
+
     def _exporter_unitaire(self, quoi, dossier, base):
-        """Pièce de la génération groupée : nom assaini comme un téléchargement unitaire."""
-        nom, octets = self._exporter_ouvrage(quoi, dossier, base)
+        """Pièce de la génération groupée : nom assaini comme un téléchargement unitaire. Lot O10 : le classeur, le
+        Word et le PDF d'un cahier de recette sont édités ENSEMBLE (un seul document de référence par nature)."""
+        if self._cahiers_groupes is not None and quoi in ("essais_fat", "essais_sat", "cahier_recette_fat_docx",
+                                                          "cahier_recette_fat_pdf", "cahier_recette_sat_docx",
+                                                          "cahier_recette_sat_pdf"):
+            nom, octets = self._cahier_groupe(quoi, dossier, base)
+        else:
+            nom, octets = self._exporter_ouvrage(quoi, dossier, base)
         return projets.nom_fichier_sur(nom), octets
+
+    def _cahier_groupe(self, quoi, dossier, base):
+        from genvar import cahier_recette, essais
+        nature = "FAT" if "fat" in quoi else "SAT"
+        fmt = "xlsx" if quoi.startswith("essais_") else quoi.rsplit("_", 1)[1]
+        groupes = self._cahiers_groupes
+        assert groupes is not None
+        if nature not in groupes:
+            if self.s.modifie:
+                self._sauver()                           # édité depuis une version enregistrée et identifiée
+            jeu: dict | RegleMetier
+            try:
+                jeu = cahier_recette.editer_jeu(tempfile.mkdtemp(prefix="cahier_", dir=dossier), self.s, nature, base)
+                self.s.generations_cahier[nature] = jeu["reference"]["ident"]
+            except essais.EssaiRefuse as exc:
+                jeu = RegleMetier(str(exc))              # même refus motivé pour les trois pièces
+            groupes[nature] = jeu
+        trouve = groupes[nature]
+        if isinstance(trouve, Exception):
+            raise trouve
+        return trouve[fmt]
 
     def _exporter_ouvrage(self, quoi, dossier, base):
         if quoi == "modifications":                      # indices (22/11) : dernier indice livré → état en cours
@@ -1803,16 +1837,137 @@ class Application:
             refs = []
         for n in essais.NATURES:
             sortie[n]["references"] = [r for r in refs if r["nature"] == n][:10]
+        sortie["recette"] = self._recette_reglages()           # lot O10
         return sortie
 
+    def _recette_reglages(self):
+        """Lot O10 : réglages du cahier propres à l'ouvrage (regroupement FAT, matériel propre au site)."""
+        from genvar import recette_ouvrage as ro
+        o = self.s.ouvrage
+        return {"regroupement_fat": ro.regroupement_fat(o), "regroupements": ro.REGROUPEMENTS,
+                "materiel_site": ro.materiel_site(o), "champs_site": ro.LIBELLES_SITE,
+                "limites_site": {**ro.LIMITES_SITE, "lignes": ro.LIGNES_SITE_MAX, "quantite": ro.QUANTITE_MAX}}
+
+    def recette_action(self, d):
+        """Lot O10 : régler le regroupement des E/S du cahier FAT, enregistrer ou vider le matériel propre au site.
+        Contrôlé avant toute écriture ; enregistré avec l'ouvrage ; annulable (Ctrl+Z)."""
+        if not self.ouvert or self.creation_en_attente:
+            raise RegleMetier("Ouvrez d'abord un ouvrage.")
+        from genvar import recette_ouvrage as ro
+        d = d or {}
+        action = str(d.get("action") or "")
+        try:
+            if action == "regroupement":
+                change = ro.definir_regroupement(self.s.ouvrage, str(d.get("valeur") or ""))
+            elif action == "materiel_site":
+                change = ro.definir_materiel_site(self.s.ouvrage, d.get("lignes"))
+            elif action == "vider_materiel_site":
+                if d.get("confirmer") is not True:
+                    raise RegleMetier("Confirmation explicite requise : rien n'a été vidé.")
+                change = ro.definir_materiel_site(self.s.ouvrage, [])
+            else:
+                raise RegleMetier("Action inconnue.")
+        except ro.RecetteRefusee as exc:
+            raise RegleMetier(str(exc)) from None
+        if change:
+            self.s.modifie = True
+            self._sauver()
+            evenement(f"Cahier de recette : {action}.")
+        return self._recette_reglages()
+
+    def _logo_recu(self, d):
+        """Octets d'un logo téléversé (base64) ; extension et taille contrôlées avant décodage."""
+        from genvar import personnalisation
+        if os.path.splitext(str(d.get("nom") or ""))[1].lower() not in (".png", ".jpg", ".jpeg"):
+            raise RegleMetier("Logo attendu au format PNG ou JPEG (.png, .jpg, .jpeg).")
+        contenu = str(d.get("contenu") or "")
+        if len(contenu) > personnalisation.TAILLE_MAX_LOGO * 4 // 3 + 8:
+            raise RegleMetier(f"Logo trop volumineux : {personnalisation.TAILLE_MAX_LOGO // 1024} Ko au plus.")
+        try:
+            return base64.b64decode(contenu, validate=True)
+        except (ValueError, binascii.Error):
+            raise RegleMetier("Contenu du fichier invalide.") from None
+
+    @staticmethod
+    def _apercu_logo(octets):
+        return ("data:image/png;base64," + base64.b64encode(octets).decode("ascii")) if octets else ""
+
+    @staticmethod
+    def _limites_logo():
+        from genvar import personnalisation
+        return {**personnalisation.LIMITES, "logo_ko": personnalisation.TAILLE_MAX_LOGO // 1024,
+                "cote_min": personnalisation.COTE_MIN, "cote_max": personnalisation.COTE_MAX}
+
     def personnalisation_web(self, _=None):
-        """Lot O9 : réglages du poste pour le cahier de recette (entreprise, client, couleur, pied, logo en aperçu)."""
+        """Lot O9 : réglages du poste pour le cahier de recette (entreprise, client, couleur, pied, logo en aperçu).
+        Lot O10 : `ouvrage` dit ce que prend le cahier de l'ouvrage ouvert (fiche de son client, sinon le poste)."""
         from genvar import personnalisation
         r = personnalisation.lire()
         logo = personnalisation.logo() if r["logo"] else None
-        return {**r, "logo_apercu": ("data:image/png;base64," + base64.b64encode(logo).decode("ascii")) if logo else "",
-                "limites": {**personnalisation.LIMITES, "logo_ko": personnalisation.TAILLE_MAX_LOGO // 1024,
-                            "cote_min": personnalisation.COTE_MIN, "cote_max": personnalisation.COTE_MAX}}
+        sortie = {**r, "logo_apercu": self._apercu_logo(logo), "limites": self._limites_logo(), "ouvrage": None}
+        if self.ouvert and not self.creation_en_attente:
+            from genvar import chemins, fiche_client
+            c = fiche_client.pour_ouvrage(self.s.ouvrage)
+            sortie["ouvrage"] = {"source": c["source"], "referentiel": c["referentiel"],
+                                 "referentiel_nom": c["referentiel_nom"], "version": c["version"],
+                                 "client": c["perso"]["client"], "couleur": c["perso"]["couleur"],
+                                 "pied": c["perso"]["pied"], "logo_apercu": self._apercu_logo(c["logo"]),
+                                 "fiche_possible": not chemins.est_defaut(c["referentiel"])}
+        return sortie
+
+    def fiche_client_web(self, q):
+        """Lot O10 : fiche client d'un référentiel (logo en aperçu, couleur, pied), nom du client, statut."""
+        from genvar import chemins, fiche_client
+        from genvar.referentiels import Registre, RegistreRefuse
+        ident = str((q or {}).get("ident") or "")
+        if chemins.est_defaut(ident):
+            raise RegleMetier("L'Atelier (par défaut) n'a pas de fiche client : ses ouvrages prennent les réglages du "
+                              "poste (Recette et livrables › Personnaliser).")
+        try:
+            r = Registre().obtenir(ident)
+        except (RegistreRefuse, ValueError) as exc:
+            raise RegleMetier(str(exc)) from None
+        f = fiche_client.lire(ident)
+        logo = fiche_client.logo(ident, fiche=f) if f and f["logo"] else None
+        return {"ident": ident, "nom": r.get("nom", ""), "client": r.get("client", ""), "statut": r.get("statut"),
+                "modifiable": r.get("statut") != "archivé", "existe": f is not None,
+                "version": f["version"] if f else None, "empreinte": f["empreinte"] if f else "",
+                "modifie_le": f["modifie_le"] if f else "", "modifie_par": f["modifie_par"] if f else "",
+                "couleur": (f["couleur"] if f else "") or "", "pied": f["pied"] if f else "",
+                "logo": bool(logo), "logo_apercu": self._apercu_logo(logo),
+                "couleur_defaut": fiche_client.personnalisation.COULEUR_DEFAUT,
+                "limites": self._limites_logo()}
+
+    def fiche_client_action(self, d):
+        """Lot O10 : enregistrer (client, couleur, pied), charger ou retirer le logo, retirer la fiche. Rangé avec le
+        référentiel du client sur ce poste, tracé à son journal, jamais envoyé ailleurs."""
+        from genvar import fiche_client
+        from genvar.referentiels import Registre, RegistreRefuse
+        d = d or {}
+        ident, action = str(d.get("ident") or ""), str(d.get("action") or "")
+        try:
+            if action == "enregistrer":
+                if "client" in d:
+                    r = Registre().obtenir(ident)
+                    if " ".join(str(d.get("client") or "").split()) != r.get("client", ""):
+                        if r.get("statut") == "archivé":
+                            raise fiche_client.FicheRefusee("Référentiel archivé : sa fiche client ne se modifie plus.")
+                        Registre().renommer(ident, client=str(d.get("client") or ""))
+                fiche_client.enregistrer(ident, {k: d[k] for k in ("couleur", "pied") if k in d})
+            elif action == "logo":
+                fiche_client.definir_logo(ident, self._logo_recu(d))
+            elif action == "retirer_logo":
+                fiche_client.retirer_logo(ident)
+            elif action == "supprimer":
+                if d.get("confirmer") is not True:
+                    raise RegleMetier("Confirmation explicite requise : rien n'a été retiré.")
+                fiche_client.supprimer(ident)
+            else:
+                raise RegleMetier("Action inconnue.")
+        except (fiche_client.FicheRefusee, RegistreRefuse) as exc:
+            raise RegleMetier(str(exc)) from None
+        evenement(f"Fiche client : {action}.")
+        return self.fiche_client_web({"ident": ident})
 
     def personnalisation_action(self, d):
         """Enregistrer les réglages, téléverser ou retirer le logo. Rangé sur le poste, jamais envoyé ailleurs."""
@@ -1823,16 +1978,7 @@ class Application:
             if action == "enregistrer":
                 personnalisation.enregistrer({k: d[k] for k in ("entreprise", "client", "couleur", "pied") if k in d})
             elif action == "logo":
-                if os.path.splitext(str(d.get("nom") or ""))[1].lower() not in (".png", ".jpg", ".jpeg"):
-                    raise RegleMetier("Logo attendu au format PNG ou JPEG (.png, .jpg, .jpeg).")
-                contenu = str(d.get("contenu") or "")
-                if len(contenu) > personnalisation.TAILLE_MAX_LOGO * 4 // 3 + 8:
-                    raise RegleMetier(f"Logo trop volumineux : {personnalisation.TAILLE_MAX_LOGO // 1024} Ko au plus.")
-                try:
-                    octets = base64.b64decode(contenu, validate=True)
-                except (ValueError, binascii.Error):
-                    raise RegleMetier("Contenu du fichier invalide.") from None
-                personnalisation.definir_logo(octets)
+                personnalisation.definir_logo(self._logo_recu(d))
             elif action == "retirer_logo":
                 personnalisation.retirer_logo()
             else:
@@ -2931,7 +3077,7 @@ class Application:
     def referentiels_web(self, _):
         """Référentiels du poste (archivés compris) : nom, client, statut, dernière révision publiée, provenance ;
         référentiel lu par la session et possibilité d'en consulter un autre (sans ouvrage ouvert seulement)."""
-        from genvar import rattachement as ra
+        from genvar import fiche_client, rattachement as ra
         from genvar.referentiels import ORIGINES, Registre
         reg = Registre()
         sortie = []
@@ -2945,11 +3091,13 @@ class Application:
             if p.get("source_nom") and p.get("origine") != "socle":
                 libelle += f" : « {p['source_nom']} »" + (f" R{p['source_revision']:04d}"
                                                           if isinstance(p.get("source_revision"), int) else "")
+            fiche = None if r["ident"] == ra.ATELIER else fiche_client.lire(r["ident"])   # lot O10
             sortie.append({k: r.get(k, "") for k in ("ident", "nom", "client", "statut", "cree_le", "cree_par",
                                                       "archive_le", "motif_archivage")}
                           | {"revision": h.get("revision"), "publie_le": h.get("date", ""),
                              "empreinte": str(h.get("empreinte", ""))[:12], "provenance": libelle,
-                             "origine": p.get("origine", ""), "defaut": r["ident"] == reg.par_defaut()})
+                             "origine": p.get("origine", ""), "defaut": r["ident"] == reg.par_defaut(),
+                             "fiche_client": {"version": fiche["version"], "logo": fiche["logo"]} if fiche else None})
         return {"referentiels": sortie, "courant": self.s.referentiel_courant(),
                 "ouvrage_ouvert": bool(self.ouvert), "consultation_possible": not self.ouvert}
 
@@ -3578,7 +3726,7 @@ ROUTES_GET = {"/api/session-locale": "session_locale", "/api/referentiel/cycle":
               "/api/referentiel": "referentiel", "/api/listes-ouvrage": "listes_ouvrage", "/api/modele": "modele", "/api/numero": "numero_libre", "/api/recherche": "recherche_globale", "/api/rapprochement": "rapprochement_web", "/api/activite": "activite_recente",
               "/api/es": "es", "/api/numero-ouvrage": "numero_ouvrage_suggere",
               "/api/lieu-proposition": "lieu_proposition", "/api/inbound/lignes": "inbound_page", "/api/profils-import": "profils_import_web",
-              "/api/variables": "variables_web", "/api/adressage": "adressage_web", "/api/materiel": "materiel", "/api/supervision": "supervision_web", "/api/recette": "recette_web", "/api/parcours": "parcours_web", "/api/fil": "fil_web", "/api/regles": "regles_web", "/api/outils": "outils_web", "/api/standards": "standards_web", "/api/grille": "grille_web", "/api/attributs": "attributs_web", "/api/essais": "essais_web", "/api/personnalisation": "personnalisation_web", "/api/modeles-livrables": "modeles_livrables_web", "/api/formats-appris": "formats_appris_web", "/api/gammes-materiel": "gammes_materiel_web", "/api/revisions": "revisions_web", "/api/journal": "journal_web", "/api/equipement/ordre-export": "ordre_export_web", "/api/historique": "historique_web", "/api/modeles-livrables/texte": "modeles_livrables_texte", "/api/reglages/sources": "reglages_sources",
+              "/api/variables": "variables_web", "/api/adressage": "adressage_web", "/api/materiel": "materiel", "/api/supervision": "supervision_web", "/api/recette": "recette_web", "/api/parcours": "parcours_web", "/api/fil": "fil_web", "/api/regles": "regles_web", "/api/outils": "outils_web", "/api/standards": "standards_web", "/api/grille": "grille_web", "/api/attributs": "attributs_web", "/api/essais": "essais_web", "/api/personnalisation": "personnalisation_web", "/api/fiche-client": "fiche_client_web", "/api/modeles-livrables": "modeles_livrables_web", "/api/formats-appris": "formats_appris_web", "/api/gammes-materiel": "gammes_materiel_web", "/api/revisions": "revisions_web", "/api/journal": "journal_web", "/api/equipement/ordre-export": "ordre_export_web", "/api/historique": "historique_web", "/api/modeles-livrables/texte": "modeles_livrables_texte", "/api/reglages/sources": "reglages_sources",
               "/api/referentiel/synchronisation": "synchronisation_referentiel", "/api/ouvrage/copies": "copies_ouvrage",
               "/api/referentiel/impact": "rapport_impact", "/api/referentiel/propagation": "apercu_propagation",
               "/api/referentiel/apercu-modele": "apercu_modele",
@@ -3590,7 +3738,7 @@ ROUTES_GET = {"/api/session-locale": "session_locale", "/api/referentiel/cycle":
 ROUTES_POST = {"/api/nouveau": "nouveau", "/api/ouvrir": "ouvrir", "/api/fermer": "fermer",
                "/api/supprimer_ouvrage": "supprimer_ouvrage", "/api/definir": "definir",
                "/api/fiche-ouvrage": "fiche_ouvrage",
-               "/api/listes-ouvrage/action": "listes_ouvrage_action", "/api/listes-ouvrage/importer": "listes_ouvrage_importer", "/api/outils/action": "outils_action", "/api/standards/action": "standards_action", "/api/grille/appliquer": "grille_appliquer", "/api/attributs/action": "attributs_action", "/api/equipement/attribut": "equipement_attribut", "/api/essais/reporter": "essais_reporter", "/api/personnalisation/action": "personnalisation_action", "/api/modeles-livrables/action": "modeles_livrables_action", "/api/formats-appris/action": "formats_appris_action", "/api/gammes-materiel/action": "gammes_materiel_action", "/api/revisions/action": "revisions_action", "/api/annuler": "annuler", "/api/retablir": "retablir", "/api/standards/appliquer": "appliquer_standard", "/api/standards/charte-apercu": "apercu_charte", "/api/standards/nommage-apercu": "apercu_nommage", "/api/reglages/reprendre": "reprendre_reglages",
+               "/api/listes-ouvrage/action": "listes_ouvrage_action", "/api/listes-ouvrage/importer": "listes_ouvrage_importer", "/api/outils/action": "outils_action", "/api/standards/action": "standards_action", "/api/grille/appliquer": "grille_appliquer", "/api/attributs/action": "attributs_action", "/api/equipement/attribut": "equipement_attribut", "/api/essais/reporter": "essais_reporter", "/api/personnalisation/action": "personnalisation_action", "/api/fiche-client/action": "fiche_client_action", "/api/recette/action": "recette_action", "/api/modeles-livrables/action": "modeles_livrables_action", "/api/formats-appris/action": "formats_appris_action", "/api/gammes-materiel/action": "gammes_materiel_action", "/api/revisions/action": "revisions_action", "/api/annuler": "annuler", "/api/retablir": "retablir", "/api/standards/appliquer": "appliquer_standard", "/api/standards/charte-apercu": "apercu_charte", "/api/standards/nommage-apercu": "apercu_nommage", "/api/reglages/reprendre": "reprendre_reglages",
                "/api/identification/type": "identifier_type",
                "/api/identification/selection": "identifier_selection", "/api/uf": "uf",
                "/api/equipement/ajouter": "ajouter_equipement", "/api/equipement/ajouter-serie": "ajouter_equipements_serie", "/api/equipement/modifier": "modifier_equipement",

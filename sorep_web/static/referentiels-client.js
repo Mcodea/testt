@@ -61,6 +61,7 @@ async function modaleReferentiels() {
     : `<span class="badge b-al" title="${esc(r.motif_archivage || "")}">archivé</span>`;
   const actions = r => `${d.consultation_possible && r.ident !== d.courant ? `<button type="button" data-rc-afficher="${esc(r.ident)}" aria-label="Afficher ${esc(r.nom)}">Afficher</button>` : ""}
     <button type="button" data-rc-renommer="${esc(r.ident)}" aria-label="Renommer ${esc(r.nom)}">Renommer…</button>
+    ${r.defaut ? "" : `<button type="button" data-rc-fiche="${esc(r.ident)}" aria-label="Fiche client de ${esc(r.nom)} (logo, couleur, pied de page)">Fiche client…</button>`}
     ${r.defaut ? "" : `<button type="button" data-rc-statut="${esc(r.ident)}" aria-label="${r.statut === "actif" ? "Archiver" : "Désarchiver"} ${esc(r.nom)}">${r.statut === "actif" ? "Archiver…" : "Désarchiver…"}</button>`}
     <button type="button" data-rc-journal="${esc(r.ident)}" aria-label="Journal de ${esc(r.nom)}">Journal</button>`;
   const m = ouvrirModale(`<div class="boite-tete"><h2>Référentiels de ce poste</h2>
@@ -69,7 +70,7 @@ async function modaleReferentiels() {
     <div class="boite-corps"><table data-o-tableau="sans-selection" class="rcl-liste"><thead><tr><th scope="col">Nom</th><th scope="col">Client</th><th scope="col">Statut</th>
       <th scope="col">Dernière révision</th><th scope="col">Provenance</th><th scope="col"><span class="aide">Actions</span></th></tr></thead><tbody>
       ${d.referentiels.map(r => `<tr data-rc="${esc(r.ident)}"><td><b>${esc(r.nom)}</b>${r.defaut ? ' <span class="badge b-n">par défaut</span>' : ""}${r.ident === d.courant ? ' <span class="badge b-ok">affiché</span>' : ""}</td>
-        <td>${esc(r.client || "—")}</td><td>${statut(r)}</td>
+        <td>${esc(r.client || "—")}${r.fiche_client ? ` <span class="badge b-ok" title="Fiche client v${esc(r.fiche_client.version)} : logo, couleur et pied de page du cahier de recette">${r.fiche_client.logo ? "logo" : "fiche"} v${esc(r.fiche_client.version)}</span>` : ""}</td><td>${statut(r)}</td>
         <td><span class="mono">${rev4(r.revision)}</span>${r.publie_le ? `<br><small>${esc(r.publie_le)}</small>` : ""}</td>
         <td class="justif">${esc(r.provenance || "—")}</td><td><div class="rc-actions">${actions(r)}</div></td></tr>`).join("")}</tbody></table>
       <div class="erreur-form" id="m-err" role="alert"></div></div>
@@ -87,6 +88,64 @@ async function modaleReferentiels() {
   m.querySelectorAll("[data-rc-renommer]").forEach(b => b.onclick = () => rcRenommer(trouver(b.dataset.rcRenommer)));
   m.querySelectorAll("[data-rc-statut]").forEach(b => b.onclick = () => rcStatut(trouver(b.dataset.rcStatut)));
   m.querySelectorAll("[data-rc-journal]").forEach(b => b.onclick = () => rcJournal(trouver(b.dataset.rcJournal)));
+  m.querySelectorAll("[data-rc-fiche]").forEach(b => b.onclick = () => rcFicheClient(trouver(b.dataset.rcFiche)));
+}
+/* Lot O10 : fiche client d'un référentiel. Le logo (et le nom du client, la couleur, le pied de page) appartient au
+   CLIENT : chargé une seule fois ici, il est repris par le cahier de recette de chaque ouvrage de ce référentiel.
+   Rangée avec le référentiel (versionnée, tracée à son journal, transportée par les packages), jamais envoyée ailleurs.
+   Sans fiche, le cahier prend les réglages du poste. */
+async function rcFicheClient(r, retour) {
+  let f; try { f = await api("/api/fiche-client?ident=" + encodeURIComponent(r.ident)); } catch (e) { return toast(e.message, true); }
+  const L = f.limites, ro = !f.modifiable;
+  const m = ouvrirModale(`<div class="boite-tete"><h2>Fiche client de « ${esc(f.nom)} »</h2>
+    <p>Logo, couleur et pied de page du cahier de recette de tous les ouvrages de ce référentiel. Chargés une seule fois, rangés avec le référentiel sur ce poste (versionnés et tracés à son journal), transportés par les packages d'échange ; rien n'est envoyé ailleurs. Sans fiche, le cahier prend les réglages du poste.</p></div>
+    <div class="boite-corps std-formulaire pc-corps"><div class="pc-champs">
+      <p class="aide" id="fc-version">${f.existe ? `Fiche v${esc(f.version)} · modifiée le ${esc((f.modifie_le || "").slice(0, 16).replace("T", " "))}${f.modifie_par ? ` par ${esc(f.modifie_par)}` : ""} · empreinte <span class="mono">${esc(f.empreinte.slice(0, 12))}</span>` : "Pas encore de fiche : elle est créée au premier enregistrement ou au premier logo."}${ro ? " · <b>référentiel archivé : consultation seulement</b>" : ""}</p>
+      <label for="fc-client">Client (nom affiché sur le cahier)</label><input id="fc-client" maxlength="80" value="${esc(f.client)}" ${ro ? "disabled" : ""}>
+      <label for="fc-couleur">Couleur d'accent</label><input type="color" id="fc-couleur" value="${esc(f.couleur || f.couleur_defaut)}" ${ro ? "disabled" : ""}>
+      <label for="fc-pied">Pied de page</label><input id="fc-pied" maxlength="${L.pied}" value="${esc(f.pied)}" placeholder="Vide : titre et référence du cahier" ${ro ? "disabled" : ""}>
+      <label for="fc-fichier">Logo du client (PNG ou JPEG, ${L.logo_ko % 1024 ? L.logo_ko + " Ko" : L.logo_ko / 1024 + " Mo"} au plus, ${L.cote_min} à ${L.cote_max} pixels de côté)</label>
+      <div class="boutons-ligne"><input type="file" id="fc-fichier" accept=".png,.jpg,.jpeg,image/png,image/jpeg" ${ro ? "disabled" : ""}><button type="button" id="fc-retirer" ${f.logo && !ro ? "" : "disabled"}>Retirer le logo</button></div>
+      ${f.existe && !ro ? '<div class="boutons-ligne"><button type="button" class="lien" id="fc-supprimer">Retirer la fiche (revenir aux réglages du poste)…</button></div><div id="fc-confirmation"></div>' : ""}
+      <div class="erreur-form" id="m-err" role="alert"></div></div>
+      <figure class="pc-apercu" id="fc-apercu" aria-label="Aperçu de la page de garde"></figure></div>
+    <div class="boite-pied"><button type="button" id="rc-retour">${retour ? "Retour" : "Retour à la liste"}</button><button type="button" class="prim" id="m-ok" ${ro ? "disabled" : ""}>Enregistrer</button></div>`, true);
+  E.apresFermeture = retour ? null : rafraichirApresReferentiels;
+  m.querySelector("#rc-retour").onclick = () => (retour || modaleReferentiels)();
+  const val = id => m.querySelector(id).value;
+  const apercu = () => { m.querySelector("#fc-apercu").innerHTML = `<div class="pc-page" style="--pc-accent:${esc(val("#fc-couleur"))}">
+      ${f.logo_apercu ? `<img src="${f.logo_apercu}" alt="Logo du client">` : '<span class="pc-sans-logo">Sans logo</span>'}
+      <strong class="pc-titre">Cahier de recette entrées-sorties et matériel automatismes</strong>
+      <span class="pc-sous">FAT · recette en usine</span><span class="pc-client">Client : ${esc(val("#fc-client") || "—")}</span>
+      <span class="pc-pied">${esc(val("#fc-pied") || "Titre et référence du cahier")}</span></div><figcaption class="aide">Aperçu simplifié de la page de garde</figcaption>`; };
+  ["#fc-client", "#fc-couleur", "#fc-pied"].forEach(id => m.querySelector(id).oninput = apercu);
+  const maj = x => { f = x; m.querySelector("#fc-retirer").disabled = !x.logo; m.querySelector("#fc-version").textContent = `Fiche v${x.version} · empreinte ${x.empreinte.slice(0, 12)}`; apercu(); };
+  m.querySelector("#fc-fichier").onchange = async ev => {
+    rcErreur(m, "");
+    try { const fi = await lireFichier(ev.target); maj(await api("/api/fiche-client/action", {ident: f.ident, action: "logo", nom: fi.nom, contenu: fi.contenu})); toast("Logo du client enregistré."); }
+    catch (e) { rcErreur(m, e.message); }
+    ev.target.value = "";
+  };
+  m.querySelector("#fc-retirer").onclick = async () => {
+    try { maj(await api("/api/fiche-client/action", {ident: f.ident, action: "retirer_logo"})); toast("Logo du client retiré."); } catch (e) { rcErreur(m, e.message); }
+  };
+  const sup = m.querySelector("#fc-supprimer");
+  if (sup) sup.onclick = () => {
+    const z = m.querySelector("#fc-confirmation");
+    z.innerHTML = `<div class="avert"><p>Retirer la fiche de ce client ? Ses ouvrages reprendront les réglages du poste. L'opération est inscrite au journal du référentiel.</p>
+      <div class="boutons-ligne"><button type="button" id="fc-non">Garder</button><button type="button" class="prim" id="fc-oui">Retirer la fiche</button></div></div>`;
+    z.querySelector("#fc-non").onclick = () => { z.innerHTML = ""; };
+    z.querySelector("#fc-oui").onclick = async () => {
+      try { await api("/api/fiche-client/action", {ident: f.ident, action: "supprimer", confirmer: true}); toast("Fiche client retirée."); (retour || modaleReferentiels)(); }
+      catch (e) { rcErreur(m, e.message); }
+    };
+  };
+  m.querySelector("#m-ok").onclick = async () => {
+    try { await api("/api/fiche-client/action", {ident: f.ident, action: "enregistrer", client: val("#fc-client"), couleur: val("#fc-couleur"), pied: val("#fc-pied")});
+      toast("Fiche client enregistrée : reprise par le cahier de recette de chaque ouvrage de ce référentiel."); (retour || modaleReferentiels)(); }
+    catch (e) { rcErreur(m, e.message); }
+  };
+  apercu();
 }
 async function rafraichirApresReferentiels() {
   if (E.vue === "referentiel" && location.hash === "#/referentiel") { try { await chargerReferentiel(); vueReferentiel(); } catch (e) { toast(e.message, true); } }

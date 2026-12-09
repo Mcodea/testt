@@ -14,8 +14,9 @@ import unicodedata
 from xml.sax.saxutils import escape
 
 from . import personnalisation
-from .cahier_recette import (COLONNES_MATERIEL, COLONNES_RESERVES, COLONNES_SIGNATURES, LIGNES_RESERVE_MIN,
-                             ROLES_SIGNATURE, SECTIONS, cases, colonnes_es)
+from .cahier_recette import (COLONNES_MATERIEL, COLONNES_RESERVES, COLONNES_SIGNATURES, COLONNES_SITE,
+                             LIGNES_RESERVE_MIN, ROLES_SIGNATURE, SECTIONS, TITRE_SITE, cellules_es, centrees_es,
+                             colonnes_es)
 
 GRIS_LIGNE = "#A0A8B8"
 GRIS_TEXTE = "#5A6680"
@@ -201,22 +202,35 @@ def ecrire(chemin: str, doc: dict) -> None:
                                              for x in doc["materiel"]], centrer=(4, 5, 6)))
     else:
         f.append(P("Aucun matériel déclaré dans OGIAS pour cet ouvrage : rien à vérifier ici.", "p8"))
+    if doc.get("materiel_site"):                          # lot O10 : cahier SAT, matériel saisi par l'opérateur
+        f += [Paragraph(texte_pdf(TITRE_SITE), S["eq"]),
+              tableau(COLONNES_SITE, [[P(i, "c"), P(x["designation"]), P(x["repere"], "mono"), P(x["reference"]),
+                                       P(x["quantite"], "c"), "", "", P(x["observation"])]
+                                      for i, x in enumerate(doc["materiel_site"], 1)], centrer=(0, 4, 5, 6))]
     # 3. entrées-sorties
     f += [Paragraph(f"3. {texte_pdf(SECTIONS[2])}", S["h1"]),
           Paragraph("<b>À vérifier</b> · " + texte_pdf(" · ".join(f"{k} : {v}" for k, v in doc["legende"])), S["cel"])]
-    cols = colonnes_es(m["nature"])
-    centrer = (0, 3, 5, 6, 7, 8, 9) if m["nature"] == "FAT" else (0, 3, 7, 8, 9)
+    mode = m.get("regroupement", "equipement")
+    cols = colonnes_es(m["nature"], mode)
+    centrer = centrees_es(m["nature"], mode)
+    carte = m["nature"] == "FAT" and mode == "carte"
     for g in doc["groupes"]:
         f.append(Paragraph(f"{texte_pdf(g['repere'])}  <font color='{GRIS_TEXTE}' size='8' name='Helvetica'>"
-                           f"{texte_pdf(g['libelle'])} · {len(g['lignes'])} point(s)</font>", S["eq"]))
+                           f"{texte_pdf(g['libelle']) + ' · ' if g['libelle'] else ''}{len(g['lignes'])} point(s)</font>",
+                           S["eq"]))
         lignes = []
         for x in g["lignes"]:
             nom = Paragraph(f"<font name='Courier-Bold' size='6.8'>{texte_pdf(x['nom'])}</font><br/>"
                             f"<font name='Courier' size='5.3' color='{GRIS_TEXTE}'>{texte_pdf(x['id'])}</font>", S["cel"])
-            lignes.append([P(x["n"], "c"), nom, P(x["designation"]), P(x["nature"], "c"), P(x["adresse"], "mono"),
-                           P(x["complement1"], "c" if m["nature"] == "FAT" else "mono"),
-                           P(x["complement2"], "c" if m["nature"] == "FAT" else "cel"),
-                           *[P(v, "c") for v in cases(x["resultat"])], P(x["visa"], "note")])
+            c = cellules_es(x, m["nature"], mode)
+            if carte:                                     # N°, voie, nom, équipement, désignation, nature, adresse…
+                lignes.append([P(c[0], "c"), P(c[1], "c"), nom, P(c[3], "mono"), P(c[4]), P(c[5], "c"), P(c[6], "mono"),
+                               *[P(v, "c") for v in c[7:10]], P(c[10], "note")])
+            else:
+                lignes.append([P(c[0], "c"), nom, P(c[2]), P(c[3], "c"), P(c[4], "mono"),
+                               P(c[5], "c" if m["nature"] == "FAT" else "mono"),
+                               P(c[6], "c" if m["nature"] == "FAT" else "cel"),
+                               *[P(v, "c") for v in c[7:10]], P(c[10], "note")])
         f.append(tableau(cols, lignes, centrer=centrer))
     # 4. réserves
     f.append(Paragraph(f"4. {texte_pdf(SECTIONS[3])}", S["h1"]))

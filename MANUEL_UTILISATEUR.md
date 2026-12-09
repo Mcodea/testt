@@ -110,11 +110,29 @@ fonctionnel** : le cahier de test FAT / SAT fonctionnel s'établit à partir de 
   rempli…** : OGIAS montre ce qui changera et n'enregistre qu'après confirmation. Chaque édition (Excel, Word ou PDF)
   fige un document de référence ; un cahier rendu est toujours comparé à sa référence initiale. Cette conformité est
   documentaire : elle ne prouve pas la conformité fonctionnelle.
-- **Personnaliser (logo, nom)** : entreprise, client, couleur d'accent, pied de page et logo (PNG ou JPEG, 1 Mo au
-  plus). Ces réglages restent sur ce poste ; le logo est contrôlé puis réécrit en PNG, il n'est envoyé nulle part. Il
-  apparaît en page de garde et en en-tête, dans le Word comme dans le PDF.
+- **Regrouper par (FAT)** : « équipement » (par défaut) ou « carte et voie » (ordre de câblage en usine : carte par
+  carte, voie par voie, avec la colonne Équipement). Le réglage est enregistré avec l'ouvrage et vaut pour le Word, le
+  PDF et le classeur ; les identifiants d'essai ne changent pas, un cahier rendu reste comparé à sa référence.
+- **Matériel propre au site (SAT)** : **Saisir / Modifier le matériel du site…** ouvre un tableau modifiable sur place (désignation, repère,
+  fabricant / référence, quantité, observation) pour le matériel hors catalogue OGIAS (armoire, télégestion,
+  alimentation secourue…) ; il est enregistré avec l'ouvrage, repris dans le cahier SAT (Word, PDF, feuille « Matériel
+  site » du classeur) ; **Vider le tableau…** le remet à zéro après confirmation. Ctrl Z annule.
+- **Logo et nom du client : une seule fois, dans la fiche client.** Outils › Gérer les référentiels › **Fiche
+  client…** sur la ligne du client : nom du client, couleur d'accent, pied de page et logo (PNG ou JPEG, 1 Mo au plus,
+  contrôlé puis réécrit en PNG). Tous les cahiers des ouvrages de ce référentiel reprennent automatiquement cette
+  fiche ; la modifier ou retirer le logo vaut pour les éditions suivantes (chaque changement est versionné et inscrit
+  au journal du référentiel). La fiche voyage dans les packages d'échange avec le référentiel, jamais ailleurs.
+- **Personnaliser (logo, nom)** : indique d'où vient la présentation du cahier de l'ouvrage ouvert (fiche du client
+  ou réglages du poste) et ouvre la fiche client. Les réglages du **poste** (entreprise, client, couleur, pied de page,
+  logo) servent aux ouvrages sans client (Atelier) ; le nom de l'entreprise vient toujours du poste. Le logo apparaît
+  en page de garde et en en-tête, dans le Word comme dans le PDF.
 
 ![Personnaliser le cahier de recette](docs/manuel/captures/17_personnaliser_cahier.png)
+
+![Fiche client : logo, couleur et pied de page du client](docs/manuel/captures/18_fiche_client.png)
+
+- **Tous les livrables** (génération groupée) : le zip contient, pour chaque nature produite (FAT, SAT), le classeur
+  de report **et** le cahier en Word et en PDF, issus d'une même édition (un seul document de référence par nature).
 
 ## 4. Votre travail est protégé
 

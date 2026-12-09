@@ -235,6 +235,9 @@ class Ouvrage:
     # zone, ligne, fonction, niveau, année : genvar/charte.py, SEGMENTS_LIBRES), {type: code}. Copiées dans l'ouvrage
     # (une liste de valeurs qui change ne renomme rien). Vide : clé absente du fichier, écrit comme avant le lot O3.
     segments: dict = field(default_factory=dict)
+    # Lot O10 (09/12/2026) : réglages du cahier de recette propres à l'ouvrage (genvar/recette_ouvrage.py) :
+    # regroupement des E/S du cahier FAT et matériel propre au site du cahier SAT. Vide : clé absente du fichier.
+    recette: dict = field(default_factory=dict)
 
     # ------------------------------------------------------------ repères
     # Charte de nommage (19/11) : un ouvrage dont le standard copie une charte client fabrique ses repères selon elle ;
@@ -310,6 +313,8 @@ class Ouvrage:
         d = asdict(self)
         if not d["segments"]:
             del d["segments"]            # lot O3 : fichier d'un ouvrage sans segment élargi identique à l'octet
+        if not d["recette"]:
+            del d["recette"]             # lot O10 : idem sans réglage de recette
         return d
 
     @classmethod
