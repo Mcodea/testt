@@ -1183,3 +1183,31 @@ Détail : `docs/AUDIT_OUVERTURE.md` § 8.
   `/api/fiche-ouvrage` (`identification.segments`).
 - **Invariants** : aucun renommage silencieux (valeurs copiées dans l'ouvrage, table des familles figée, charte d'un
   ouvrage équipé inchangeable, changement de segment soumis à confirmation) ; plafond de 32 caractères du repère.
+
+## 26. Lot O8 : référentiel et standards modifiables facilement, dans OGIAS ou dans Excel (09/12/2026)
+
+Détail et audit : `docs/AUDIT_OUVERTURE.md` § 13.
+
+- **Un seul moteur pour l'Excel et l'éditeur** (`genvar/standards_excel.py`, format `OGIAS-STANDARD-1`) :
+  `exporter` (un classeur par standard, un onglet par brique, validations de données, identifiants stables, empreinte
+  du standard et des listes), `lire` (proposition + erreurs par onglet et ligne ; `StandardInvalide` pour un classeur
+  étranger ; formules et macros refusées par `classeur_sain`), `analyser` (normalise chaque brique par
+  `charte.controler`, `nommage.controler`, `controler_plages`, listes des outils ; `nommage.verifier_avec_charte` ;
+  différences {objet, id, action, champs, conséquence} ; rien n'est écrit), `appliquer` (tout ou rien : nouvelles
+  briques — ou reprise d'une brique identique de la bibliothèque —, puis `reviser_standard` avec motif ou
+  `creer_standard`, puis listes ; le fichier des standards est restauré sur exception).
+- **Immuabilité** : une brique ne se modifie jamais ; un standard publié non plus (nouvelle version ou nouveau
+  standard) ; le standard d'exemple se copie en nouveau standard. Un ouvrage garde sa copie.
+- **Listes de valeurs** : `referentiel_ouvrage.appliquer_changements` (suppressions explicites, modifications, ajouts ;
+  fichiers commun et de périmètre restaurés si un changement est refusé). Une valeur absente du classeur n'est jamais
+  supprimée (alerte) ; renommer un code est refusé (supprimer puis ajouter).
+- **API** (`/api/standards/action`) : `proposition` (contenu modifiable d'un standard pour l'éditeur),
+  `importer_apercu` (classeur), `edition_apercu` (proposition de l'éditeur), `appliquer_modifications` (exige
+  `confirmer: true`, l'empreinte de l'aperçu, aucune erreur de lecture, et une nouvelle analyse identique) ;
+  `/api/export?quoi=standard&ident=…`.
+- **Référentiel** : `analyser_classeur_referentiel` compare à la révision publiée quand il n'y a pas de brouillon
+  (`brouillon_cree`) ; `integrer_classeur_referentiel` crée alors le brouillon à l'intégration, après avoir vérifié
+  qu'aucun brouillon n'est apparu et que la révision publiée n'a pas changé. L'édition en place de l'interface emploie
+  la modification élémentaire existante `editer` (`modifier_signal`, `ajouter_signal`, `supprimer_signal`).
+- **Compatibilité** : lecture des standards, référentiels et listes sans écriture ; empreintes O1/O2 inchangées ;
+  composeur O7 inchangé (paramètre facultatif `chartePartie` pour partir du format en cours).

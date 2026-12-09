@@ -202,6 +202,24 @@ Menu Outils › **Standards d'ingénierie**.
   des variables d'un client.
   Choisi à la création d'un ouvrage, un standard y est copié ; une nouvelle version ne modifie jamais un ouvrage
   déjà créé.
+- **Modifier un standard facilement** (depuis le 09/12/2026, lot O8) : sélectionnez le standard puis
+  **« Modifier ce standard »**. Un onglet par partie (format du repère, nommage des variables, plan d'adressage,
+  chaîne d'outils, listes de valeurs, nom et description) ; **cliquez dans une cellule pour la modifier**, Entrée ou
+  Tab pour passer à la suivante. Chaque saisie est contrôlée aussitôt : en bas de l'écran, les erreurs en clair ou
+  « n changement(s) prêt(s) » et « Voir les différences ». « + Ajouter une valeur » ajoute une ligne en un clic,
+  « Supprimer » demande confirmation (la ligne barrée se rétablit), « Rechercher » filtre les listes, « Annuler la
+  dernière modification » revient en arrière. **Un seul geste pour enregistrer** : « Enregistrer la version n »
+  (avec un motif) ou « Créer le standard » (avec un nom). Le standard d'exemple ne se modifie pas : on en fait un
+  nouveau standard. Les ouvrages déjà créés gardent leur copie et ne changent pas.
+- **Dans Excel** : **« Exporter pour modifier (Excel) »** produit un classeur, un onglet par partie, en-têtes en
+  français, listes déroulantes, aide sur chaque réglage, identifiants gris à ne pas modifier. Modifiez-le, puis
+  **« Importer le fichier modifié »** : tout est contrôlé (chaque erreur cite l'onglet et la ligne ; rien n'est
+  enregistré tant qu'il en reste), les différences s'affichent, et rien n'est appliqué avant « J'ai relu les
+  différences » puis « Appliquer ». Pour retirer une ligne, écrivez « Oui » dans la colonne **Supprimer** : une ligne
+  simplement effacée n'est jamais supprimée en silence (segment : import bloqué ; valeur de liste : simple alerte).
+
+![Modifier un standard dans OGIAS](docs/manuel/captures/14_modifier_standard.png)
+
 - **Gammes de matériel** : pour un automate hors des gammes livrées, déclarez sa gamme une fois (texte qui la reconnaît
   dans la fiche de l'ouvrage, racks, cartes). Les listes se collent depuis Excel.
 - **Formats d'export appris** : voir l'onglet **Apprentissage des formats** ci-dessous.
@@ -279,6 +297,19 @@ l'installation, elle, ne contient aucune donnée de démonstration.
 Menu Outils › **Référentiel métier** : types d'équipements, modèles, lexique, dictionnaire des codes. On le modifie
 dans un brouillon, contrôlé puis publié comme nouvelle révision. Un ouvrage garde la révision avec laquelle il a été
 conçu tant qu'on ne lui fait pas adopter la nouvelle, après aperçu des différences et confirmation.
+
+**Modifier facilement** (lot O8) : dans le brouillon, les tableaux « E/S physiques » et « Informations
+fonctionnelles » se modifient **en place** — libellé, présence, option, type, logique à programmer : cliquez dans la
+cellule, la valeur est enregistrée dans le brouillon en la quittant (Échap rend la valeur d'avant). La dernière ligne du
+tableau ajoute un signal en un clic (famille, code, information, puis Entrée) ; « Supprimer » demande confirmation ;
+« Annuler la dernière modification » défait les gestes un par un ; « Filtrer les lignes » cherche dans le tableau.
+« Détails… » ouvre tous les champs d'un signal. Rien n'est publié sans « Contrôler et publier ».
+
+**Dans Excel** : « Exporter pour modifier (Excel) », puis « Importer le fichier modifié », depuis la révision publiée
+comme depuis le brouillon. Le classeur est contrôlé et comparé ; rien ne change avant « Intégrer au brouillon ». Sans
+brouillon, il est créé à ce moment-là ; la révision publiée et les ouvrages ne changent qu'à la publication.
+
+![Référentiel modifié en place](docs/manuel/captures/15_referentiel_en_place.png)
 
 ## 7. Aide
 

@@ -567,3 +567,75 @@ test supprimé ni ignoré. Manuel : capture `12_format_repere.png` refaite (mod�
 Restes : le glisser-déposer se fait dans une même rangée (ouvrage ou équipement), pas d'une rangée à l'autre (un
 segment n'appartient qu'à une partie). Les modèles sont livrés par OGIAS ; des modèles propres au client (au-delà des
 formats de la bibliothèque) ne sont pas prévus.
+
+## 13. Lot O8 réalisé (09/12/2026) : référentiel et standards modifiables FACILEMENT
+
+Demande : « le référentiel pourra être exporté, modifié puis importé ; il pourra également être modifié directement dans
+OGIAS, et ça doit être FACILE à modifier. Pareil pour les standards. »
+
+### 13.1 Audit (avant le lot)
+
+| Besoin | Référentiel métier | Standards d'ingénierie |
+|---|---|---|
+| Export Excel | oui (`referentiel_excel`, `OGIAS-REFERENTIEL-1`), bouton « Exporter vers Excel » | **non** |
+| Import contrôlé | oui, mais **seulement depuis un brouillon** (bouton caché dans « Autres actions » puis au ruban) ; erreurs par onglet/ligne, aperçu, intégration au brouillon | **non** |
+| Édition dans l'outil | oui, mais **une fenêtre par signal** (« Modifier », « + Ajouter… ») : aucune cellule modifiable, aucune annulation, pas de filtre des lignes | **non** : « Nouvelle version… » ne fait que **choisir** des briques existantes ; changer une plage ou un gabarit exige de créer une brique complète dans une fenêtre, puis une version |
+| Listes de valeurs | « Gérer les listes » (fiche ouvrage), une valeur à la fois | idem, hors du standard |
+| Garde-fous | brouillon → contrôle → publication motivée ; ouvrages figés | briques immuables, versions motivées, ouvrages figés |
+
+Manquait donc : aller-retour Excel des standards ; édition en place des deux ; boutons visibles ; import du
+référentiel sans créer d'abord un brouillon à la main.
+
+### 13.2 Standards en Excel (`genvar/standards_excel.py`)
+
+- Classeur `OGIAS_standard_<nom>_v<n>_<date>.xlsx` : Lisez-moi (format, identifiant, version, **empreinte**, règles),
+  Standard (nom, description, motif, noms des briques), Format du repère (réglages + un segment par ligne, **ID
+  segment** stable gris, ordre, longueur, caractères, origine, texte fixe, Supprimer), Familles d'équipement, Nommage
+  des variables (gabarits, séparateur, casse, plafonds, préfixes), Plan d'adressage, Chaîne d'outils, Listes de
+  valeurs (**ID valeur** « groupe:code »), Valeurs (listes des menus déroulants). En-têtes en français, aide par
+  réglage, listes déroulantes (validations de données).
+- Import : `lire` refuse un classeur étranger, une formule, une macro ; chaque erreur cite « onglet, ligne n » ; un ID
+  inconnu ou un segment absent sans « Supprimer : Oui » bloque. `analyser` réemploie `charte.controler` (et
+  `charte._segment` ligne par ligne), `nommage.controler` (plafonds 32 / 60), `controler_plages`,
+  `controler_decalage`, `nommage.verifier_avec_charte`, `standards.refus_valeur_liste`. Rien n'est écrit.
+- Différences : brique par brique, valeur de liste par valeur ; alertes : empreinte d'export périmée, nom de brique
+  changé sans contenu, valeur absente du classeur (gardée).
+- Application (`appliquer_modifications`) : seulement avec `confirmer: true` et l'empreinte de l'aperçu, sans erreur
+  de lecture, après une nouvelle analyse identique ; nouvelles briques (nom donné, ou « <standard> v<n> »), puis
+  **nouvelle version** (motif ≥ 5 caractères) ou **nouveau standard** (obligatoire pour l'exemple livré) ; listes
+  ensuite ; tout ou rien. Jamais d'écrasement : un nom de brique déjà pris par un autre contenu est refusé ; une
+  brique identique de la bibliothèque est reprise.
+
+### 13.3 Édition facile dans OGIAS (`sorep_web/static/app.js`)
+
+- Standards : bouton **« Modifier ce standard »** → éditeur plein écran (onglets par brique ; cellules en place ;
+  ↑ ↓, « Retirer », « + Ajouter un segment… » ; « + Ajouter une valeur » ; « Supprimer » confirmé, ligne barrée,
+  « Rétablir » ; recherche ; **« Annuler la dernière modification »** ; « Composer avec le grand aperçu… » réutilise
+  le composeur O7 en partant du format en cours). Chaque saisie part au serveur (`edition_apercu`, 250 ms) : le pied
+  (collé en bas) affiche erreurs, « n changement(s) prêt(s) », différences, et **un seul bouton** « Enregistrer la
+  version n » / « Créer le standard ». Seul le pied est redessiné : la saisie garde le focus. Quitter avec des
+  changements demande confirmation.
+- Référentiel (brouillon) : tableaux E/S et informations fonctionnelles **en place** (information, présence, option,
+  type logique, logique) par la modification élémentaire `editer` existante, enregistrée à la sortie de la cellule ;
+  ligne d'ajout en pied de tableau (famille, code, information, Entrée) ; « Supprimer » confirmé ; pile
+  d'annulation (modification, ajout, suppression) ; filtre des lignes ; focus rendu après chaque enregistrement.
+  « Modifier » devient « Détails… » (tous les champs).
+- Boutons visibles **« Exporter pour modifier (Excel) »** et **« Importer le fichier modifié »** sur les deux écrans
+  (standard sélectionné, éditeur, bandeau et ruban du référentiel, y compris en révision publiée).
+
+### 13.4 Compatibilité, tests et restes
+
+Aucune donnée réécrite à la lecture ; standard livré, briques, ouvrages et sorties inchangés ; empreintes O1/O2
+identiques ; composeur O7 inchangé (4ᵉ paramètre facultatif). Tests : `tests/test_ouverture_o8.py` (aller-retour,
+erreurs par onglet et ligne sans écriture, plafonds, recouvrement, classeur étranger ou avec formule, absence ≠
+suppression, confirmation et empreinte, nom pris, éditeur, référentiel depuis la révision publiée, compatibilité,
+jetons de couleur), `tests_web/test_edition_facile.py` (éditeur de standard en place et enregistrement, quitter sans
+enregistrer, référentiel en place / ajout / suppression / annulation ; captures clair et sombre). Les attentes des
+tests existants sont inchangées (identifiants des boutons conservés).
+
+Restes / questions métier :
+1. Référentiel : l'édition en place couvre les signaux ; règles, modèles et types restent en fenêtres (« Détails… »).
+2. Les listes de valeurs sont communes à tous les standards : les modifier depuis un standard les change pour tous
+   (dit à l'écran). Faut-il des listes propres à chaque standard ?
+3. Un classeur importé d'un standard inconnu sur ce poste crée un nouveau standard ; faut-il plutôt passer par les
+   packages (`Échanger des packages`) entre postes ?

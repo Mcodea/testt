@@ -1036,3 +1036,67 @@ html[data-theme] .toasts .toast.alerte { background: var(--o-alerte-fond); color
   html[data-theme] .o-menus { overflow-x: auto; min-width: 0; flex: 0 1 auto; scrollbar-width: none; }
   html[data-theme] .o-menus > button { flex: none; white-space: nowrap; }
 }
+/* Lot O8 : modifier un standard ou le référentiel facilement (éditeur en place, aller-retour Excel). Jetons seulement. */
+html[data-theme] .std-editeur { display: flex; flex-direction: column; gap: var(--o-e-2); padding-bottom: 0; }
+html[data-theme] .se-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--o-e-2); }
+html[data-theme] .se-tete h1 { margin: 0; font-size: var(--o-t-l); }
+html[data-theme] .se-intro { margin: 0; }
+html[data-theme] .se-corps { padding: var(--o-e-3); display: flex; flex-direction: column; gap: var(--o-e-3); overflow-x: auto; }
+html[data-theme] .se-table { width: 100%; border-collapse: collapse; }
+html[data-theme] .se-table th, html[data-theme] .se-table td { padding: var(--o-e-1) var(--o-e-2); border-bottom: 1px solid var(--o-ligne); text-align: left; vertical-align: middle; }
+html[data-theme] .se-table thead th { font-size: var(--o-t-xs); color: var(--o-texte-2); font-weight: 600; background: var(--o-surface-2); }
+html[data-theme] .se-cell, html[data-theme] .rf-cell { width: 100%; min-width: 6em; border: 1px solid transparent; background: transparent; color: var(--o-texte); border-radius: var(--o-r-s); padding: 2px var(--o-e-1); font: inherit; }
+html[data-theme] .se-cell:hover, html[data-theme] .rf-cell:hover { border-color: var(--o-ligne-forte); background: var(--o-surface); }
+html[data-theme] .se-cell:focus, html[data-theme] .rf-cell:focus { border-color: var(--o-action); background: var(--o-surface); outline: 2px solid var(--o-action-fond); }
+html[data-theme] .se-court { width: 7em; min-width: 4em; }
+html[data-theme] .se-large { width: 100%; min-width: 14em; }
+html[data-theme] .se-actions { white-space: nowrap; text-align: right; }
+html[data-theme] .se-ligne-reglages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-e-2) var(--o-e-4); }
+html[data-theme] .se-ligne-reglages label { display: inline-flex; align-items: center; gap: var(--o-e-1); margin: 0; }
+html[data-theme] .se-ligne-reglages .se-cell { width: auto; }
+html[data-theme] .se-repere { font-size: var(--o-t-s); color: var(--o-texte-2); }
+html[data-theme] .se-repere b { font-size: var(--o-t-l); color: var(--o-texte); }
+html[data-theme] .se-ajouts { display: flex; flex-wrap: wrap; gap: var(--o-e-2); }
+html[data-theme] .se-formulaire { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--o-e-2) var(--o-e-4); }
+html[data-theme] .se-formulaire label { display: flex; flex-direction: column; gap: 2px; margin: 0; font-size: var(--o-t-s); color: var(--o-texte-2); }
+html[data-theme] .se-formulaire .se-cell { border-color: var(--o-ligne-forte); background: var(--o-surface); }
+html[data-theme] .se-prefixes { display: flex; flex-wrap: wrap; gap: var(--o-e-2); }
+html[data-theme] .se-pref { display: inline-flex; align-items: center; gap: var(--o-e-1); margin: 0; }
+html[data-theme] .se-pref .se-cell { border-color: var(--o-ligne); }
+html[data-theme] .se-supprime td { text-decoration: line-through; color: var(--o-texte-3); background: var(--o-erreur-fond); }
+html[data-theme] .se-supprime td.se-actions { text-decoration: none; }
+html[data-theme] .se-nouveau td { background: var(--o-ok-fond); }
+html[data-theme] .se-pied { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--o-e-2) var(--o-e-4); padding: var(--o-e-2) var(--o-e-3); background: var(--o-surface-2); border: 1px solid var(--o-ligne-forte); border-radius: var(--o-r-l) var(--o-r-l) 0 0; }
+html[data-theme] .se-etat { flex: 1 1 22em; min-width: 0; display: flex; flex-direction: column; gap: var(--o-e-1); font-size: var(--o-t-s); }
+html[data-theme] .se-etat .liste-controles { margin: 0; }
+html[data-theme] .se-diff { max-height: 40vh; overflow: auto; }
+html[data-theme] .se-diff summary { cursor: pointer; color: var(--o-action); }
+html[data-theme] .se-enregistrer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-e-2); }
+html[data-theme] .se-enregistrer label { display: inline-flex; align-items: center; gap: var(--o-e-1); margin: 0; }
+html[data-theme] .se-mode { border: 0; margin: 0; padding: 0; display: inline-flex; flex-wrap: wrap; gap: var(--o-e-1) var(--o-e-3); align-items: center; }
+html[data-theme] .se-mode legend { float: left; font-size: var(--o-t-s); color: var(--o-texte-2); margin-right: var(--o-e-2); }
+html[data-theme] .se-mode label { display: inline-flex; align-items: center; gap: var(--o-e-1); margin: 0; }
+html[data-theme] .si-res { margin-top: var(--o-e-3); display: flex; flex-direction: column; gap: var(--o-e-2); }
+html[data-theme] .si-res .champs input { width: 100%; }
+html[data-theme] .rf-outils-table { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-e-2); }
+html[data-theme] .rf-outils-table input[type="search"] { max-width: 18em; }
+html[data-theme] .rf-outils-table .aide { flex: 1 1 14em; }
+html[data-theme] .ref-detail .bloc:has(> .rf-table) { overflow-x: auto; }
+html[data-theme] .rf-editable td { vertical-align: top; }
+html[data-theme] .rf-editable input.rf-cell[data-champ="information"] { min-width: 9em; }
+html[data-theme] .rf-editable textarea.rf-cell { min-width: 10em; min-height: var(--o-h-champ); resize: vertical; }
+html[data-theme] .rf-editable td select.rf-cell { width: auto; min-width: 0; max-width: 8em; display: inline-block; }
+html[data-theme] .rf-editable td:has(> select.rf-cell) { white-space: nowrap; }
+html[data-theme] .rf-nouvelle td { background: var(--o-surface-2); border-top: 2px solid var(--o-ligne-forte); }
+html[data-theme] .rf-nouvelle input { min-width: 6em; }
+html[data-theme] .rf-nouvelle td:first-child { white-space: nowrap; }
+html[data-theme] .rf-nouvelle select { width: auto; display: inline-block; }
+html[data-theme] .rf-nouvelle .rf-court { width: 6.5em; min-width: 0; }
+html[data-theme] .rf-nouvelle input#rf-n-info { width: 100%; }
+@media (max-width: 760px) {
+  html[data-theme] .se-pied { position: static; border-radius: var(--o-r-l); }
+  html[data-theme] .se-enregistrer, html[data-theme] .se-enregistrer .boutons-ligne { width: 100%; }
+}
+html[data-theme] .ref-detail tr.modifie td { background: var(--o-alerte-fond); }
+html[data-theme] .rf-editable .act { white-space: normal; text-align: left; }
+html[data-theme] .rf-editable .act button { display: block; }

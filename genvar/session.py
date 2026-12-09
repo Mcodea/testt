@@ -1968,9 +1968,10 @@ class Session:
         from .referentiel_depot import Depot, classeur_sain
         depot = self.depot_referentiel()
         b = depot.brouillon()
+        # Lot O8 : sans brouillon, le classeur est comparé à la révision publiée ; à l'intégration, un brouillon est
+        # créé (copie de la révision publiée) puis reçoit le classeur. La révision publiée n'est jamais modifiée.
         if b is None:
-            raise RegleMetier("Créez d'abord un brouillon : un classeur s'importe dans un brouillon, jamais "
-                              "directement dans la révision publiée.")
+            b = {"donnees": depot.publie(), "modifie_le": None}
         self._classeur_en_attente = None
         classeur_sain(chemin)
         cat_b, ref_b = Depot.objets(b["donnees"])
@@ -1994,14 +1995,22 @@ class Session:
         resultat["integrable"] = bool(resultat["differences"])
         from .referentiel_depot import empreinte
         resultat["empreinte"] = empreinte(donnees)
-        self._classeur_en_attente = (donnees, resultat["empreinte"], b["modifie_le"])
+        self._classeur_en_attente = (donnees, resultat["empreinte"], b["modifie_le"], empreinte(b["donnees"]))
+        resultat["brouillon_cree"] = b["modifie_le"] is None      # lot O8 : un brouillon sera créé à l'intégration
         return resultat
 
     def integrer_classeur_referentiel(self, empreinte_attendue):
+        from .referentiel_depot import empreinte
         attente = getattr(self, "_classeur_en_attente", None)
         depot = self.depot_referentiel()
         b = depot.brouillon()
-        if not attente or attente[1] != empreinte_attendue or b is None or b["modifie_le"] != attente[2]:
+        if not attente or attente[1] != empreinte_attendue:
+            raise RegleMetier("Le classeur ou le brouillon a changé depuis l'aperçu : relancez l'analyse.")
+        if attente[2] is None:                     # lot O8 : aperçu fait sur la révision publiée, sans brouillon
+            if b is not None or empreinte(depot.publie()) != attente[3]:
+                raise RegleMetier("Le référentiel a changé depuis l'aperçu : relancez l'analyse.")
+            depot.creer_brouillon()
+        elif b is None or b["modifie_le"] != attente[2]:
             raise RegleMetier("Le classeur ou le brouillon a changé depuis l'aperçu : relancez l'analyse.")
         depot.remplacer_donnees(attente[0], "classeur Excel intégré")
         self._classeur_en_attente = None

@@ -98,6 +98,8 @@ def captures(url: str, travail: Path) -> None:
         boite.screenshot(path=str(CAPTURES / "10_format_appris.png"))
         format_repere(page, url)
         nommage_variables(page, url)
+        modifier_standard(page, url)
+        referentiel_en_place(page, url)
         nav.close()
 
 
@@ -137,6 +139,36 @@ def nommage_variables(page, url: str) -> None:
     page.wait_for_timeout(300)
     boite.screenshot(path=str(CAPTURES / "13_nommage_variables.png"))
     page.keyboard.press("Escape")
+
+
+def modifier_standard(page, url: str) -> None:
+    """Lot O8 : « Modifier ce standard » (éditeur en place) : une plage du plan d'adressage changée, différence prête
+    à enregistrer. Rien n'est enregistré (« Quitter sans enregistrer »)."""
+    page.goto(url + "#/standards", wait_until="networkidle")
+    page.locator("#std-modifier").click()
+    page.locator('[data-se-onglet="adressage"]').click()
+    cellule = page.locator('[data-se="adressage.plages.TS.1"]')
+    cellule.fill(str(int(cellule.input_value()) - 99))
+    cellule.press("Enter")
+    _attendre_texte(page, "#se-etat", "changement")
+    page.locator("#se-nom").fill("Client fictif")
+    page.wait_for_timeout(300)
+    page.screenshot(path=str(CAPTURES / "14_modifier_standard.png"))
+    page.locator("#se-quitter").click()
+    page.locator("#m-ok").click()
+
+
+def referentiel_en_place(page, url: str) -> None:
+    """Lot O8 : référentiel modifié en place dans un brouillon (cellules, ligne d'ajout, annulation). Le brouillon de
+    démonstration est supprimé ensuite."""
+    page.goto(url + "#/referentiel", wait_until="networkidle")
+    page.locator("#rf-creer").click()
+    page.locator("#rf-voir-pub").wait_for()
+    page.locator('[data-o="fonct"]').click()
+    page.locator(".rf-cell").first.wait_for()
+    page.wait_for_timeout(300)
+    page.screenshot(path=str(CAPTURES / "15_referentiel_en_place.png"))
+    api(url, "/api/referentiel/cycle/action", {"action": "abandonner"})
 
 
 GABARIT = """<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>{titre}</title><style>

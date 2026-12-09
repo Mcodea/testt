@@ -511,6 +511,49 @@ def modifier(action, groupe, code="", libelle="", ancien="", regie="", referenti
     return valeurs
 
 
+def appliquer_changements(changements, referentiel=None):
+    """Lot O8 : changements de listes venus d'un standard (classeur Excel ou éditeur d'OGIAS), déjà contrôlés et
+    confirmés : {ajouts, modifications, suppressions}. Tout ou rien : les fichiers des listes sont remis tels quels si
+    un changement est refusé. Une valeur copiée dans un ouvrage n'y change jamais."""
+    fichiers = [chemin()]
+    st, cle_p = None, None
+    if not perimetres.est_atelier(referentiel):
+        st, cle_p = perimetres.stockage(), perimetres.cle(referentiel, FICHIER_PERIMETRE)
+    sauvegarde: dict = {}
+    for f in fichiers:
+        sauvegarde[f] = None
+        if os.path.exists(f):
+            with open(f, "rb") as h:
+                sauvegarde[f] = h.read()
+    sauvegarde_p = st.lire_octets(cle_p) if st is not None and cle_p is not None and st.existe(cle_p) else None
+    try:
+        for x in changements.get("suppressions", []):
+            modifier("supprimer", x["groupe"], ancien=x["ancien"], referentiel=referentiel)
+        for x in changements.get("modifications", []):
+            modifier("modifier", x["groupe"], x["code"], x["libelle"], ancien=x["ancien"],
+                     regie=x.get("regroupement", ""), referentiel=referentiel)
+        for x in changements.get("ajouts", []):
+            modifier("ajouter", x["groupe"], x["code"], x["libelle"], regie=x.get("regroupement", ""),
+                     referentiel=referentiel)
+    except Exception:
+        for f, octets in sauvegarde.items():
+            if octets is None:
+                if os.path.exists(f):
+                    os.unlink(f)
+            else:
+                fd, provisoire = tempfile.mkstemp(prefix=".sorep_ident_", suffix=".json", dir=os.path.dirname(f))
+                with os.fdopen(fd, "wb") as h:
+                    h.write(octets)
+                os.replace(provisoire, f)
+        if st is not None and cle_p is not None:
+            if sauvegarde_p is None:
+                if st.existe(cle_p):
+                    st.supprimer(cle_p)
+            else:
+                st.ecrire_octets(cle_p, sauvegarde_p)
+        raise
+
+
 def type_par_code(code, referentiel=None):
     return next((x for x in lire(referentiel)["types_ouvrage"] if x["code"] == code), None)
 

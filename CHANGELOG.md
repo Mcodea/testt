@@ -8,6 +8,19 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Référentiel et standards modifiables facilement, lot O8 (09/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 13) :
+  **standards** — « Modifier ce standard » ouvre un éditeur en place (un onglet par brique, cellules modifiables,
+  ajout de ligne en un clic, suppression avec confirmation, « Annuler la dernière modification », recherche, contrôle
+  serveur en direct, différences, enregistrement en un geste comme nouvelle version motivée ou nouveau standard) ;
+  « Exporter pour modifier (Excel) » (classeur `OGIAS-STANDARD-1`, un onglet par brique, listes déroulantes, aide,
+  identifiants stables, empreinte) et « Importer le fichier modifié » (contrôle complet sans écriture, erreurs par
+  onglet et ligne, aperçu des différences, application seulement confirmée, suppression seulement explicite) ;
+  nouvelles briques, jamais de brique, de standard publié ni d'ouvrage modifiés (`genvar/standards_excel.py`).
+  **Référentiel** — tableaux « E/S physiques » et « Informations fonctionnelles » modifiables en place dans le
+  brouillon (libellé, présence, option, type, logique), ligne d'ajout, filtre des lignes, annulation ; boutons
+  « Exporter pour modifier (Excel) » et « Importer le fichier modifié » visibles, import possible depuis la révision
+  publiée (brouillon créé à l'intégration). Empreintes O1/O2 inchangées. Tests : `tests/test_ouverture_o8.py`,
+  `tests_web/test_edition_facile.py`. Manuel : deux captures.
 - **Composeur du format du repère sur un seul écran, lot O7 (09/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 12) : le
   parcours en quatre étapes est remplacé par un écran unique, inspiré des codifications usuelles (KKS, AKZ, ISA-88,
   ISA-5.1, IEC 81346). Grand aperçu du repère en haut, segments colorés avec leur légende, repère d'un équipement

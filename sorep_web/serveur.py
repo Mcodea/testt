@@ -222,6 +222,7 @@ class Application:
         self._inbound_pending = None  # aperçu éphémère, lié à la session courante
         self._package_export: tuple[str, str, bytes] | None = None   # lot 4 : package préparé (jeton, nom, octets)
         self._package_import: tuple[str, bytes] | None = None        # lot 4 : package en aperçu (jeton, octets)
+        self._standard_en_attente: dict | None = None   # lot O8 : proposition de standard en aperçu (classeur, éditeur)
         self.dernier_bilan_groupe = None  # génération groupée (lot 6) : produits / non produits, pour l'en-tête
         self.dernier_statut_format = ""   # formats appris (22/11) : statut du dernier export (qualifié ou non)
         self.historique: list[tuple[str, str]] = []   # annulation (V1-4-47) : (état avant, libellé), le plus récent à la fin
@@ -1026,6 +1027,17 @@ class Application:
                 return ml.generer(str(q.get("ident") or ""), self.s)
             except ml.ModeleRefuse as exc:
                 raise RegleMetier(str(exc)) from None
+        if quoi == "standard":                    # lot O8 : un standard d'ingénierie, pour le modifier dans Excel
+            from datetime import datetime as horloge   # « datetime » est importé plus bas dans cette méthode (local)
+            from genvar import standards, standards_excel
+            choisi = standards.trouver(str(q.get("ident") or ""))
+            if choisi is None:
+                raise RegleMetier("Standard introuvable.")
+            listes, outils = self._listes_outils()
+            nom = f"OGIAS_standard_{projets.nom_sur(choisi['nom'])}_v{choisi['version']}_{horloge.now():%Y%m%d_%H%M}.xlsx"
+            standards_excel.exporter(choisi, os.path.join(dossier, nom), listes, outils["supervisions"], outils["ihms"])
+            with open(os.path.join(dossier, nom), "rb") as f:
+                return nom, f.read()
         if quoi == "referentiel":                 # révision du référentiel de l'ouvrage (lot 2), jamais sa copie figée
             from datetime import datetime
             source = q.get("source") or "publie"
@@ -1624,9 +1636,83 @@ class Application:
             standards.reviser_standard(str(d.get("ident") or ""), d.get("choix") or {}, d.get("description"), str(d.get("motif") or ""))
         elif action == "statut":
             standards.changer_statut(str(d.get("ident") or ""), str(d.get("statut") or ""))
+        elif action == "proposition":                           # lot O8 : contenu modifiable d'un standard (éditeur)
+            from genvar import standards_excel as sx
+            choisi = standards.trouver(str(d.get("ident") or ""))
+            if choisi is None:
+                raise RegleMetier("Standard introuvable.")
+            return {"proposition": sx.proposition_de(choisi, self._listes_outils()[0]),
+                    "groupes": [[g, sx.libelle_groupe(g)] for g in sx.GROUPES_LISTES],
+                    "caracteres": sx.CARACTERES, "origines": sx.ORIGINES,
+                    "exemple": choisi["ident"] == standards.IDENT_INITIAL}
+        elif action in ("importer_apercu", "edition_apercu"):    # lot O8 : contrôle et aperçu, rien n'est écrit
+            return self._apercu_standard(d)
+        elif action == "appliquer_modifications":                # lot O8 : application confirmée de l'aperçu
+            r = self._appliquer_standard(d)
+            d["ident"] = r["standard"]
+            alertes = [f"Briques créées : {', '.join(r['briques_creees'])}."] if r["briques_creees"] else []
         else:
             raise RegleMetier("Action inconnue.")
         return {**self.standards_web({}), "ident": d.get("ident", ""), "brique": d.get("brique", ""), "alertes": alertes}
+
+    # ------------------------------------------------------------------ lot O8 : standard exporté, modifié, importé
+    def _listes_outils(self):
+        listes = ref_ident.lire(self._perimetre())
+        return listes, {"supervisions": listes["supervisions"], "ihms": listes["ihm"]}
+
+    def _analyser_standard(self, proposition, meta=None, lect=None):
+        from genvar import standards, standards_excel as sx
+        standard = standards.trouver(str(proposition.get("ident") or ""))
+        listes, outils = self._listes_outils()
+        n = standards.utilisation().get(standard["ident"], 0) if standard else 0
+        return sx.analyser(proposition, standard, listes, standards.bibliotheque(self._perimetre()),
+                           outils_listes=outils, lect=lect, n_ouvrages=n, meta=meta)
+
+    def _apercu_standard(self, d):
+        """Classeur Excel d'un standard (« importer_apercu ») ou proposition de l'éditeur d'OGIAS
+        (« edition_apercu ») : contrôle complet et différences ; rien n'est écrit. La proposition est gardée jusqu'à
+        « appliquer_modifications » (même empreinte)."""
+        from genvar import standards_excel as sx
+        from genvar.referentiel_depot import DepotRefuse, classeur_sain
+        self._standard_en_attente = None
+        meta, lect = None, None
+        if d.get("action") == "importer_apercu":
+            nom = os.path.basename(str(d.get("nom") or ""))
+            if not nom.lower().endswith(".xlsx"):
+                raise RegleMetier("Choisissez un classeur .xlsx exporté depuis OGIAS (Standards › Exporter pour modifier).")
+            with self._fichier_temporaire(d) as chemin:
+                try:
+                    classeur_sain(chemin)
+                    proposition, lect, meta = sx.lire(chemin)
+                except (DepotRefuse, sx.StandardInvalide) as exc:
+                    raise RegleMetier(str(exc)) from exc
+        else:
+            proposition = sx.proposition_json(d.get("proposition"))
+        analyse = self._analyser_standard(proposition, meta, lect)
+        self._standard_en_attente = {"proposition": proposition, "meta": meta, "empreinte": analyse["empreinte"],
+                                     "erreurs": len(analyse["erreurs"])}
+        return sx.resume(analyse)
+
+    def _appliquer_standard(self, d):
+        """Application de la proposition en aperçu : seulement confirmée et inchangée (même empreinte)."""
+        from genvar import standards_excel as sx
+        attente = self._standard_en_attente
+        if d.get("confirmer") is not True:
+            raise RegleMetier("Confirmez l'application des différences affichées.")
+        if not attente or attente["empreinte"] != str(d.get("empreinte") or ""):
+            raise RegleMetier("La proposition a changé depuis l'aperçu : relancez l'aperçu des différences.")
+        if attente["erreurs"]:          # erreurs de lecture du classeur (onglet, ligne) : jamais appliqué
+            raise RegleMetier("Rien à appliquer : corrigez d'abord les erreurs signalées, puis relancez l'aperçu.")
+        analyse = self._analyser_standard(attente["proposition"], attente["meta"])
+        if analyse["empreinte"] != attente["empreinte"]:
+            raise RegleMetier("Le standard ou les listes ont changé depuis l'aperçu : relancez l'aperçu des différences.")
+        perimetre = self._perimetre()
+        r = sx.appliquer(analyse, mode=str(d.get("mode") or "version"), nom=str(d.get("nom") or ""),
+                         motif=str(d.get("motif") or ""), referentiel=perimetre,
+                         appliquer_listes=lambda ch: ref_ident.appliquer_changements(ch, perimetre))
+        self._standard_en_attente = None
+        evenement(f"Standard « {r['nom']} » v{r['version']} enregistré (import ou édition).")
+        return r
 
     def grille_web(self, _):
         """Grille d'ingénierie (lot 5, 19/11) : une ligne par équipement, colonnes descriptives et attributs de

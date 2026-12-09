@@ -1212,6 +1212,7 @@ function vueGrille() {
    ces actions ne modifie un ouvrage ; une brique ne se modifie pas (on en crée une autre). */
 const STANDARD_EXEMPLE = "standard-initial";        // ident technique stable du standard livré « Exemple OGIAS »
 function vueStandards() {
+  if (E.stdEd) return vueEditeurStandard();          // lot O8 : éditeur du standard ouvert
   Coque.ruban(null);
   const d = E.standards || {standards: [], familles: {}, bibliotheque: {}, choisissables: []};
   const sel = d.standards.find(s => s.ident === E.standardSel) || d.standards[0];
@@ -1246,7 +1247,7 @@ function vueStandards() {
      ${d.standards.map(s => `<tr class="cliquable ${s.ident === E.standardSel ? "o-ligne-active" : ""}" data-std="${esc(s.ident)}" tabindex="0"><td><b>${esc(s.nom)}</b></td><td class="mono">v${esc(String(s.version))}</td><td>${esc(s.statut)}</td><td class="num">${s.ouvrages}</td></tr>`).join("")}</tbody></table>
      ${d.anterieurs ? `<p class="aide">${d.anterieurs} ouvrage(s) créé(s) avant les standards : leurs réglages ne changent pas.</p>` : ""}</div>
     ${sel ? `<div class="bloc std-detail"><div class="bloc-tete"><h2>${esc(sel.nom)} <span class="mono">v${esc(String(sel.version))}</span>${sel.statut !== "actif" ? ` <span class="std-archive">${esc(sel.statut)}</span>` : ""}</h2>
-      <div class="boutons-ligne"><button type="button" id="std-reviser">Nouvelle version…</button>
+      <div class="boutons-ligne"><button type="button" class="prim" id="std-modifier">Modifier ce standard</button><button type="button" id="std-exporter">Exporter pour modifier (Excel)</button><button type="button" id="std-importer">Importer le fichier modifié</button><button type="button" id="std-reviser">Nouvelle version…</button>
       ${sel.statut === "actif" ? `<button type="button" id="std-archiver" ${actifs < 2 ? 'disabled title="Il faut garder au moins un standard actif"' : ""}>Archiver</button>` : `<button type="button" id="std-reactiver">Réactiver</button>`}</div></div>
      <p>${esc(sel.description || "")} <span class="aide">${sel.ouvrages} ouvrage(s) créé(s) selon ce standard.</span></p>
      ${sel.briques.charte?.ogias === false ? `<p class="std-evolue">Charte de nommage propre au client : les exports n'ont pas été qualifiés avec cette charte (aucun fichier de référence du client).</p>` : ""}
@@ -1272,6 +1273,9 @@ function vueStandards() {
   };
   $("#std-nouveau").onclick = () => modaleStandard(d, null, agir);
   if ($("#std-reviser")) $("#std-reviser").onclick = () => modaleStandard(d, sel, agir);
+  if ($("#std-modifier")) $("#std-modifier").onclick = () => ouvrirEditeurStandard(sel.ident);
+  if ($("#std-exporter")) $("#std-exporter").onclick = () => telecharger("standard&ident=" + encodeURIComponent(sel.ident));
+  if ($("#std-importer")) $("#std-importer").onclick = () => modaleImportStandard();
   if ($("#std-archiver")) $("#std-archiver").onclick = () => agir({action: "statut", ident: sel.ident, statut: "archivé"},
     `« ${sel.nom} » archivé : il n'est plus proposé à la création. Les ouvrages créés selon ce standard ne changent pas.`);
   if ($("#std-reactiver")) $("#std-reactiver").onclick = () => agir({action: "statut", ident: sel.ident, statut: "actif"}, `« ${sel.nom} » réactivé.`);
@@ -1279,6 +1283,295 @@ function vueStandards() {
   brancherGammesMateriel();
   brancherModelesLivrables();
   brancherAttributsAtelier();
+}
+/* Lot O8 (09/12/2026) : modifier un standard FACILEMENT, dans OGIAS ou dans Excel (docs/AUDIT_OUVERTURE.md § 13).
+   « Modifier ce standard » ouvre un éditeur plein écran : un onglet par brique, cellules modifiables en place, ajout
+   de ligne en un clic, suppression avec confirmation, « Annuler la dernière modification », recherche dans les listes.
+   Chaque saisie est contrôlée PAR LE SERVEUR (mêmes contrôles qu'à l'import d'un classeur) : différences et erreurs
+   s'affichent en bas, en direct. « Enregistrer » crée, en un geste, une nouvelle version du standard (ou un nouveau
+   standard) : de nouvelles briques, jamais une brique ni un ouvrage modifiés. « Exporter pour modifier (Excel) » et
+   « Importer le fichier modifié » font le même aller-retour par un classeur, avec aperçu des différences. */
+const SE_ONGLETS = [["charte", "Format du repère"], ["nommage", "Nommage des variables"], ["adressage", "Plan d'adressage"],
+                    ["outils", "Chaîne d'outils"], ["listes", "Listes de valeurs"], ["general", "Nom et description"]];
+const seChemin = (p, chemin) => chemin.split(".").reduce((o, k) => (o == null ? undefined : o[k]), p);
+function sePoser(p, chemin, valeur) {
+  const k = chemin.split("."), dernier = k.pop();
+  const o = k.reduce((x, c) => { if (x[c] == null) x[c] = {}; return x[c]; }, p);
+  o[dernier] = valeur;
+}
+async function ouvrirEditeurStandard(ident) {
+  try {
+    const r = await api("/api/standards/action", {action: "proposition", ident});
+    const s = E.standards.standards.find(x => x.ident === ident);
+    E.stdEd = {ident, nom: s.nom, version: s.version, exemple: r.exemple, groupes: r.groupes, caracteres: r.caracteres,
+               origines: r.origines, p: r.proposition, p0: JSON.stringify(r.proposition), pile: [], onglet: "charte",
+               analyse: null, mode: r.exemple ? "nouveau" : "version", nomNouveau: r.exemple ? "" : `${s.nom} (copie)`,
+               motif: "", filtre: "", demande: 0};
+    vueStandards();
+  } catch (e) { toast(e.message, true); }
+}
+function seModifie() { return E.stdEd && JSON.stringify(E.stdEd.p) !== E.stdEd.p0; }
+function vueEditeurStandard() {
+  Coque.ruban(null);
+  const ed = E.stdEd, d = E.standards, p = ed.p, meta = d.charte_meta, nm = d.nommage_meta;
+  const cat = Object.fromEntries((meta.catalogue || []).map(s => [s.type, s]));
+  const opts = (paires, v) => paires.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("");
+  const champ = (chemin, attrs = "", classe = "") => `<input data-se="${chemin}" value="${esc(seChemin(p, chemin) ?? "")}" ${attrs} class="se-cell ${classe}">`;
+  let corps = "";
+  if (ed.onglet === "charte") {
+    const c = p.charte;
+    const ligneSeg = (partie, s, i) => {
+      const base = `charte.${partie}.${i}`, def = cat[s.type] || {}, n = c[partie].length;
+      const carac = (def.caracteres || []).length > 1 && s.caracteres !== undefined
+        ? `<select data-se="${base}.caracteres" class="se-cell" aria-label="Caractères ${esc(def.libelle)}">${opts(def.caracteres.map(k => [k, ed.caracteres[k]]), s.caracteres)}</select>`
+        : `<span class="aide">${esc(s.caracteres ? ed.caracteres[s.caracteres] : "—")}</span>`;
+      const origine = s.source !== undefined && (def.sources || []).length > 1
+        ? `<select data-se="${base}.source" class="se-cell" aria-label="Origine ${esc(def.libelle)}">${opts(def.sources.map(k => [k, ed.origines[k] || k]), s.source)}</select>`
+        : `<span class="aide">${s.type === "texte" ? "texte fixe" : s.source ? esc(ed.origines[s.source] || s.source) : ["lieu", "type_ouvrage"].includes(s.type) ? "liste de codes" : "automatique"}</span>`;
+      const longueur = ["equipement", "code_equipement", "texte"].includes(s.type) ? '<span class="aide">fixe</span>'
+        : `<input data-se="${base}.longueur" value="${esc(s.longueur ?? "")}" inputmode="numeric" class="se-cell se-court" aria-label="Longueur ${esc(def.libelle)}">`;
+      return `<tr><td>${partie === "ouvrage" ? "Ouvrage" : "Équipement"}</td><td><b>${esc(def.libelle || s.type)}</b>${s.type === "texte" ? ` ${champ(base + ".valeur", 'maxlength="8" aria-label="Texte fixe"', "se-court mono")}` : ""}</td>
+        <td>${longueur}</td><td>${carac}</td><td>${origine}</td>
+        <td class="se-actions"><button type="button" class="lien" data-se-bouger="${partie}:${i}:-1" ${i === 0 ? "disabled" : ""} aria-label="Monter">↑</button><button type="button" class="lien" data-se-bouger="${partie}:${i}:1" ${i === n - 1 ? "disabled" : ""} aria-label="Descendre">↓</button><button type="button" class="lien danger" data-se-retirer="${partie}:${i}">Retirer</button></td></tr>`;
+    };
+    const ajout = partie => { const presents = new Set(c[partie].map(s => s.type));
+      const libres = (meta.catalogue || []).filter(s => (s.partie === partie || s.partie === "les deux") && (s.type === "texte" || !presents.has(s.type)));
+      return `<select data-se-ajouter="${partie}" aria-label="Ajouter un segment (${partie})"><option value="">+ Ajouter un segment ${partie === "ouvrage" ? "d'ouvrage" : "d'équipement"}…</option>${libres.map(s => `<option value="${esc(s.type)}">${esc(s.libelle)}</option>`).join("")}</select>`; };
+    const fam = c.equipement.find(s => s.type === "famille_equipement");
+    corps = `<div class="se-ligne-reglages"><label>Séparateur <select data-se="charte.separateur" class="se-cell">${opts(Object.entries(meta.separateurs), c.separateur)}</select></label>
+        <label>Longueur maximale du repère ${champ("charte.longueur_max_repere", 'inputmode="numeric"', "se-court")}</label>
+        <span class="se-repere" id="se-repere" aria-live="polite"></span>
+        <button type="button" id="se-composeur">Composer avec le grand aperçu…</button></div>
+      <table class="se-table" data-o-tableau="sans-selection"><thead><tr><th>Partie</th><th>Segment</th><th>Longueur</th><th>Caractères</th><th>Origine de la valeur</th><th></th></tr></thead><tbody>
+      ${c.ouvrage.map((s, i) => ligneSeg("ouvrage", s, i)).join("")}${c.equipement.map((s, i) => ligneSeg("equipement", s, i)).join("")}</tbody></table>
+      <div class="se-ajouts">${ajout("ouvrage")}${ajout("equipement")}</div>
+      ${fam ? `<label for="se-familles">Familles d'équipement (une par ligne : CODE;Libellé;TYPES)</label><textarea id="se-familles" rows="4" class="mono">${esc((fam.valeurs || []).map(v => `${v.code};${v.libelle || ""};${(Array.isArray(v.types) ? v.types : String(v.types || "").split(/[ ,;]+/)).join(" ")}`).join("\n"))}</textarea>` : ""}`;
+  } else if (ed.onglet === "nommage") {
+    const pref = (cle, codes) => codes.map(code => `<label class="se-pref"><span class="mono">${esc(code)}</span>${champ(`nommage.prefixes.${cle}.${code}`, `maxlength="8" placeholder="${esc(code)}" aria-label="Préfixe ${esc(code)}"`, "se-court mono")}</label>`).join("");
+    corps = `<div class="se-formulaire">${Object.entries(nm.natures).map(([k, l]) => `<label>Gabarit des ${esc(l)} ${champ("nommage.modeles." + k, 'maxlength="120"', "mono se-large")}</label>`).join("")}
+        <label>Séparateur <select data-se="nommage.separateur" class="se-cell">${opts(Object.entries(nm.separateurs), p.nommage.separateur)}</select></label>
+        <label>Casse <select data-se="nommage.casse" class="se-cell">${opts(Object.entries(nm.casses), p.nommage.casse)}</select></label>
+        <label>Longueur maximale d'un nom (${nm.longueur_nom.join(" à ")}) ${champ("nommage.longueur_nom", 'inputmode="numeric"', "se-court")}</label>
+        <label>Longueur maximale d'un libellé (${nm.longueur_libelle.join(" à ")}) ${champ("nommage.longueur_libelle", 'inputmode="numeric"', "se-court")}</label></div>
+      <p class="aide">Champs permis : ${Object.keys(nm.jetons).map(j => `<abbr class="mono" title="${esc(nm.jetons[j])}">{${esc(j)}}</abbr>`).join(" ")}. Le séparateur se place de lui-même entre deux éléments.</p>
+      <h3>Préfixes des familles <span class="aide">(vide = le code)</span></h3><div class="se-prefixes">${pref("familles", nm.familles)}</div>
+      <h3>Préfixes des E/S</h3><div class="se-prefixes">${pref("points", nm.points)}</div>
+      <p class="std-exemple" id="se-noms" aria-live="polite"></p>`;
+  } else if (ed.onglet === "adressage") {
+    corps = `<table class="se-table" data-o-tableau="sans-selection"><thead><tr><th>Famille</th><th>Premier mot (%MW)</th><th>Dernier mot (%MW)</th></tr></thead><tbody>
+      ${Object.keys(p.adressage.plages).map(f => `<tr><th>${esc(f)}</th><td>${champ(`adressage.plages.${f}.0`, `inputmode="numeric" aria-label="Premier mot ${esc(f)}"`, "se-court")}</td><td>${champ(`adressage.plages.${f}.1`, `inputmode="numeric" aria-label="Dernier mot ${esc(f)}"`, "se-court")}</td></tr>`).join("")}</tbody></table>
+      <div class="se-formulaire"><label>Décalage Modbus des adresses de télétransmission ${champ("adressage.decalage_modbus", 'inputmode="numeric"', "se-court")}</label></div>`;
+  } else if (ed.onglet === "outils") {
+    const liste = (valeurs, v) => [["", "— Aucune —"], ...[...new Set([...(v ? [v] : []), ...valeurs])].map(x => [x, x])];
+    corps = `<div class="se-formulaire"><label>Supervision <select data-se="outils.supervision" class="se-cell">${opts(liste(d.supervisions, p.outils.supervision), p.outils.supervision)}</select></label>
+      <label>IHM <select data-se="outils.ihm" class="se-cell">${opts(liste(d.ihms, p.outils.ihm), p.outils.ihm)}</select></label>
+      <p class="aide">L'automate se choisit pour chaque ouvrage (il dépend du site). Une supervision ou une IHM absente de ces listes s'ajoute d'abord par « Gérer les listes ».</p></div>`;
+  } else if (ed.onglet === "listes") {
+    const q = ed.filtre.toLowerCase(), noms = Object.fromEntries(ed.groupes);
+    const lignes = p.listes.map((x, i) => [x, i]).filter(([x]) => !q || `${noms[x.groupe]} ${x.code} ${x.libelle} ${x.regroupement}`.toLowerCase().includes(q));
+    corps = `<div class="se-ligne-reglages"><label for="se-filtre">Rechercher</label><input id="se-filtre" type="search" value="${esc(ed.filtre)}" placeholder="Code, libellé, liste…">
+        <span class="aide">${p.listes.length} valeur(s) · communes à tous les standards ; une valeur retirée reste dans les ouvrages qui l'emploient.</span>
+        <button type="button" class="prim" id="se-liste-ajouter">+ Ajouter une valeur</button></div>
+      <table class="se-table" data-o-tableau="sans-selection"><thead><tr><th>Liste</th><th>Code</th><th>Libellé</th><th>Regroupement (lieux)</th><th></th></tr></thead><tbody>
+      ${lignes.map(([x, i]) => `<tr class="${x.supprimer ? "se-supprime" : ""}${x.id ? "" : " se-nouveau"}" data-se-ligne="${i}">
+        <td>${x.id ? esc(noms[x.groupe] || x.groupe) : `<select data-se="listes.${i}.groupe" class="se-cell" aria-label="Liste">${opts(ed.groupes, x.groupe)}</select>`}</td>
+        <td>${x.id ? `<span class="mono">${esc(x.code)}</span>` : champ(`listes.${i}.code`, 'maxlength="8" aria-label="Code"', "se-court mono")}</td>
+        <td>${champ(`listes.${i}.libelle`, `maxlength="100" aria-label="Libellé ${esc(x.code)}" ${x.supprimer ? "disabled" : ""}`, "se-large")}</td>
+        <td>${x.groupe === "lieux" ? champ(`listes.${i}.regroupement`, `maxlength="40" aria-label="Regroupement ${esc(x.code)}" ${x.supprimer ? "disabled" : ""}`, "se-court") : ""}</td>
+        <td class="se-actions">${x.supprimer ? `<button type="button" class="lien" data-se-retablir="${i}">Rétablir</button>` : `<button type="button" class="lien danger" data-se-supprimer="${i}">Supprimer</button>`}</td></tr>`).join("") || '<tr><td colspan="5" class="vide">Aucune valeur pour cette recherche.</td></tr>'}</tbody></table>`;
+  } else {
+    corps = `<div class="se-formulaire"><label>Nom du standard <input value="${esc(ed.nom)}" disabled class="se-large"></label>
+      <label>Description <textarea data-se="description" rows="3" maxlength="400" class="se-cell se-large">${esc(p.description || "")}</textarea></label>
+      <p class="aide">Le nom d'un standard ne change pas ; pour un autre nom, choisissez « Nouveau standard » en bas de l'écran.</p></div>`;
+  }
+  $("#vue").innerHTML = `<section class="contenu standards std-editeur">
+    <div class="fil"><button class="lien" id="se-retour">Standards d'ingénierie</button> › Modifier « ${esc(ed.nom)} »</div>
+    <div class="se-tete"><h1>Modifier « ${esc(ed.nom)} » <span class="mono">v${esc(String(ed.version))}</span></h1>
+      <div class="boutons-ligne"><button type="button" id="se-exporter">Exporter pour modifier (Excel)</button><button type="button" id="se-importer">Importer le fichier modifié</button></div></div>
+    <p class="aide se-intro">Cliquez dans une cellule pour la modifier. Chaque saisie est contrôlée aussitôt ; rien n'est enregistré avant « Enregistrer ». Les ouvrages déjà créés gardent leur copie du standard : ils ne changent pas.</p>
+    <nav class="onglets-ref" aria-label="Briques du standard">${SE_ONGLETS.map(([k, n]) => `<button type="button" data-se-onglet="${k}" class="${k === ed.onglet ? "on" : ""}">${n}</button>`).join("")}</nav>
+    <div class="bloc se-corps">${corps}</div>
+    <div class="se-pied" role="region" aria-label="Enregistrement">${piedEditeurStandard()}</div></section>`;
+  brancherEditeurStandard();
+}
+function piedEditeurStandard() {
+  const ed = E.stdEd;
+  const a = ed.analyse, nErr = a ? a.erreurs.length : 0, nDiff = a ? a.differences.length : 0;
+  const etat = !a ? '<span class="aide">Contrôle en cours…</span>'
+    : nErr ? `<span class="badge b-err">${nErr} erreur(s)</span> <ul class="liste-controles se-erreurs">${a.erreurs.slice(0, 4).map(x => `<li class="c-err">${esc(x)}</li>`).join("")}</ul>`
+    : nDiff ? `<span class="badge b-ok">${nDiff} changement(s) prêt(s)</span>` : '<span class="badge b-n">Aucun changement</span>';
+  return `<div class="se-etat" id="se-etat" aria-live="polite">${etat}${a && !nErr && nDiff ? `<details class="se-diff"><summary>Voir les différences</summary>${tableDifferences(a.differences)}</details>` : ""}${a && a.alertes.length ? `<ul class="liste-controles">${a.alertes.slice(0, 3).map(x => `<li class="c-al">${esc(x)}</li>`).join("")}</ul>` : ""}</div>
+      <div class="se-enregistrer">
+        <fieldset class="se-mode"><legend>Enregistrer comme</legend>
+          <label><input type="radio" name="se-mode" value="version" ${ed.mode === "version" ? "checked" : ""}> nouvelle version (v${ed.version + 1})</label>
+          <label><input type="radio" name="se-mode" value="nouveau" ${ed.mode === "nouveau" ? "checked" : ""}> nouveau standard</label></fieldset>
+        ${ed.mode === "nouveau" ? `<label>Nom <input id="se-nom" value="${esc(ed.nomNouveau)}" maxlength="60" placeholder="Ex. Client B"></label>` : `<label>Motif <input id="se-motif" value="${esc(ed.motif)}" maxlength="200" placeholder="Ex. Plages TS élargies"></label>`}
+        <div class="boutons-ligne"><button type="button" id="se-annuler" ${ed.pile.length ? "" : "disabled"}>Annuler la dernière modification</button>
+          <button type="button" id="se-quitter">Quitter</button>
+          <button type="button" class="prim" id="se-enregistrer" ${a && !nErr && nDiff ? "" : "disabled"}>${ed.mode === "nouveau" ? "Créer le standard" : `Enregistrer la version ${ed.version + 1}`}</button></div></div>`;
+}
+function seAnalyser(immediat) {
+  const ed = E.stdEd; if (!ed) return Promise.resolve();
+  clearTimeout(ed.minuterie);
+  return new Promise(ok => { ed.minuterie = setTimeout(async () => {
+    const n = ++ed.demande;
+    try {
+      const r = await api("/api/standards/action", {action: "edition_apercu", proposition: ed.p});
+      let ex = null;
+      if (ed.onglet === "charte") try { ex = await api("/api/standards/charte-apercu", {charte: ed.p.charte}); } catch (_) { ex = null; }
+      if (n !== ed.demande || E.stdEd !== ed) return ok();
+      ed.analyse = r; ed.repere = ex; seRafraichirEtat();
+    } catch (e) { if (n === ed.demande) { ed.analyse = {erreurs: [e.message], alertes: [], differences: []}; seRafraichirEtat(); } }
+    ok();
+  }, immediat ? 0 : 250); });
+}
+function seRafraichirEtat() {
+  // Seuls le pied (état, différences, enregistrement) et les aperçus sont refaits : la saisie en cours garde le focus.
+  const pied = document.querySelector(".std-editeur .se-pied");
+  if (!pied) return;
+  pied.innerHTML = piedEditeurStandard();
+  brancherPiedStandard();
+  seApercus();
+}
+function seEmpiler(entree) { E.stdEd.pile.push(entree); if (E.stdEd.pile.length > 200) E.stdEd.pile.shift(); }
+function seStructure(action) {
+  // Changement de structure (ajout, retrait, déplacement) : l'état précédent est gardé pour « Annuler ».
+  seEmpiler({instantane: JSON.stringify(E.stdEd.p)}); action(E.stdEd.p); vueEditeurStandard(); seAnalyser();
+}
+function brancherEditeurStandard() {
+  const ed = E.stdEd, v = $("#vue"), d = E.standards;
+  const q = s => v.querySelector(s);
+  q("#se-retour").onclick = () => {
+    const sortir = () => { E.stdEd = null; vueStandards(); };
+    if (seModifie()) confirmer("Quitter sans enregistrer ?", "Les modifications de cet écran seront perdues. Le standard reste tel qu'il était.", "Quitter sans enregistrer", sortir);
+    else sortir();
+  };
+  v.querySelectorAll("[data-se-onglet]").forEach(b => b.onclick = () => { ed.onglet = b.dataset.seOnglet; vueEditeurStandard(); if (ed.onglet === "charte" || ed.onglet === "nommage") seAnalyser(true); });
+  v.querySelectorAll("[data-se]").forEach(x => {
+    x.onfocus = () => { if (ed.avant?.chemin !== x.dataset.se) ed.avant = {chemin: x.dataset.se, valeur: JSON.stringify(seChemin(ed.p, x.dataset.se) ?? "")}; };
+    const poser = () => sePoser(ed.p, x.dataset.se, x.value);
+    x.oninput = () => { poser(); seAnalyser(); };
+    x.onchange = () => { poser(); const avant = ed.avant?.chemin === x.dataset.se ? ed.avant.valeur : undefined;
+      if (avant !== undefined && avant !== JSON.stringify(x.value)) { seEmpiler({chemin: x.dataset.se, valeur: JSON.parse(avant)}); ed.avant = {chemin: x.dataset.se, valeur: JSON.stringify(x.value)}; }
+      seAnalyser(); if (x.tagName === "SELECT") vueEditeurStandard(); };
+    x.onkeydown = ev => { if (ev.key === "Enter" && x.tagName === "INPUT") { x.dispatchEvent(new Event("change")); } };
+  });
+  v.querySelectorAll("[data-se-bouger]").forEach(b => b.onclick = () => { const [partie, i, sens] = b.dataset.seBouger.split(":");
+    seStructure(p => { const l = p.charte[partie], a = Number(i), c = a + Number(sens); [l[a], l[c]] = [l[c], l[a]]; }); });
+  v.querySelectorAll("[data-se-retirer]").forEach(b => b.onclick = () => { const [partie, i] = b.dataset.seRetirer.split(":");
+    seStructure(p => p.charte[partie].splice(Number(i), 1)); });
+  v.querySelectorAll("[data-se-ajouter]").forEach(s => s.onchange = () => { const t = s.value; if (!t) return;
+    seStructure(p => p.charte[s.dataset.seAjouter].push(JSON.parse(JSON.stringify(d.charte_meta.neufs[t])))); });
+  const fam = q("#se-familles");
+  if (fam) { fam.onfocus = () => { fam.dataset.avant = JSON.stringify(ed.p); };
+    fam.oninput = () => { const seg = ed.p.charte.equipement.find(s => s.type === "famille_equipement");
+      seg.valeurs = fam.value.split(/\r?\n/).filter(x => x.trim()).map(x => { const [code, libelle, types] = x.split(/;|\t/).map(y => (y || "").trim());
+        return {code: (code || "").toUpperCase(), libelle: libelle || "", types: (types || "").toUpperCase().split(/[ ,;]+/).filter(Boolean)}; });
+      seAnalyser(); };
+    fam.onchange = () => { if (fam.dataset.avant && fam.dataset.avant !== JSON.stringify(ed.p)) seEmpiler({instantane: fam.dataset.avant}); }; }
+  if (q("#se-composeur")) q("#se-composeur").onclick = () => modaleFormatRepere(d, (r, brique) => {
+    const b = (r.bibliotheque.charte || []).find(x => x.ident === brique); fermerModale(); E.standards = {...E.standards, bibliotheque: r.bibliotheque};
+    if (b) { seEmpiler({instantane: JSON.stringify(ed.p)});
+      ed.p.charte = {ouvrage: b.ouvrage, equipement: b.equipement, separateur: b.separateur || "", longueur_max_repere: b.longueur_max_repere || d.charte_meta.longueur_max};
+      ed.p.noms.charte = b.nom; }
+    vueStandards(); seAnalyser(true);
+  }, () => { fermerModale(); }, ed.p.charte);
+  if (q("#se-filtre")) q("#se-filtre").oninput = ev => { ed.filtre = ev.target.value; vueEditeurStandard(); const f = q("#se-filtre") || $("#se-filtre"); f.focus(); f.setSelectionRange(99, 99); };
+  if (q("#se-liste-ajouter")) q("#se-liste-ajouter").onclick = () => {
+    const groupe = "lieux";                       // liste la plus courante ; modifiable dans la ligne ajoutée
+    ed.filtre = ""; seStructure(p => p.listes.push({id: "", groupe, code: "", libelle: "", regroupement: "", supprimer: false}));
+    $(`[data-se="listes.${ed.p.listes.length - 1}.code"]`)?.focus();
+  };
+  v.querySelectorAll("[data-se-supprimer]").forEach(b => b.onclick = () => { const i = Number(b.dataset.seSupprimer), x = ed.p.listes[i];
+    if (!x.id) return seStructure(p => p.listes.splice(i, 1));            // ligne ajoutée ici : retirée sans autre question
+    confirmer(`Supprimer « ${x.code} » de la liste ?`, "Elle ne sera plus proposée après l'enregistrement ; les ouvrages qui l'emploient la gardent.", "Supprimer",
+      () => seStructure(p => { p.listes[i].supprimer = true; })); });
+  v.querySelectorAll("[data-se-retablir]").forEach(b => b.onclick = () => seStructure(p => { p.listes[Number(b.dataset.seRetablir)].supprimer = false; }));
+  brancherPiedStandard();
+  seApercus();
+  if (!ed.analyse) seAnalyser(true);
+}
+function brancherPiedStandard() {
+  const ed = E.stdEd, v = document.querySelector(".std-editeur");
+  if (!ed || !v) return;
+  const q = s => v.querySelector(s);
+  q("#se-quitter").onclick = () => q("#se-retour").click();
+  v.querySelectorAll('input[name="se-mode"]').forEach(r => r.onchange = () => { ed.mode = r.value; vueEditeurStandard(); });
+  if (q("#se-nom")) q("#se-nom").oninput = ev => { ed.nomNouveau = ev.target.value; };
+  if (q("#se-motif")) q("#se-motif").oninput = ev => { ed.motif = ev.target.value; };
+  q("#se-annuler").onclick = () => { const x = ed.pile.pop(); if (!x) return;
+    if (x.instantane) ed.p = JSON.parse(x.instantane); else sePoser(ed.p, x.chemin, x.valeur);
+    vueEditeurStandard(); seAnalyser(true); toast("Dernière modification annulée."); };
+  q("#se-exporter").onclick = () => telecharger("standard&ident=" + encodeURIComponent(ed.ident));
+  q("#se-importer").onclick = () => modaleImportStandard();
+  q("#se-enregistrer").onclick = async () => {
+    await seAnalyser(true);
+    const a = ed.analyse;
+    if (!a || a.erreurs.length || !a.differences.length) return toast(a && a.erreurs.length ? "Corrigez d'abord les erreurs signalées en bas de l'écran." : "Aucun changement à enregistrer.", true);
+    if (ed.mode === "version" && (ed.motif || "").trim().length < 5) { ed.motif = ed.motif || "Modifié dans OGIAS"; }
+    try {
+      const r = await api("/api/standards/action", {action: "appliquer_modifications", empreinte: a.empreinte, confirmer: true,
+                                                    mode: ed.mode, nom: ed.nomNouveau, motif: ed.motif});
+      E.standards = r; E.standardSel = r.ident; E.stdEd = null; vueStandards();
+      toast(`Standard enregistré : ${r.standards.find(s => s.ident === r.ident)?.nom || ""} v${r.standards.find(s => s.ident === r.ident)?.version || ""}. Les ouvrages existants ne changent pas.` + (r.alertes?.length ? " " + r.alertes.join(" ") : ""));
+    } catch (e) { toast(e.message, true); }
+  };
+}
+function seApercus() {
+  const ed = E.stdEd, q = s => document.querySelector(".std-editeur " + s);
+  if (ed.onglet === "charte" && ed.repere) { const z = q("#se-repere");
+    if (z) z.innerHTML = ed.repere.erreur ? `<span class="std-erreur">${esc(ed.repere.erreur)}</span>` : `Repère d'exemple : <b class="mono">${esc(ed.repere.exemple.equipement)}</b> · nom : <span class="mono">${esc(ed.repere.noms?.echange || "")}</span>`; }
+  if (ed.onglet === "nommage" && q("#se-noms")) {
+    api("/api/standards/nommage-apercu", {nommage: ed.p.nommage, charte: ""}).then(r => { const z = $("#se-noms"); if (z) z.innerHTML = r.erreur ? `<span class="std-erreur">${esc(r.erreur)}</span>` : `Exemple : échange <span class="mono">${esc(r.apercu.echange)}</span> · E/S <span class="mono">${esc(r.apercu.es)}</span> · interne <span class="mono">${esc(r.apercu.interne)}</span>`; }).catch(() => {});
+  }
+}
+/* Import d'un classeur de standard : contrôle complet (rien n'est écrit en cas d'erreur, messages par onglet et par
+   ligne), aperçu des différences, application seulement après confirmation explicite. */
+function modaleImportStandard() {
+  const m = ouvrirModale(`<div class="boite-tete"><h2>Importer le fichier modifié (standard)</h2>
+    <p>Classeur exporté depuis OGIAS (« Exporter pour modifier »), puis modifié. Il est entièrement contrôlé et comparé au standard en service : rien n'est enregistré avant « Appliquer ». Une nouvelle version (ou un nouveau standard) est créée ; les ouvrages existants ne changent pas.</p></div>
+    <div class="boite-corps"><div class="v30-file-select"><label for="si-f" class="v30-file-button">Choisir le classeur modifié…</label><input type="file" id="si-f" accept=".xlsx" aria-label="Sélectionner le classeur du standard"><span id="si-nom" role="status" aria-live="polite">Aucun fichier sélectionné</span></div>
+      <div id="si-res" class="si-res"></div><div class="erreur-form" id="si-err"></div></div>
+    <div class="boite-pied"><span class="gauche" id="si-bilan"></span><button data-fermer>Annuler</button><button class="prim" id="si-ok" disabled>Appliquer</button></div>`, true);
+  let analyse = null;
+  const q = s => m.querySelector(s);
+  const ligneErreur = x => { const i = x.indexOf(" : "); return `<li class="c-err">${i > 0 ? `<b>${esc(x.slice(0, i))}</b> : ${esc(x.slice(i + 3))}` : esc(x)}</li>`; };
+  const etatBouton = () => { q("#si-ok").disabled = !analyse || !analyse.integrable || analyse.erreurs.length > 0 || !q("#si-relu")?.checked; };
+  q("#si-f").onchange = async ev => {
+    q("#si-nom").textContent = ev.target.files[0]?.name || "Aucun fichier sélectionné";
+    q("#si-err").textContent = ""; analyse = null; etatBouton();
+    q("#si-res").innerHTML = '<div class="vide">Lecture et contrôle du classeur…</div>';
+    try {
+      analyse = await api("/api/standards/action", {action: "importer_apercu", ...(await lireFichier(ev.target))});
+      const n = {}; analyse.differences.forEach(x => n[x.action] = (n[x.action] || 0) + 1);
+      q("#si-bilan").innerHTML = analyse.erreurs.length ? `<span class="badge b-err">${analyse.erreurs.length} erreur(s) bloquante(s)</span>`
+        : Object.entries(n).map(([k, v]) => `<span class="badge ${(ACTION_DIFF[k] || ["b-n"])[0]}">${v} ${k}(s)</span>`).join(" ") || '<span class="badge b-n">aucune différence</span>';
+      const cible = analyse.nouveau ? `Standard inconnu sur ce poste : il sera créé sous le nom « ${esc(analyse.nom)} ».`
+        : `Standard en service : <b>${esc(analyse.standard.nom)}</b> v${esc(String(analyse.standard.version))}.`;
+      const renomme = !analyse.nouveau && analyse.nom !== analyse.standard.nom;
+      q("#si-res").innerHTML = `<p>${cible}</p>`
+        + (analyse.erreurs.length ? `<div class="bloc"><div class="bloc-tete"><h3>Erreurs bloquantes : rien ne sera enregistré</h3><span class="aide">corrigez le classeur (onglet et ligne indiqués) puis importez-le de nouveau</span></div><ul class="liste-controles">${analyse.erreurs.map(ligneErreur).join("")}</ul></div>` : "")
+        + (analyse.alertes.length ? `<ul class="liste-controles">${analyse.alertes.map(x => `<li class="c-al">${esc(x)}</li>`).join("")}</ul>` : "")
+        + (analyse.erreurs.length ? "" : tableDifferences(analyse.differences))
+        + (analyse.integrable ? `<fieldset class="se-mode"><legend>Enregistrer comme</legend>
+            ${analyse.nouveau ? "" : `<label><input type="radio" name="si-mode" value="version" ${renomme || analyse.exemple ? "" : "checked"}> nouvelle version de « ${esc(analyse.standard.nom)} » (v${analyse.standard.version + 1})</label>`}
+            <label><input type="radio" name="si-mode" value="nouveau" ${analyse.nouveau || renomme || analyse.exemple ? "checked" : ""}> nouveau standard</label></fieldset>
+          <div class="champs"><label for="si-nom-std">Nom du nouveau standard</label><input id="si-nom-std" maxlength="60" value="${esc(analyse.nouveau || renomme ? analyse.nom : analyse.nom + " (copie)")}">
+          <label for="si-motif">Motif de la nouvelle version</label><input id="si-motif" maxlength="200" value="${esc(analyse.motif || "Classeur Excel importé")}"></div>
+          <label class="case"><input type="checkbox" id="si-relu"> J'ai relu les différences ; je confirme leur application.</label>` : "");
+      if (q("#si-relu")) q("#si-relu").onchange = etatBouton;
+      etatBouton();
+    } catch (e) { q("#si-res").innerHTML = ""; q("#si-err").textContent = e.message; }
+  };
+  q("#si-ok").onclick = async () => {
+    const mode = m.querySelector('input[name="si-mode"]:checked')?.value || "nouveau";
+    try {
+      const r = await api("/api/standards/action", {action: "appliquer_modifications", empreinte: analyse.empreinte, confirmer: true, mode,
+                                                    nom: q("#si-nom-std").value, motif: q("#si-motif").value});
+      fermerModale(); E.standards = r; E.standardSel = r.ident; E.stdEd = null; vueStandards();
+      toast("Classeur appliqué : " + (r.standards.find(s => s.ident === r.ident)?.nom || "") + " v" + (r.standards.find(s => s.ident === r.ident)?.version || "") + ". Les ouvrages existants ne changent pas." + (r.alertes?.length ? " " + r.alertes.join(" ") : ""));
+    } catch (e) { q("#si-err").textContent = e.message; }
+  };
 }
 /* Gammes de matériel de l'atelier (22/11) : chaque client a un automate différent. L'atelier déclare une fois la
    gamme (texte de reconnaissance, racks, cartes) ; OGIAS calcule ensuite racks, cartes, nomenclature et contrôles
@@ -1894,12 +2187,13 @@ function modaleNommage(d, agir) {
    blocage confus : le serveur dit ce qui manque et propose de le compléter d'un clic. Rien n'est écrit avant
    « Enregistrer le format » (sauf les listes importées, communes). Aucun ouvrage n'est touché : un ouvrage garde la
    charte copiée à sa création. */
-function modaleFormatRepere(d, apres, annuler) {
+function modaleFormatRepere(d, apres, annuler, chartePartie) {
   const meta = d.charte_meta, chartes = d.bibliotheque.charte || [], modeles = meta.modeles || [];
   const cat = Object.fromEntries((meta.catalogue || []).map(s => [s.type, s]));
   const copie = c => JSON.parse(JSON.stringify({ouvrage: c.ouvrage || [], equipement: c.equipement || [], separateur: c.separateur || "", longueur_max_repere: c.longueur_max_repere || meta.longueur_max}));
   const initial = modeles.find(x => x.ident === "exemple") || modeles[0];
-  let etat = copie(initial ? initial.charte : chartes[0] || {}), listes = null, dernier = null, demande = 0, minuterie, focusApres = "", glisse = null;
+  // Lot O8 : « chartePartie » (facultatif) = format en cours de modification dans l'éditeur de standard.
+  let etat = copie(chartePartie || (initial ? initial.charte : chartes[0] || {})), listes = null, dernier = null, demande = 0, minuterie, focusApres = "", glisse = null;
   const partieDe = type => cat[type].partie === "equipement" ? "equipement" : "ouvrage";
   const nomSeg = s => cat[s.type]?.libelle || s.type;
   const present = type => [...etat.ouvrage, ...etat.equipement].some(s => s.type === type);
@@ -3331,6 +3625,9 @@ function modaleImport(natureInitiale = "inventaire", reprise = null) {
    dans un brouillon (écran, éditeur des modèles ou classeur Excel) ; contrôle, comparaison, publication motivée. */
 const ONGLETS_REF = [["es", "E/S physiques"], ["fonct", "Informations fonctionnelles"], ["regles", "Règles"],
                      ["modeles", "Modèles et lignes"], ["usage", "Utilisation"], ["audit", "Contrôle de conception"]];
+const PRESENCES_REF = ["Obligatoire", "Par défaut", "Option", "Règle"], TYPES_LOGIQUES_REF = ["BOOL", "EBOOL", "INT", "DINT", "REAL"];
+const CHAMPS_SIGNAL_REF = ["information", "type_logique", "unite", "es", "alarme", "presence", "option", "statut", "remarque", "organe",
+                           "source", "logique", "suffixe_es", "libelle_court", "unites_possibles"];
 const presenceBadge = p => `<span class="badge ${p === "Règle" ? "b-al" : p === "Obligatoire" ? "b-ok" : "b-n"}">${esc(p)}</span>`;
 function bandeauReferentiel() {
   const c = E.cycle, b = c.brouillon, enBrouillon = E.ref.source === "brouillon";
@@ -3341,13 +3638,14 @@ function bandeauReferentiel() {
       ${E.ref.nb_modifications?`<div class="sous">${E.ref.nb_modifications} modification(s) depuis la révision publiée</div>`:''}
       ${b.perime ? '<p class="c-err">La révision publiée a changé : recréez le brouillon avant de publier.</p>' : ""}${barreReferentiels()}</div>
     <div class="actions"><button id="rf-voir-pub">Voir la révision publiée</button>
-      <details class="v31-actions-more"><summary>Autres actions</summary><div class="v31-actions-menu"><button id="rf-exp-b">Exporter le brouillon vers Excel</button><button id="rf-imp">Importer un classeur…</button><button class="danger" id="rf-abandon">Supprimer le brouillon</button></div></details>
+      <details class="v31-actions-more"><summary>Autres actions</summary><div class="v31-actions-menu"><button id="rf-exp-b">Exporter pour modifier (Excel)</button><button id="rf-imp">Importer le fichier modifié</button><button class="danger" id="rf-abandon">Supprimer le brouillon</button></div></details>
       <button class="prim" id="rf-pub">Contrôler et publier</button></div></section>`;
   return `<section class="bandeau-ref"><div class="txt"><div class="ligne"><h1>Référentiel métier${nomReferentielBandeau()}</h1>
       <span class="pilule ok">${c.revision ? "Révision R" + String(c.revision).padStart(4, "0") + " publiée" : "Référentiel livré"}</span>
       <span tabindex="0" role="img" aria-label="Informations sur la révision" title="${esc((c.publie_le?c.publie_le+' · ':'')+'Empreinte : '+c.empreinte+' · Toute modification passe par un brouillon.')}">${V31.icon('info',16)}</span></div>
       ${compteurs?`<div class="sous">${compteurs}</div>`:''}${c.incoherence ? `<p class="c-err">${esc(c.incoherence)}</p>` : ""}${barreReferentiels()}</div>
-    <div class="actions"><button id="rf-hist">Historique des révisions</button><button id="rf-exp">Exporter vers Excel</button>
+    <div class="actions"><button id="rf-hist">Historique des révisions</button><button id="rf-exp">Exporter pour modifier (Excel)</button>
+      ${b ? "" : '<button id="rf-imp">Importer le fichier modifié</button>'}
       ${!b && (c.brouillons_supprimes || []).length ? '<button id="rf-recuperer">Récupérer un brouillon supprimé</button>' : ""}
       ${b ? '<button class="prim" id="rf-ouvrir-b">Reprendre le brouillon en cours</button>' : '<button class="prim" id="rf-creer">Modifier : créer un brouillon</button>'}</div></section>`;
 }
@@ -3383,16 +3681,33 @@ function detailTypeReferentiel(t, onglet, ed) {
     <div class="compteurs-ref"><span><b>${t.es.length}</b> E/S physiques</span><span><b>${nbF}</b> informations</span><span><b>${t.regles.length}</b> règles</span><span><b>${t.modeles.length}</b> modèles</span></div></div>
     <nav class="onglets-ref" aria-label="Vues du type">${ONGLETS_REF.map(([k, n]) => `<button type="button" data-o="${k}" class="${k === onglet ? "on" : ""}">${n}${k === "audit" && t.audit.length ? ` <span class="badge b-al">${t.audit.length}</span>` : ""}</button>`).join("")}</nav>`;
   const marque = s => s.modifie ? ' class="modifie"' : "";
-  const actionSig = s => ed ? `<td class="act"><button class="lien rf-sig" data-id="${esc(s.id)}">Modifier</button><button class="lien danger rf-sig-sup" data-id="${esc(s.id)}">Supprimer</button></td>` : "";
+  const actionSig = s => ed ? `<td class="act"><button class="lien rf-sig" data-id="${esc(s.id)}">Détails…</button><button class="lien danger rf-sig-sup" data-id="${esc(s.id)}">Supprimer</button></td>` : "";
   let corps = "";
-  if (onglet === "es") corps = `<div class="bloc"><table data-o-tableau><thead><tr><th>Identifiant</th><th>Nature</th><th>Information</th><th>Présence</th><th>Type</th><th>Paramètres d'installation</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>
-      ${t.es.map(s => `<tr${marque(s)}><td class="mono">${esc(s.id)}</td><td><span class="tag p-${esc(s.es)}">${esc(s.es)}</span></td><td>${esc(s.information)}${s.famille !== "ES" ? ` <span class="aide">· contact câblé porté par ${esc(s.famille)}_${esc(s.code)}</span>` : ""}</td>
-        <td>${presenceBadge(s.presence)}${s.option ? ` <small>${esc(s.option)}</small>` : ""}</td><td>${esc(s.type_logique)}</td><td class="aide">dans la fiche de l'équipement</td>${actionSig(s)}</tr>`).join("") || '<tr><td colspan="7" class="vide">Aucune E/S physique déclarée pour ce type.</td></tr>'}</tbody></table>
-      ${ed ? '<div class="pied-bloc"><button id="rf-add-es">+ Ajouter une E/S physique</button></div>' : ""}</div>`;
-  if (onglet === "fonct") corps = `<div class="bloc"><table data-o-tableau><thead><tr><th>Information</th><th>Famille</th><th>Libellé</th><th>Présence</th><th>Source</th><th>Logique à programmer</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>
-      ${t.fonctionnelles.filter(s => s.famille !== "ES").map(s => `<tr${marque(s)}><td class="mono">${esc(s.famille)}_${esc(s.code)}</td><td><span class="role">${esc(s.famille)}</span></td><td>${esc(s.information)}${s.alarme ? ' <span class="tag">alarme</span>' : ""}</td>
-        <td>${presenceBadge(s.presence)}${s.option ? ` <small>${esc(s.option)}</small>` : ""}</td><td class="mono">${esc(s.source || (s.es && s.es !== "Interne" ? "câblée (" + s.es + ")" : "—"))}</td><td class="justif">${esc(s.logique || "")}</td>${actionSig(s)}</tr>`).join("")}</tbody></table>
-      ${ed ? '<div class="pied-bloc"><button id="rf-add-f">+ Ajouter une information</button></div>' : ""}</div>`;
+  // Lot O8 : dans le brouillon, les cellules courantes se modifient en place (enregistrement à la sortie de la cellule,
+  // « Annuler la dernière modification »), une ligne d'ajout en bas du tableau, un filtre des lignes.
+  const choixRef = (s, champ, liste, vide) => { const v = s[champ] || "", l = [...new Set([...(vide ? [""] : []), ...liste, ...(v ? [v] : [])])];
+    return `<select class="rf-cell" data-sig="${esc(s.id)}" data-champ="${champ}" aria-label="${esc(champ)} ${esc(s.id)}">${l.map(x => `<option value="${esc(x)}" ${x === v ? "selected" : ""}>${esc(x || "—")}</option>`).join("")}</select>`; };
+  const texteRef = (s, champ, large) => large
+    ? `<textarea class="rf-cell" rows="2" data-sig="${esc(s.id)}" data-champ="${champ}" aria-label="${esc(champ)} ${esc(s.id)}">${esc(s[champ] || "")}</textarea>`
+    : `<input class="rf-cell" data-sig="${esc(s.id)}" data-champ="${champ}" value="${esc(s[champ] || "")}" aria-label="${esc(champ)} ${esc(s.id)}">`;
+  const presence = s => ed ? choixRef(s, "presence", PRESENCES_REF) : `${presenceBadge(s.presence)}${s.option ? ` <small>${esc(s.option)}</small>` : ""}`;
+  const option = s => ed ? ` ${choixRef(s, "option", t.options, true)}` : "";
+  const filtreLignes = `<div class="bloc-tete rf-outils-table"><input type="search" class="rf-filtre-lignes" value="${esc(E.refFiltreLignes || "")}" placeholder="Filtrer les lignes…" aria-label="Filtrer les lignes du tableau">
+      ${ed ? `<span class="aide">Cliquez dans une cellule pour la modifier ; elle est enregistrée dans le brouillon en la quittant.</span>
+      <button type="button" id="rf-annuler" ${(E.refAnnuler || []).length ? "" : "disabled"}>Annuler la dernière modification</button>` : ""}</div>`;
+  const ajoutLigne = familles => ed ? `<tfoot><tr class="rf-nouvelle"><td>${familles.length > 1 ? `<select id="rf-n-fam" aria-label="Famille du nouveau signal">${familles.map(f => `<option>${f}</option>`).join("")}</select>` : `<span class="mono">${familles[0]}_</span>`}
+      <input id="rf-n-code" class="mono rf-court" placeholder="CODE" maxlength="20" aria-label="Code du nouveau signal"></td>
+      <td colspan="${onglet === "es" ? 2 : 3}"><input id="rf-n-info" placeholder="Information (ex. Défaut d'alimentation)" aria-label="Information du nouveau signal"></td>
+      <td colspan="${onglet === "es" ? 3 : 2}">${onglet === "es" ? `<select id="rf-n-es" aria-label="Nature de la nouvelle E/S">${["ET", "ST", "EA", "SA"].map(x => `<option>${x}</option>`).join("")}</select>` : ""}
+      <button type="button" class="prim" id="rf-n-ok">+ Ajouter la ligne</button></td><td></td></tr></tfoot>` : "";
+  if (onglet === "es") corps = `<div class="bloc">${filtreLignes}<table data-o-tableau class="rf-table${ed ? " rf-editable" : ""}"><thead><tr><th>Identifiant</th><th>Nature</th><th>Information</th><th>Présence</th><th>Type</th><th>Paramètres d'installation</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>
+      ${t.es.map(s => `<tr${marque(s)}><td class="mono">${esc(s.id)}</td><td><span class="tag p-${esc(s.es)}">${esc(s.es)}</span></td><td>${ed ? texteRef(s, "information") : esc(s.information)}${s.famille !== "ES" ? ` <span class="aide">· contact câblé porté par ${esc(s.famille)}_${esc(s.code)}</span>` : ""}</td>
+        <td>${presence(s)}${option(s)}</td><td>${ed ? choixRef(s, "type_logique", TYPES_LOGIQUES_REF) : esc(s.type_logique)}</td><td class="aide">dans la fiche de l'équipement</td>${actionSig(s)}</tr>`).join("") || '<tr><td colspan="7" class="vide">Aucune E/S physique déclarée pour ce type.</td></tr>'}</tbody>${ajoutLigne(["ES"])}</table>
+      ${ed ? '<div class="pied-bloc"><button id="rf-add-es">Ajout détaillé…</button></div>' : ""}</div>`;
+  if (onglet === "fonct") corps = `<div class="bloc">${filtreLignes}<table data-o-tableau class="rf-table${ed ? " rf-editable" : ""}"><thead><tr><th>Information</th><th>Famille</th><th>Libellé</th><th>Présence</th><th>Source</th><th>Logique à programmer</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>
+      ${t.fonctionnelles.filter(s => s.famille !== "ES").map(s => `<tr${marque(s)}><td class="mono">${esc(s.famille)}_${esc(s.code)}</td><td><span class="role">${esc(s.famille)}</span></td><td>${ed ? texteRef(s, "information") : esc(s.information)}${s.alarme ? ' <span class="tag">alarme</span>' : ""}</td>
+        <td>${presence(s)}${option(s)}</td><td class="mono">${esc(s.source || (s.es && s.es !== "Interne" ? "câblée (" + s.es + ")" : "—"))}</td><td class="justif">${ed ? texteRef(s, "logique", true) : esc(s.logique || "")}</td>${actionSig(s)}</tr>`).join("")}</tbody>${ajoutLigne(["TS", "TM", "TC", "TR", "RTR", "CP"])}</table>
+      ${ed ? '<div class="pied-bloc"><button id="rf-add-f">Ajout détaillé…</button></div>' : ""}</div>`;
   if (onglet === "regles") corps = `${t.regles.map(g => `<div class="bloc regle${g.modifie ? " modifie" : ""}"><div class="ligne"><b class="mono">${esc(g.id)}</b><span>${esc(g.libelle || "")}</span>
       <span class="badge ${g.mode === "auto" ? "b-ok" : "b-al"}">${g.mode === "auto" ? "automatique" : "proposition, à décider par équipement"}</span>
       ${ed && g.type !== "*" ? `<span class="droite"><button class="lien rf-reg" data-id="${esc(g.id)}">Modifier</button><button class="lien danger rf-reg-sup" data-id="${esc(g.id)}">Supprimer</button></span>` : ""}</div>
@@ -3439,14 +3754,21 @@ function brancherReferentiel(t, ed) {
   on("#rf-hist", () => { E.refEcran = "historique"; vueReferentiel(); });
   on("#rf-pub", () => { E.refEcran = "publication"; vueReferentiel(); });
   rubanReferentiel();
+  filtrerLignesReferentiel();
+  const fl = v.querySelector(".rf-filtre-lignes");
+  if (fl) fl.oninput = () => { E.refFiltreLignes = fl.value; filtrerLignesReferentiel(); };
+  if (!ed) E.refAnnuler = [];                       // la pile d'annulation ne vaut que pour le brouillon affiché
   if (!t || !ed) return;
   on("#rf-type-mod", () => modaleTypeCatalogue(t));
   on("#rf-type-archive", () => confirmer(t.archive?'Réactiver ce type ?':'Archiver ce type ?',
     'Les ouvrages existants conservent leurs données. Le changement reste dans le brouillon jusqu’à sa publication.',
     t.archive?'Réactiver':'Archiver',()=>editionModeles({action:'archiver_type',code:t.code,archive:!t.archive},'Statut du type enregistré dans le brouillon.')));
   v.querySelectorAll(".rf-sig").forEach(b => b.onclick = () => modaleSignalRef(t, [...t.es, ...t.fonctionnelles].find(s => s.id === b.dataset.id)));
-  v.querySelectorAll(".rf-sig-sup").forEach(b => b.onclick = () => confirmer(`Supprimer ${b.dataset.id} ?`, "Les ouvrages existants ne sont pas modifiés ; seuls les nouveaux l'ignoreront après publication.", "Supprimer",
-    () => actionRef({action: "editer", modification: "supprimer_signal", cible: b.dataset.id}, "Signal supprimé du brouillon.")));
+  v.querySelectorAll(".rf-sig-sup").forEach(b => b.onclick = () => confirmer(`Supprimer ${b.dataset.id} ?`, "Les ouvrages existants ne sont pas modifiés ; seuls les nouveaux l'ignoreront après publication. « Annuler la dernière modification » le rétablit.", "Supprimer",
+    async () => { const sig = [...t.es, ...t.fonctionnelles].find(s => s.id === b.dataset.id);
+      if (await editionEnPlace({action: "editer", modification: "supprimer_signal", cible: b.dataset.id}, `${b.dataset.id} supprimé du brouillon.`))
+        refEmpiler({quoi: "suppression", signal: sig}); }));
+  brancherEditionEnPlace(t);
   on("#rf-add-es", () => modaleSignalRef(t, null, "ES"));
   on("#rf-add-f", () => modaleSignalRef(t, null, "TS"));
   v.querySelectorAll(".rf-reg").forEach(b => b.onclick = () => modaleRegleRef(t, t.regles.find(g => g.id === b.dataset.id)));
@@ -3472,6 +3794,64 @@ function brancherReferentiel(t, ed) {
     modaleLigne(E.ref.roles, E.ref.formats, l, "", champs => editionModeles({action: "modifier_ligne", nom: b.dataset.n, id: l.id, champs}, "Ligne modifiée dans le brouillon.")); });
   v.querySelectorAll(".rf-lsup").forEach(b => b.onclick = () => editionModeles({action: "supprimer_lignes", nom: b.dataset.n, ids: [b.dataset.id]}, "Ligne supprimée du brouillon."));
   on("#rf-madd", () => modaleSaisie(`Nouveau modèle pour ${t.code}`, "Nom du modèle", "", nom => editionModeles({action: "creer_modele", type: t.code, nom, depuis_catalogue: true}, "Modèle créé dans le brouillon.")));
+}
+/* Lot O8 : édition en place du référentiel (brouillon). Chaque cellule s'enregistre dans le brouillon en la quittant
+   (même modification « editer » que la fenêtre « Détails… »), l'ancienne valeur rejoint la pile d'annulation ; le
+   focus et le défilement sont rendus après le nouveau rendu. Rien n'est publié : la publication reste motivée. */
+function refEmpiler(x) { (E.refAnnuler = E.refAnnuler || []).push(x); if (E.refAnnuler.length > 100) E.refAnnuler.shift(); }
+function filtrerLignesReferentiel() {
+  const q = (E.refFiltreLignes || "").trim().toLowerCase();
+  document.querySelectorAll("#vue .rf-table tbody tr").forEach(tr => {
+    const texte = (tr.textContent + " " + [...tr.querySelectorAll("input,textarea,select")].map(x => x.value).join(" ")).toLowerCase();
+    tr.hidden = !!q && !texte.includes(q);
+  });
+}
+async function editionEnPlace(corps, message) {
+  const a = document.activeElement, cle = a && a.dataset && a.dataset.sig ? [a.dataset.sig, a.dataset.champ] : a && a.id ? ["#", a.id] : null;
+  const defile = window.scrollY;
+  try { await api("/api/referentiel/cycle/action", corps); }
+  catch (e) { toast(e.message, true); await chargerReferentiel(); vueReferentiel(); return false; }
+  await chargerReferentiel(); vueReferentiel(); window.scrollTo(0, defile);
+  const x = !cle ? null : cle[0] === "#" ? document.getElementById(cle[1]) : document.querySelector(`#vue [data-sig="${CSS.escape(cle[0])}"][data-champ="${cle[1]}"]`);
+  if (x) x.focus();
+  if (message) toast(message);
+  return true;
+}
+function brancherEditionEnPlace(t) {
+  const v = $("#vue");
+  v.querySelectorAll(".rf-cell").forEach(x => {
+    const avant = x.value;
+    x.onchange = async () => {
+      const champs = {[x.dataset.champ]: x.value};
+      if (await editionEnPlace({action: "editer", modification: "modifier_signal", cible: x.dataset.sig, champs}))
+        refEmpiler({quoi: "modification", cible: x.dataset.sig, champ: x.dataset.champ, valeur: avant});
+    };
+    x.onkeydown = ev => { if (ev.key === "Escape") { x.value = avant; x.blur(); }
+      if (ev.key === "Enter" && x.tagName === "INPUT") x.blur(); };
+  });
+  const ajouter = async () => {
+    const code = (v.querySelector("#rf-n-code").value || "").trim().toUpperCase(), information = (v.querySelector("#rf-n-info").value || "").trim();
+    if (!code) { toast("Indiquez le code du nouveau signal (ex. DEFALIM).", true); v.querySelector("#rf-n-code").focus(); return; }
+    const famille = v.querySelector("#rf-n-fam")?.value || "ES";
+    const champs = {type: t.code, famille, code, information, ...(famille === "ES" ? {es: v.querySelector("#rf-n-es").value} : {es: "Interne"})};
+    if (await editionEnPlace({action: "editer", modification: "ajouter_signal", champs}, `${t.code}.${famille}_${code} ajouté au brouillon.`)) {
+      refEmpiler({quoi: "ajout", cible: `${t.code}.${famille}_${code}`});
+      $("#rf-n-code")?.focus();
+    }
+  };
+  if (v.querySelector("#rf-n-ok")) {
+    v.querySelector("#rf-n-ok").onclick = ajouter;
+    ["#rf-n-code", "#rf-n-info"].forEach(id => v.querySelector(id).onkeydown = ev => { if (ev.key === "Enter") ajouter(); });
+  }
+  const annuler = v.querySelector("#rf-annuler");
+  if (annuler) annuler.onclick = async () => {
+    const x = (E.refAnnuler || []).pop(); if (!x) return;
+    const corps = x.quoi === "modification" ? {action: "editer", modification: "modifier_signal", cible: x.cible, champs: {[x.champ]: x.valeur}}
+      : x.quoi === "ajout" ? {action: "editer", modification: "supprimer_signal", cible: x.cible}
+      : {action: "editer", modification: "ajouter_signal", champs: {type: x.signal.type, famille: x.signal.famille, code: x.signal.code,
+          ...Object.fromEntries(CHAMPS_SIGNAL_REF.filter(k => x.signal[k] !== undefined).map(k => [k, x.signal[k]]))}};
+    if (!await editionEnPlace(corps, "Dernière modification annulée.")) E.refAnnuler.push(x);
+  };
 }
 function modaleSignalRef(t, s, famille) {
   const nouveau = !s, opt = t.options;
@@ -3551,12 +3931,12 @@ function rubanReferentiel() {
   const id = x => document.getElementById(x);
   const groupes = E.ref.source === "brouillon"
     ? [{nom: "Brouillon", commandes: [{el: id("rf-pub"), icone: "valider", grand: true}, {el: id("rf-voir-pub"), icone: "referentiel", grand: true},
-        {el: id("rf-imp"), icone: "importer", libelle: "Importer un classeur…"}, {el: id("rf-exp-b"), icone: "importer", libelle: "Exporter vers Excel"},
+        {el: id("rf-exp-b"), icone: "importer", libelle: "Exporter pour modifier (Excel)"}, {el: id("rf-imp"), icone: "importer", libelle: "Importer le fichier modifié"},
         {el: id("rf-abandon"), icone: "supprimer", libelle: "Supprimer le brouillon"}]}]
     : [{nom: "Révision", commandes: [{el: id("rf-creer"), icone: "modifier", grand: true, libelle: "Modifier (brouillon)"}, {el: id("rf-ouvrir-b"), icone: "modifier", grand: true, libelle: "Reprendre le brouillon"},
-        {el: id("rf-recuperer"), icone: "importer"}]},
+        {el: id("rf-imp"), icone: "importer", libelle: "Importer le fichier modifié"}, {el: id("rf-recuperer"), icone: "importer"}]},
        {nom: "Consultation", commandes: [{el: id("rf-hist"), icone: "referentiel", grand: true, libelle: "Historique"},
-        {el: id("rf-exp"), icone: "importer", grand: true, libelle: "Exporter vers Excel"}]}];
+        {el: id("rf-exp"), icone: "importer", grand: true, libelle: "Exporter pour modifier (Excel)"}]}];
   groupes.push({nom: "Référentiels", commandes: [{el: id("rc-gerer"), icone: "referentiel", libelle: "Gérer les référentiels"}]});
   Coque.ruban(groupes.map(g => ({...g, commandes: g.commandes.filter(c => c.el)})).filter(g => g.commandes.length));
   document.querySelectorAll("#vue .bandeau-ref .v31-actions-more").forEach(x => { if (!x.querySelector("button")) x.remove(); });
@@ -4396,9 +4776,10 @@ function rubanMateriel() {
 }
 /* Import du référentiel depuis Excel : contrôle, aperçu des différences, application avec motif. */
 function modaleImportReferentiel() {
-  const m = ouvrirModale(`<div class="boite-tete"><h2>Importer un classeur dans le brouillon</h2>
-    <p>Classeur exporté depuis OGIAS puis modifié. Il est contrôlé et comparé au brouillon : rien n'est modifié avant
-    « Intégrer au brouillon ». La révision publiée et les ouvrages ne changent qu'à la publication.</p></div>
+  const m = ouvrirModale(`<div class="boite-tete"><h2>Importer le fichier modifié (référentiel)</h2>
+    <p>Classeur exporté depuis OGIAS (« Exporter pour modifier »), puis modifié. Il est entièrement contrôlé (onglet et
+    ligne de chaque erreur) et comparé : rien n'est modifié avant « Intégrer au brouillon ». S'il n'y a pas de brouillon,
+    il est créé à ce moment-là. La révision publiée et les ouvrages ne changent qu'à la publication.</p></div>
     <div class="boite-corps"><div class="v30-file-select"><label for="rx-f" class="v30-file-button">Choisir un classeur Excel…</label><input type="file" id="rx-f" accept=".xlsx" aria-label="Sélectionner un classeur Excel"><span id="rx-file-name" role="status" aria-live="polite">Aucun fichier sélectionné</span></div><div id="rx-res" style="margin-top:14px"></div><div class="erreur-form" id="m-err"></div></div>
     <div class="boite-pied"><span class="gauche" id="rx-bilan"></span><button data-fermer>Annuler</button><button class="prim" id="m-ok" disabled>Intégrer au brouillon</button></div>`, true);
   let analyse = null;
@@ -4413,6 +4794,7 @@ function modaleImportReferentiel() {
         : Object.entries(n).map(([k, v]) => `<span class="badge ${(ACTION_DIFF[k] || ["b-n"])[0]}">${v} ${k}(s)</span>`).join(" ") || '<span class="badge b-n">aucune différence</span>';
       m.querySelector("#rx-res").innerHTML = (analyse.erreurs.length ? `<div class="bloc"><div class="bloc-tete"><h3>Erreurs bloquantes</h3><span class="aide">corrigez le classeur puis réimportez-le</span></div><ul class="liste-controles">${analyse.erreurs.map(x => `<li class="c-err">${esc(x)}</li>`).join("")}</ul></div>` : "")
         + (analyse.alertes.length ? `<ul class="liste-controles">${analyse.alertes.map(x => `<li class="c-al">${esc(x)}</li>`).join("")}</ul>` : "")
+        + (analyse.brouillon_cree && !analyse.erreurs.length ? `<p class="aide">Comparé à la révision publiée : un brouillon sera créé à l'intégration.</p>` : "")
         + ((analyse.erreurs_brouillon || []).length ? `<div class="avert">Après intégration, le brouillon aura ${analyse.erreurs_brouillon.length} erreur(s) à corriger avant validation (ex. ${esc(analyse.erreurs_brouillon[0])}).</div>` : "")
         + (analyse.erreurs.length ? "" : tableDifferences(analyse.differences));
       m.querySelector("#m-ok").disabled = !analyse.integrable || analyse.erreurs.length > 0;
@@ -4420,7 +4802,7 @@ function modaleImportReferentiel() {
   };
   m.querySelector("#m-ok").onclick = async () => {
     try { await api("/api/referentiel/cycle/action", {action: "importer_appliquer", empreinte: analyse.empreinte});
-      fermerModale(); toast("Classeur intégré au brouillon : contrôlez puis publiez."); await chargerReferentiel(); vueReferentiel(); }
+      fermerModale(); E.refSource = ""; E.refAnnuler = []; toast("Classeur intégré au brouillon : contrôlez puis publiez."); await chargerReferentiel(); vueReferentiel(); }
     catch (e) { m.querySelector("#m-err").textContent = e.message; }
   };
 }
