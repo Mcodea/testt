@@ -2589,6 +2589,15 @@ class Application:
             segment = nommage_champs()[champ]
             self._refuser_en_tete(c, self._nommage_cible(d), segment, valeur.upper(),
                                   getattr(self.s.ouvrage, champ))
+        o = self.s.ouvrage
+        if champ == "lieu" and valeur.upper() != (o.lieu or ""):
+            # Lot O6 (décision du 09/12) : le lieu est aligné sur les segments de charte : confirmation si l'ouvrage a
+            # des équipements (les repères changent) et unicité d'un ouvrage créé.
+            if o.equipements and not d.get("confirmer_changement"):
+                raise RegleMetier("Le changement du lieu modifie les repères : confirmation requise.")
+            cree = not (self.creation_en_attente or o.statut == "Brouillon")
+            if valeur and cree and o.code_ouvrage:
+                self._controler_unicite(c, valeur.upper(), o.code_ouvrage, o.numero_ouvrage, o.segments or {})
         self.s.prendre_avertissements_selection()
         with self._politique_differee_en_conception():
             self.s.definir(champ, valeur)

@@ -486,3 +486,11 @@ existant modifié, supprimé ou ignoré.
 Restes : la longueur d'un nom produite par une charte longue reste signalée (R-NOM-01, export Control Expert), pas
 refusée au standard (décision du lot O2). Le texte `.$$t` TOPKAPI reste écrit sur 60 caractères au plus (signalé).
 
+
+## 11. Lot O6 : décisions du 09/12/2026
+
+- Liste des 227 mots réservés (§ 10.6) : validée telle quelle par l'utilisateur.
+- Un code commençant par un chiffre reste refusé pour tous les standards dès qu'un standard actif place ce segment en
+  tête du nom (refus strict des listes communes).
+- Le lieu de `/api/definir` est aligné sur les segments de la charte : confirmation si l'ouvrage a des équipements et
+  contrôle d'unicité d'un ouvrage créé (`tests/test_ouverture_o6.py`).
