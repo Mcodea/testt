@@ -8,6 +8,14 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Composeur du format du repère sur un seul écran, lot O7 (09/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 12) : le
+  parcours en quatre étapes est remplacé par un écran unique, inspiré des codifications usuelles (KKS, AKZ, ISA-88,
+  ISA-5.1, IEC 81346). Grand aperçu du repère en haut, segments colorés avec leur légende, repère d'un équipement
+  d'exemple et nom de variable obtenu, recalculé par le serveur à chaque clic ; cinq modèles prêts à l'emploi (simple,
+  site, exemple OGIAS, sous-ensemble, site + unité + fonction) ; segments en pastilles (glisser-déposer ou flèches,
+  longueur « − / + », ajout par liste), séparateur en boutons ; format incomplet signalé en orangé avec « Compléter
+  automatiquement » ; réglages avancés repliés ; enregistrement en un clic. Validation, catalogue, règles de nommage,
+  plafonds, unicité et fichiers inchangés (empreintes O1/O2 identiques). Manuel et capture mis à jour.
 - **Lieu de `/api/definir` aligné sur les segments (09/12/2026)** : confirmation si l'ouvrage a des équipements et
   contrôle d'unicité d'un ouvrage créé (`docs/AUDIT_OUVERTURE.md` § 11).
 - **Outil ouvert, lot O5 (09/12/2026)** (`docs/AUDIT_OUVERTURE.md` § 10) : finitions décidées le 09/12. Une valeur de

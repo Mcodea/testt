@@ -299,7 +299,7 @@ charte (règle du 19/11 inchangée) ; changer un segment d'un ouvrage équipé d
 ### 8.5 Interface
 
 Outils › Standards › « Nouveau standard… » › « Composer le format du repère… » (aussi « Nouvelle charte de
-nommage… ») : parcours en quatre étapes — segments (catalogue complet, cases à cocher, partir d'une charte existante
+nommage… ») : parcours en quatre étapes (remplacé au lot O7 par un composeur sur un seul écran, § 12) — segments (catalogue complet, cases à cocher, partir d'une charte existante
 ou d'un format vide), ordre et longueurs (flèches, longueur, caractères, liste ou saisie, séparateur, longueur
 maximale), listes de valeurs (aperçu des listes, import collé, table des familles), aperçu et enregistrement (nom,
 bilan des contrôles). Aperçu contrôlé par le serveur à chaque changement. À l'enregistrement, le format est retenu dans
@@ -494,3 +494,76 @@ refusée au standard (décision du lot O2). Le texte `.$$t` TOPKAPI reste écrit
   tête du nom (refus strict des listes communes).
 - Le lieu de `/api/definir` est aligné sur les segments de la charte : confirmation si l'ouvrage a des équipements et
   contrôle d'unicité d'un ouvrage créé (`tests/test_ouverture_o6.py`).
+
+## 12. Lot O7 réalisé (09/12/2026) : composeur du format du repère sur un seul écran
+
+Retour de l'utilisateur après essai sous Windows : le parcours en quatre étapes (deux colonnes de cases à cocher) était
+« une usine à gaz, illisible pour un opérateur » ; l'aperçu devait être EN TEMPS RÉEL et EN GRAND.
+
+### 12.1 Pratiques de codification consultées (recherche du 09/12/2026)
+
+| Pratique | Structure retenue | Ce que nous en retenons |
+|---|---|---|
+| KKS (VGB, centrales ; « Kraftwerk-Kennzeichensystem ») | niveaux 0 à 3 : installation → système → unité d'équipement → composant, de gauche à droite du plus grand au plus petit | lecture par niveaux, du lieu vers l'équipement ; longueur exacte de chaque niveau |
+| AKZ (Anlagenkennzeichnung, SIMATIC PCS 7 / COMOS) | hiérarchie technologique en dossiers imbriqués ; un niveau désigné « zone » | le repère suit la hiérarchie de l'installation ; noms bornés en longueur |
+| ISA-88 / IEC 61512 (modèle physique) | entreprise → site → zone → cellule de procédé → unité → module d'équipement → module de commande | segments « site », « zone », « unité » du catalogue ; un modèle « site + unité + fonction + équipement » |
+| ISA-5.1 (instrumentation) | [zone]-lettres de fonction-numéro de boucle-[suffixe], ex. 12-FC-135A ; tirets facultatifs | préfixe de zone facultatif, code de fonction puis numéro ; séparateur au choix (le tiret reste interdit dans un nom de variable, § 9.3) |
+| ISO/IEC 81346 (ex-IEC 61346) | aspects préfixés : fonction « = », produit « - », emplacement « + », type « % » (2022) | un repère combine où (emplacement) et quoi (fonction, produit) ; OGIAS n'emploie pas les signes préfixes (interdits dans les noms) |
+| Repérage des ouvrages d'eau (SANDRE, pratique des exploitants) | station / site → ouvrage (réservoir, poste…) → équipement | modèles « site + type + numéro » et « lieu + type + numéro » |
+| Schneider (Control Expert, EcoStruxure) | aucune convention de repère imposée trouvée pour PES ; identifiants IEC 61131-3 | rien de plus que les règles d'identifiant déjà appliquées (§ 9.3) |
+
+Sources : VGB/KKS, présentations publiques du KKS (documents de projet, non normatifs) ; Siemens SCE « PCS 7 Plant
+hierarchy » (supports de formation V7 à V9) ; ISA-88 (Wikipédia et résumés Yokogawa) ; ANSI/ISA-5.1-2024 (résumés
+ANSI, control.com) ; IEC 81346-1 éd. 2 (2022, sommaires IEC/VDE/DIN) ; SANDRE, référentiel des systèmes de traitement
+des eaux usées. Les textes normatifs complets n'ont pas été consultés : à vérifier avant d'en faire une norme client.
+Ce que nous en retenons : 1) un repère se lit par NIVEAUX, du plus grand au plus petit (site → unité → fonction →
+équipement → numéro) ; 2) chaque bureau d'études part d'un MODÈLE connu qu'il ajuste ; 3) la légende de chaque niveau
+doit être visible ; 4) la longueur de chaque niveau est fixe.
+
+### 12.2 Composeur sur un seul écran (`sorep_web/static/app.js`, `modaleFormatRepere`)
+
+- En haut, toujours visible (collé en haut de la fenêtre sur un écran de bureau) : GRAND aperçu du repère, segments
+  séparés et colorés (repère de l'ouvrage / suite pour un équipement), légende courte sous chacun (« Site · Unité ·
+  Fonction · N° ouvrage… »), séparateur affiché, jauge « n / 32 caractères » ; puis le repère de l'ouvrage, celui de
+  l'équipement d'exemple (« pompe n° 1 ») et le nom de variable obtenu avec le nommage d'exemple. Recalculé par le
+  serveur à CHAQUE clic (et 80 ms après une frappe), sans bouton ; seule la dernière réponse s'affiche.
+- Modèles en un clic (`charte.MODELES`) : « Simple : type + numéro » (RV01PM01), « Site + type + numéro »
+  (USI_RV_01_PM01), « Exemple OGIAS » (XTSTRV01PM01), « Lieu + type + numéro + sous-ensemble » (XTSTRV0100PM01),
+  « Site + unité + fonction + équipement (type KKS / ISA-88) » (USI_12_POM_01_PM_001) ; le modèle reconnu est marqué.
+  « Ou reprendre un format de la bibliothèque » reste possible.
+- Segments en pastilles, une rangée pour l'ouvrage, une pour l'équipement : glisser-déposer ou flèches ← →, « − » /
+  « + » pour la longueur, croix pour retirer, liste « + Ajouter un segment… » (segments absents, texte fixe) ;
+  séparateur en boutons (aucun, « _ », « - », « . » avec la mention « interdit dans les noms »).
+- Format incomplet : message orangé « Format à compléter » (le message de validation, inchangé) et bouton « Compléter
+  automatiquement : ajouter le code et le numéro d'équipement (ex. PM01) » (`charte.completer`) ; plus aucun refus
+  rouge pendant la composition. Format complet : « prêt à enregistrer » et, repliés, contrôles réussis et description.
+- Réglages avancés repliés : longueur maximale, caractères et origine (liste / saisie) de chaque segment, listes de
+  valeurs (import collé), table des familles (ouverte d'elle-même quand elle est vide).
+- Pied : nom du format et « Enregistrer le format » (un clic ; un refus du serveur s'affiche dans la fenêtre).
+- Thèmes clair et sombre, largeur de bureau (1440) et étroite (390, aperçu non collé, pastilles et tableau repliés) :
+  vérifiés par captures Playwright à l'échelle 2 ; seuls les jetons de couleur existants sont employés.
+
+### 12.3 Une seule source de vérité (`genvar/charte.py`, `sorep_web/serveur.py`)
+
+Ajouts sans effet sur l'existant : `COURTS` (légendes), `EXEMPLE_LIBELLE`, `MODELES` / `modeles()` / `modele_de()`,
+`segment_neuf()` (réglages par défaut d'un segment ajouté, transmis à l'interface par `charte_meta.neufs`),
+`decomposer()` (segments du grand aperçu, même pour un format incomplet : « ? » pour un segment mal réglé),
+`completer()` (complétion proposée, jamais appliquée sans clic). `/api/standards/charte-apercu` garde ses clés et
+ajoute `partiel`, `exemple_libelle`, `noms`, `avis_noms` (refus qu'aurait un standard avec le nommage d'exemple, dit
+d'avance), `modele` ; en cas de refus, `partiel` et `completer`. `charte.controler`, le catalogue, les règles R-NOM-*,
+les plafonds 32/60, l'unicité et les fichiers sont inchangés ; empreintes O1/O2 identiques
+(`tests/test_ouverture_o7.py`).
+
+### 12.4 Tests et restes
+
+`tests/test_ouverture_o7.py` (modèles valides et reconnus, segments neufs, aperçu partiel, complétion, réponses du
+serveur, interface sans règle recopiée, jetons, empreintes O1/O2). `tests_web/test_format_repere.py` : même format et
+même résultat qu'au lot O3 composés sur un seul écran, plus deux essais (aperçu changé à chaque clic : modèle,
+longueur, flèche, séparateur, glisser-déposer, retrait ; chaque modèle appliqué, complétion automatique, nom manquant,
+enregistrement). Adaptés (gestes seulement, mêmes attentes) : `test_format_repere.test_composer_le_format_puis_creer_un_ouvrage`
+et `test_coque_bureau.test_charte_de_nommage_construite_dans_ogias` (le parcours en quatre étapes n'existe plus). Aucun
+test supprimé ni ignoré. Manuel : capture `12_format_repere.png` refaite (modèle « site + unité + fonction »).
+
+Restes : le glisser-déposer se fait dans une même rangée (ouvrage ou équipement), pas d'une rangée à l'autre (un
+segment n'appartient qu'à une partie). Les modèles sont livrés par OGIAS ; des modèles propres au client (au-delà des
+formats de la bibliothèque) ne sont pas prévus.

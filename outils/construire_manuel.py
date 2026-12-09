@@ -106,29 +106,18 @@ def _attendre_texte(page, selecteur: str, texte: str) -> None:
 
 
 def format_repere(page, url: str) -> None:
-    """Lot O5 : parcours « Composer le format du repère » (Outils › Standards › Nouveau standard…), dernière étape
-    (aperçu contrôlé par le serveur et bilan), sur un format fictif : site, unité, type, numéro ; famille, code et
-    numéro d'équipement. Rien n'est enregistré (le parcours est annulé)."""
+    """Lot O7 : composeur « Composer le format du repère » sur un seul écran (Outils › Standards › Nouveau
+    standard…), modèle « Site + unité + fonction + équipement » choisi, grand aperçu calculé par le serveur. Rien
+    n'est enregistré (la fenêtre est fermée)."""
     page.goto(url + "#/standards", wait_until="networkidle")
     page.locator("#std-nouveau").click()
     page.locator("#std-nom").fill("Client fictif")
     page.locator("#std-composer").click()
     _attendre_texte(page, "#charte-apercu", "XTSTRV01PM01")
-    for segment in ("lieu", "site", "unite", "equipement", "famille_equipement", "code_equipement",
-                    "numero_equipement"):
-        page.locator(f'[data-segment="{segment}"]').click()
-    page.locator("#fr-suivant").click()
-    page.locator('.std-seg[data-partie="ouvrage"][data-i="0"] [data-champ="source"]').select_option("saisie")
-    page.locator('.std-seg[data-partie="ouvrage"][data-i="1"] [data-champ="source"]').select_option("saisie")
-    page.locator('.std-seg[data-partie="ouvrage"][data-i="1"] [data-champ="caracteres"]').select_option("chiffres")
-    page.locator("#charte-separateur").select_option("_")
-    page.locator("#fr-suivant").click()
-    page.locator("#fr-familles").fill("P;Pompes;PM SU\nV;Vannes;HV MV")
-    page.locator("#fr-familles").dispatch_event("input")
-    _attendre_texte(page, "#charte-apercu", "_P_PM_01")
-    page.locator("#fr-suivant").click()
-    page.locator("#brique-nom").fill("Format fictif (site, unité)")
-    _attendre_texte(page, "#fr-bilan", "Repère identifiable")
+    page.locator('[data-modele="procede"]').click()
+    _attendre_texte(page, "#charte-apercu", "USI_12_POM_01_PM_001")
+    page.locator("#brique-nom").fill("Format fictif (site, unité, fonction)")
+    _attendre_texte(page, "#fr-etat", "Format complet")
     page.wait_for_timeout(300)
     page.locator(".boite").screenshot(path=str(CAPTURES / "12_format_repere.png"))
     page.keyboard.press("Escape")

@@ -8,6 +8,7 @@ lieu (4) + code d'ouvrage (2) + numéro (2), ex. EXPL RV 01. Ce n'est pas une no
 """
 from __future__ import annotations
 
+import copy
 import re
 
 LIEU = r"[A-Z0-9]{4}"                        # lieu : 4 lettres majuscules ou chiffres, ex. EXPL
@@ -633,3 +634,144 @@ def decouper(c, ouvrage, rep: str):
             return f"repère hors charte : la famille « {lus['famille_equipement']} » ne correspond pas au type {code}"
         fin = f"{code}{int(numero):02d}"
     return se, fin
+
+
+# --- Lot O7 (09/12/2026) : composeur du format sur un seul écran (docs/AUDIT_OUVERTURE.md § 12) --------------------
+# Tout ce qui suit AJOUTE des aides à la composition ; rien ne change la validation (`controler`), les repères, les
+# noms ni les fichiers. Le grand aperçu, les modèles prêts à l'emploi et la complétion proposée viennent du serveur :
+# l'interface n'a pas de seconde copie de ces règles.
+
+# Libellés courts affichés sous chaque segment du grand aperçu (« Site · Unité · Type · N° »).
+COURTS = {"lieu": "Lieu", "site": "Site", "unite": "Unité", "zone": "Zone", "ligne": "Ligne", "fonction": "Fonction",
+          "niveau": "Niveau", "type_ouvrage": "Type", "numero_ouvrage": "N° ouvrage", "annee": "Année",
+          "texte": "Texte fixe", "sous_ensemble": "Sous-ensemble", "famille_equipement": "Famille",
+          "code_equipement": "Code équip.", "numero_equipement": "N° équip.", "equipement": "Équipement"}
+
+# Données fictives de l'aperçu, en langage métier (valeurs de `_valeur_exemple`).
+EXEMPLE_LIBELLE = "pompe n° 1 (code PM, numéro 01)"
+
+# Modèles prêts à l'emploi, inspirés des codifications usuelles (§ 12) : du plus simple au plus détaillé. Chacun
+# passe `controler` (tests/test_ouverture_o7.py) ; le client le choisit d'un clic puis l'ajuste.
+MODELES: list[dict] = [
+    {"ident": "simple", "nom": "Simple : type + numéro",
+     "aide": "Un seul site : le type et le numéro suffisent à situer l'ouvrage.",
+     "charte": {"ouvrage": [{"type": "type_ouvrage", "longueur": 2, "caracteres": "lettres"},
+                            {"type": "numero_ouvrage", "longueur": 2}],
+                "equipement": [{"type": "equipement"}], "separateur": ""}},
+    {"ident": "site", "nom": "Site + type + numéro",
+     "aide": "Plusieurs sites (usines, stations) : le code du site vient d'une liste.",
+     "charte": {"ouvrage": [{"type": "site", "longueur": 3, "caracteres": "lettres_chiffres", "source": "liste"},
+                            {"type": "type_ouvrage", "longueur": 2, "caracteres": "lettres"},
+                            {"type": "numero_ouvrage", "longueur": 2}],
+                "equipement": [{"type": "equipement"}], "separateur": "_"}},
+    {"ident": "exemple", "nom": "Exemple OGIAS : lieu + type + numéro",
+     "aide": "Le format d'exemple livré (commune sur 4 caractères), sans séparateur.",
+     "charte": CHARTE_OGIAS},
+    {"ident": "sous_ensemble", "nom": "Lieu + type + numéro + sous-ensemble",
+     "aide": "Comme l'exemple, avec le sous-ensemble de l'équipement (ex. 11, E0).",
+     "charte": {"ouvrage": [{"type": "lieu", "longueur": 4, "caracteres": "lettres_chiffres"},
+                            {"type": "type_ouvrage", "longueur": 2, "caracteres": "lettres"},
+                            {"type": "numero_ouvrage", "longueur": 2}],
+                "equipement": [{"type": "sous_ensemble", "longueur": 2, "caracteres": "lettres_chiffres"},
+                               {"type": "equipement"}], "separateur": ""}},
+    {"ident": "procede", "nom": "Site + unité + fonction + équipement (type KKS / ISA-88)",
+     "aide": "Grandes installations : du site à l'équipement, niveau par niveau.",
+     "charte": {"ouvrage": [{"type": "site", "longueur": 3, "caracteres": "lettres_chiffres", "source": "liste"},
+                            {"type": "unite", "longueur": 2, "caracteres": "chiffres", "source": "saisie"},
+                            {"type": "fonction", "longueur": 3, "caracteres": "lettres", "source": "liste"},
+                            {"type": "numero_ouvrage", "longueur": 2}],
+                "equipement": [{"type": "code_equipement"}, {"type": "numero_equipement", "longueur": 3}],
+                "separateur": "_"}},
+]
+
+
+def segment_neuf(t: str) -> dict:
+    """Segment `t` réglé par défaut, tel que le composeur l'ajoute (longueur, caractères et source proposés)."""
+    s = CATALOGUE[t]
+    if t == "texte":
+        return {"type": t, "valeur": "X"}
+    if t in ("equipement", "code_equipement"):
+        return {"type": t}
+    if t in ("numero_ouvrage", "numero_equipement", "annee"):
+        return {"type": t, "longueur": s["defaut"]}
+    if t == "famille_equipement":
+        return {"type": t, "longueur": s["defaut"], "caracteres": s["caracteres"][0], "valeurs": []}
+    if t in ("sous_ensemble", "lieu", "type_ouvrage"):
+        return {"type": t, "longueur": s["defaut"], "caracteres": s["caracteres"][0]}
+    return {"type": t, "longueur": s["defaut"], "caracteres": s["caracteres"][0], "source": s["sources"][0]}
+
+
+def modeles() -> list[dict]:
+    """Modèles pour l'interface, avec leur exemple de repère (calculé, jamais écrit à la main)."""
+    return [{**m, "charte": copy.deepcopy(m["charte"]), "exemple": exemple(controler(m["charte"]))} for m in MODELES]
+
+
+def modele_de(c: dict) -> str:
+    """Identifiant du modèle dont la charte contrôlée `c` a exactement la structure ; vide sinon (format ajusté)."""
+    for m in MODELES:
+        if {k: c.get(k) for k in (*STRUCTURE, "longueur_max_repere")} == {
+                k: controler(m["charte"]).get(k) for k in (*STRUCTURE, "longueur_max_repere")}:
+            return m["ident"]
+    return ""
+
+
+def decomposer(brut) -> dict:
+    """Segments du grand aperçu, même pour un format incomplet ou erroné : pour chacun, sa partie, son libellé court,
+    sa valeur d'exemple (« ? » répétés si le segment lui-même est mal réglé) et son erreur éventuelle. Renvoie aussi
+    les repères d'exemple partiels (ouvrage, équipement) assemblés avec le séparateur saisi."""
+    from .session import RegleMetier
+    brut = brut if isinstance(brut, dict) else {}
+    sep = brut.get("separateur", "")
+    sep = sep if sep in SEPARATEURS else ""
+    sortie: list[dict] = []
+    for partie, permis in (("ouvrage", SEGMENTS_OUVRAGE), ("equipement", SEGMENTS_EQUIPEMENT)):
+        for s in brut.get(partie) or []:
+            t = str((s or {}).get("type") or "") if isinstance(s, dict) else ""
+            if t not in permis:
+                continue
+            try:
+                v, erreur = _valeur_exemple(_segment(s, permis, partie)), ""
+            except RegleMetier as exc:
+                try:
+                    n = int(s.get("longueur") or CATALOGUE[t]["defaut"] or 2)
+                except (TypeError, ValueError):
+                    n = CATALOGUE[t]["defaut"] or 2
+                v, erreur = "?" * max(1, min(n, 8)), str(exc)
+            sortie.append({"partie": partie, "type": t, "libelle": CATALOGUE[t]["libelle"], "court": COURTS[t],
+                           "valeur": v, "erreur": erreur})
+    ouvrage = sep.join(x["valeur"] for x in sortie if x["partie"] == "ouvrage")
+    equipement = sep.join([ouvrage, *(x["valeur"] for x in sortie if x["partie"] == "equipement")]) if ouvrage else \
+        sep.join(x["valeur"] for x in sortie if x["partie"] == "equipement")
+    return {"segments": sortie, "separateur": sep, "ouvrage": ouvrage, "equipement": equipement}
+
+
+def completer(brut) -> tuple[dict, list[str]]:
+    """Complétion proposée d'un format incomplet (jamais appliquée sans le clic du client) : segments qui manquent
+    pour que le repère soit identifiable (§ 8.3). Renvoie (format complété, actions en clair) ; aucune action :
+    rien à compléter de cette façon. Le format complété passe ensuite par `controler`, comme toute saisie."""
+    c = copy.deepcopy(brut) if isinstance(brut, dict) else {}
+    ouvrage = [s for s in c.get("ouvrage") or [] if isinstance(s, dict)]
+    equipement = [s for s in c.get("equipement") or [] if isinstance(s, dict)]
+    actions: list[str] = []
+    types_o = {s.get("type") for s in ouvrage}
+    if not types_o & {"type_ouvrage", "numero_ouvrage"}:
+        ouvrage += [segment_neuf("type_ouvrage"), segment_neuf("numero_ouvrage")]
+        actions.append("ajouter le type et le numéro d'ouvrage")
+    types_e = [s.get("type") for s in equipement]
+    separes = "code_equipement" in types_e or "numero_equipement" in types_e
+    if separes and "equipement" in types_e:
+        equipement = [s for s in equipement if s.get("type") != "equipement"]
+        actions.append("retirer « Code et numéro d'équipement » (le code ou le numéro y est déjà, séparé)")
+    if separes and "code_equipement" not in types_e:
+        i = next(i for i, s in enumerate(equipement) if s.get("type") == "numero_equipement")
+        equipement.insert(i, segment_neuf("code_equipement"))
+        actions.append("ajouter le code du type d'équipement (ex. PM)")
+    elif separes and "numero_equipement" not in types_e:
+        i = next(i for i, s in enumerate(equipement) if s.get("type") == "code_equipement")
+        equipement.insert(i + 1, segment_neuf("numero_equipement"))
+        actions.append("ajouter le numéro d'équipement (ex. 01)")
+    elif not separes and "equipement" not in types_e:
+        equipement.append(segment_neuf("equipement"))
+        actions.append("ajouter le code et le numéro d'équipement (ex. PM01)")
+    c["ouvrage"], c["equipement"] = ouvrage, equipement
+    return c, actions

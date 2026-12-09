@@ -1580,7 +1580,11 @@ class Application:
                 "charte_meta": {"segments_ouvrage": charte.SEGMENTS_OUVRAGE, "segments_equipement": charte.SEGMENTS_EQUIPEMENT,
                                 "catalogue": charte.catalogue(), "sources": charte.SOURCES,      # lot O3
                                 "caracteres": {k: v[1] for k, v in charte.CARACTERES.items()},
-                                "separateurs": charte.SEPARATEURS, "longueur_max": charte.LONGUEUR_MAX_REPERE},
+                                "separateurs": charte.SEPARATEURS, "longueur_max": charte.LONGUEUR_MAX_REPERE,
+                                # lot O7 : modèles prêts à l'emploi, segments neufs réglés par défaut, libellés courts
+                                "modeles": charte.modeles(),
+                                "neufs": {t: charte.segment_neuf(t) for t in charte.CATALOGUE},
+                                "courts": charte.COURTS},
                 "nommage_meta": {"natures": nommage.NATURES, "jetons": nommage.JETONS,
                                  "jetons_segments": list(nommage.JETONS_SEGMENTS),          # lot O5
                                  "jetons_permis": {k: list(v) for k, v in nommage.JETONS_PERMIS.items()},
@@ -2073,15 +2077,24 @@ class Application:
 
     def apercu_charte(self, d):
         """Aperçu d'une charte en cours de saisie : repères fictifs, ou le motif du refus. Rien n'est écrit."""
-        from genvar import charte
+        from genvar import charte, nommage
+        # Lot O7 : grand aperçu segment par segment, même pour un format incomplet, et complétion proposée en un clic
+        # (jamais appliquée sans le client). La validation reste `charte.controler`, inchangée.
+        partiel = charte.decomposer(d.get("charte"))
         try:
             c = charte.controler(d.get("charte"))
         except RegleMetier as e:
-            return {"erreur": str(e)}
+            complete, actions = charte.completer(d.get("charte"))
+            return {"erreur": str(e), "partiel": partiel, "exemple_libelle": charte.EXEMPLE_LIBELLE,
+                    "completer": {"actions": actions, "charte": complete} if actions else None}
         from genvar.standards import AVIS_CHARTE_CLIENT
         return {"exemple": charte.exemple(c), "description": charte.decrire(c), "ogias": charte.est_ogias(c),
                 "avis": "" if charte.est_ogias(c) else AVIS_CHARTE_CLIENT, "longueur_max": charte.longueur_max_repere(c),
-                "bilan": charte.bilan(c), "charte": c}
+                "bilan": charte.bilan(c), "charte": c,
+                # Lot O7 : segments du format contrôlé, nom de variable obtenu avec le nommage d'exemple, modèle reconnu.
+                "partiel": charte.decomposer(c), "exemple_libelle": charte.EXEMPLE_LIBELLE,
+                "noms": nommage.apercu(nommage.NOMMAGE_EXEMPLE, c),
+                "avis_noms": nommage.verifier_avec_charte(None, c), "modele": charte.modele_de(c)}
 
     def appliquer_standard(self, d):
         """Appliquer un standard (ou la nouvelle version du sien) à l'ouvrage ouvert, sur demande explicite (19/11).

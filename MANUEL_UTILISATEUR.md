@@ -129,21 +129,29 @@ silence. Dans une charte de nommage, la longueur du sous-ensemble (1 à 4) et la
 règlent aussi. Le nommage d'exemple produit exactement les noms d'avant (`REGLES_DE_NOMMAGE.md`).
 
 **Format du repère** (« Nouveau standard… » › « Composer le format du repère… », ou « Nouvelle charte de
-nommage… ») : un parcours en quatre étapes.
+nommage… ») : tout se fait sur un seul écran. Un repère se lit comme une adresse, du plus grand au plus petit :
+où (site, unité…), quel ouvrage (type, numéro), puis quel équipement (code, numéro).
 
-1. **Segments** : cochez ceux de votre codification dans la liste complète — pour l'ouvrage : lieu, site /
-   installation, unité de process, zone / atelier, ligne / train, fonction / procédé, niveau / étage, type et numéro
-   d'ouvrage, année du lot de travaux ; pour l'équipement : sous-ensemble, famille d'équipement, code du type et
-   numéro d'équipement (ou le code et numéro sur 4 caractères de l'exemple) ; un texte fixe où vous voulez. Vous
-   pouvez partir d'un format existant ou d'un format vide.
-2. **Ordre et longueurs** : flèches pour ordonner, longueur exacte de chaque segment, caractères permis, valeur prise
-   dans une liste ou saisie, séparateur, longueur maximale du repère (32 au plus).
-3. **Listes de valeurs** : collez vos codes (« CODE;Libellé », une ligne par valeur, depuis Excel) ; pour les
-   familles d'équipement, « P;Pompes;PM SU » range les types PM et SU dans la famille P.
-4. **Aperçu et enregistrement** : nommez le format ; le bilan dit ce qui est garanti (repère identifiable, longueur).
+- **Aperçu en grand, en haut** : chaque segment de votre repère est affiché en gros caractères avec sa légende
+  dessous (« Site · Unité · Type · N° »), en bleu pour l'ouvrage, en vert pour la suite d'un équipement, avec le
+  nombre de caractères (32 au plus). Dessous : le repère de l'ouvrage, celui d'un équipement d'exemple (pompe n° 1)
+  et le nom de variable obtenu. L'aperçu change à chaque clic, sans bouton à presser.
+- **Partir d'un modèle** : un clic sur « Simple : type + numéro », « Site + type + numéro », « Exemple OGIAS »,
+  « Lieu + type + numéro + sous-ensemble » ou « Site + unité + fonction + équipement (type KKS / ISA-88) » ; ou
+  reprenez un format de la bibliothèque.
+- **Ajuster les segments** : chaque segment est une pastille. Glissez-la, ou utilisez ses flèches ← →, pour changer
+  l'ordre ; « − » et « + » règlent son nombre de caractères ; la croix la retire ; « + Ajouter un segment… » propose
+  les autres (lieu, site, unité, zone, ligne, fonction, niveau, année, sous-ensemble, famille, code et numéro
+  d'équipement, texte fixe). Choisissez le séparateur d'un clic (aucun, « _ », « - », « . » ; les deux derniers sont
+  interdits dans les noms de variables).
+- **Format à compléter** : s'il manque de quoi distinguer deux équipements (ou deux ouvrages), un message orangé le
+  dit et le bouton « Compléter automatiquement » ajoute ce qui manque ; rien n'est bloqué pendant que vous composez.
+- **Réglages avancés** (repliés) : longueur maximale du repère, caractères permis et origine de la valeur (liste de
+  codes ou saisie) de chaque segment, listes de valeurs (collez « CODE;Libellé » depuis Excel), table des familles
+  d'équipement (« P;Pompes;PM SU » range les types PM et SU dans la famille P).
+- **Enregistrer** : donnez un nom au format en bas de la fenêtre, puis « Enregistrer le format ».
 
-L'aperçu du bas de la fenêtre est recalculé par OGIAS à chaque changement et explique tout refus (segment en double,
-repère trop long, famille manquante…). Le format enregistré est retenu dans le standard en cours. À la création d'un
+Le format enregistré est retenu dans le standard en cours. À la création d'un
 ouvrage selon ce standard, la fiche demande les segments du format (site, unité…) et affiche le repère. Un ouvrage
 déjà équipé ne change jamais de format ; une valeur retirée d'une liste reste dans les ouvrages qui l'emploient.
 
