@@ -250,6 +250,7 @@ const Composants = (() => {
    else if (ev.key === " ") { ev.preventDefault(); selectionner(t, r, "ajout"); }
    else if (ev.key === "Escape") vis.forEach(x => x.setAttribute("aria-selected", "false"));
   });
+  masquerColonnesVides(t);
   const m = memoire(t);
   if (m?.tri) { const [i, sens] = m.tri.split(":"); if (colonnes(t)[+i]) { t.dataset.oRestauration = "1"; trier(t, +i, sens); delete t.dataset.oRestauration; } }
   if (m?.filtresAffiches) {
@@ -262,6 +263,32 @@ const Composants = (() => {
    else if (t.contains(document.activeElement)) document.activeElement.blur();
   }
   return t;
+ }
+ /* Lot O11 (V2, docs/AUDIT_VUES.md P5-1) : une colonne entièrement vide (« — » ou rien) sur toutes les lignes est
+    masquée, avec une mention cliquable « N colonne(s) vide(s) masquée(s) : … — Afficher ». Jamais une colonne de
+    saisie (champ, case, liste, bouton) ni un tableau marqué data-o-colonnes="toutes". La copie vers Excel garde
+    toutes les colonnes : seule la présentation change. */
+ const VIDE = /^[\s—–\-·]*$/;
+ function masquerColonnesVides(t) {
+  if (t.dataset.oColonnes === "toutes") return;
+  const cols = colonnes(t), n = cols.length, rangs = lignes(t).filter(r => r.cells.length === n);
+  if (!rangs.length || rangs.length !== lignes(t).length) return;            // fusion de cellules : on ne touche à rien
+  const vides = cols.map((th, i) => [th, i]).filter(([th, i]) => th.textContent.trim() && rangs.every(r => {
+   const c = r.cells[i];
+   return !c.querySelector("input, select, textarea, button, img, svg") && VIDE.test(c.textContent);
+  }));
+  if (!vides.length) return;
+  const basculer = masquer => vides.forEach(([th, i]) => { th.hidden = masquer; rangs.forEach(r => { r.cells[i].hidden = masquer; }); });
+  basculer(true);
+  t.dataset.oColonnesVides = String(vides.length);
+  const noms = vides.map(([th]) => th.textContent.replace(/\s+/g, " ").trim()).join(", ");
+  const p = document.createElement("p");
+  p.className = "o-colonnes-vides";
+  p.innerHTML = `<span>${vides.length} colonne${vides.length > 1 ? "s" : ""} vide${vides.length > 1 ? "s" : ""} masquée${vides.length > 1 ? "s" : ""} : ${esc(noms)}</span> <button type="button" class="lien" aria-expanded="false">Afficher</button>`;
+  const b = p.querySelector("button");
+  b.onclick = () => { const afficher = b.getAttribute("aria-expanded") !== "true"; basculer(!afficher);
+   b.setAttribute("aria-expanded", String(afficher)); b.textContent = afficher ? "Masquer" : "Afficher"; };
+  (t.closest(".defile, .o-defile, .v31-table-wrap") || t).after(p);
  }
  /** Améliore tous les tableaux marqués data-o-tableau sous `racine`. */
  function ameliorer(racine = document) { racine.querySelectorAll("table[data-o-tableau]:not([data-o-pret])").forEach(tableau); }
@@ -310,5 +337,5 @@ const Composants = (() => {
 
  /** Tri mémorisé d'un tableau (data-o-cle) : [colonne, "asc" | "desc"] ou null. */
  const triMemorise = cle => { const tri = (MEMOIRE.get(cle) || {}).tri; if (!tri) return null; const [i, s] = tri.split(":"); return s ? [+i, s] : null; };
- return {tableau, ameliorer, menuContextuel, grille, copier, versTexte, aideRaccourcis, RACCOURCIS, comparer, triMemorise};
+ return {tableau, ameliorer, menuContextuel, grille, copier, versTexte, aideRaccourcis, RACCOURCIS, comparer, triMemorise, colonnesVides: masquerColonnesVides};
 })();

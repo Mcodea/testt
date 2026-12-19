@@ -8,6 +8,20 @@ Numérotation : `MAJEUR.MINEUR.CORRECTIF` à partir de la version 1.0.0 (cahier 
 Le numéro de version (`genvar/__init__.py`) est encore 0.32 ; il passera à 1.0.0 à la livraison (V1-10-19).
 
 ### Ajouté — depuis la fusion du 23/11/2026
+- **Allègement des vues, lot O11 (19/12/2026)** (`docs/AUDIT_VUES.md` § 6, lots V1, V2, V4, V3, V7 partiel) :
+  tableau de bord avec **points à traiter groupés par règle** (169 constats → 2 lignes, « N constats », « Détail »
+  vers la Recette filtrée, « Afficher les N autres règles »), « N règles en défaut sur M contrôlées » au lieu de
+  l'anneau de pourcentage, bandeau de synthèse (étape bloquée, motif, une action), « Ouvrages récents » retiré et
+  activité récente repliée ; **colonnes entièrement vides masquées** automatiquement dans les tableaux (mention et
+  bouton « Afficher ») et compteurs nuls masqués ; **un seul bouton plein par écran** ; « Étape suivante » et
+  « Livrer l'indice » **désactivés avec motif affiché** quand ils sont bloqués (« Livrer malgré tout… » avec case à
+  cocher pour une diffusion provisoire) ; fiche ouvrage : avis référentiel sur une ligne (détail sous « Détails »),
+  « Outils d'ingénierie » et « Répartition par domaine » repliables avec résumé ; Recette : contrôles consolidés en
+  tête, une action « Corriger : ouvrir <étape> », livrables non applicables repliés ; messages techniques bruts
+  traduits en phrases claires (texte d'origine sous « détails techniques » dans le Journal). Présentation seulement :
+  données, exports, moteur et empreintes O1/O2 inchangés. Tests : `tests_web/test_allegement_vues_o11.py`,
+  `tests/test_garde_fous_vues_o11.py` ; essais existants adaptés (Outils dépliés avant usage, livraison bloquée,
+  activité dépliée, livrables non applicables affichés).
 - **Cahier de recette : regroupement par carte, logo par client, matériel du site, lot O10 (09/12/2026)**
   (`docs/AUDIT_OUVERTURE.md` § 15) : FAT **« Regrouper par : équipement / carte et voie »** (ordre de câblage, une
   section ou feuille par carte, colonne Équipement), réglage enregistré avec l'ouvrage et suivi par le Word, le PDF et

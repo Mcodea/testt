@@ -357,14 +357,15 @@ const Coque = (() => {
   r.className = "o-sortie-resume" + (bloquant ? " al" : resume ? " ok" : "");
  }
  /** Journal : chaque message affiché (succès ou refus) y reste consultable pendant la session. */
- function journal(texte, erreur) {
+ function journal(texte, erreur, technique) {
   const heure = new Date().toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit", second: "2-digit"});
-  etat.journal.unshift({heure, texte: String(texte ?? ""), erreur: !!erreur});
+  etat.journal.unshift({heure, texte: String(texte ?? ""), erreur: !!erreur, technique: String(technique ?? "")});
   etat.journal = etat.journal.slice(0, 200);
   const s = document.getElementById("o-sortie");
   if (!s) return;
   s.querySelector(".o-journal").innerHTML = etat.journal.map(x =>
-   `<li class="${x.erreur ? "err" : ""}">${ico(x.erreur ? "erreur" : "info", 14)}<time>${x.heure}</time><span>${esc(x.texte)}</span></li>`).join("");
+   `<li class="${x.erreur ? "err" : ""}">${ico(x.erreur ? "erreur" : "info", 14)}<time>${x.heure}</time><span>${esc(x.texte)}${x.technique
+     ? `<details class="o-journal-technique"><summary>détails techniques</summary><code>${esc(x.technique)}</code></details>` : ""}</span></li>`).join("");
   s.querySelector('[data-o-sortie-panneau="journal"] .o-sortie-vide').hidden = true;
   const erreurs = etat.journal.filter(x => x.erreur).length;
   const c = s.querySelector('[data-o-compte="journal"]');

@@ -1132,3 +1132,112 @@ html[data-theme] .rf-nouvelle input#rf-n-info { width: 100%; }
 html[data-theme] .ref-detail tr.modifie td { background: var(--o-alerte-fond); }
 html[data-theme] .rf-editable .act { white-space: normal; text-align: left; }
 html[data-theme] .rf-editable .act button { display: block; }
+
+/* =====================================================================================================
+   Lot O11 (10/12/2026) : allègement des vues (docs/AUDIT_VUES.md, lots V1, V2, V3, V4, V7). Jetons seulement.
+   ===================================================================================================== */
+/* V7 : bandeau de synthèse commun (une ligne : état, phrase, une action, « Détails ») */
+html[data-theme] .bandeau-synthese-zone { margin: 0 0 var(--o-e-3); }
+html[data-theme] .bandeau-synthese-zone .prochaine-action { margin: 0; }
+html[data-theme] .bandeau-synthese { background: var(--o-surface); border: 1px solid var(--o-ligne); border-left: 3px solid var(--o-action-plein); border-radius: var(--o-r-m); color: var(--o-texte); }
+html[data-theme] .bandeau-synthese.pa-ok { border-left-color: var(--o-ok-filet); background: var(--o-ok-fond); }
+html[data-theme] .bandeau-synthese.pa-al { border-left-color: var(--o-alerte-filet); background: var(--o-alerte-fond); }
+html[data-theme] .bandeau-synthese.pa-err { border-left-color: var(--o-erreur-filet); background: var(--o-erreur-fond); }
+html[data-theme] .bandeau-synthese .pa-etiq { color: var(--o-texte-2); white-space: nowrap; }
+html[data-theme] .bandeau-synthese .pa-texte { overflow-wrap: anywhere; }
+html[data-theme] .bandeau-synthese .bs-details-bascule { flex: none; margin-left: auto; white-space: nowrap; }
+html[data-theme] .bandeau-synthese .bs-details-bascule + button { margin-left: 0; }
+html[data-theme] .bs-details { margin-top: var(--o-e-1); padding: var(--o-e-2) var(--o-e-3); border: 1px solid var(--o-ligne); border-radius: var(--o-r-m); background: var(--o-surface); font-size: var(--o-t-s); color: var(--o-texte-2); }
+html[data-theme] .bs-details[hidden] { display: none; }
+html[data-theme] .bs-liste { margin: 0; padding-left: var(--o-e-4); display: grid; gap: 2px; }
+
+/* V1 : tableau de bord — points à traiter groupés par règle, règles en défaut au lieu d'un pourcentage rassurant */
+html[data-theme] .v31-dash-grid.v31-dash-o11 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+@media (max-width: 1100px) { html[data-theme] .v31-dash-grid.v31-dash-o11 { grid-template-columns: minmax(0, 1fr); } html[data-theme] .v31-dash-o11 .v31-dash-activity { grid-column: auto; } }
+html[data-theme] .v31-dash-o11 .v31-dash-recette > header { display: flex; align-items: baseline; gap: var(--o-e-2); flex-wrap: wrap; }
+html[data-theme] .v31-dash-o11 .v31-dash-recette > header .v31-muted { font-size: var(--o-t-s); font-weight: 400; }
+html[data-theme] .v31-regles { display: flex; align-items: center; gap: var(--o-e-3); margin: var(--o-e-3); }
+html[data-theme] .v31-regles-barre { flex: 0 0 120px; height: 8px; border-radius: var(--o-r-s); background: var(--o-surface-3); overflow: hidden; }
+html[data-theme] .v31-regles-barre i { display: block; height: 100%; background: var(--o-ok-filet); }
+html[data-theme] .v31-regles.defaut .v31-regles-barre { background: var(--o-erreur-fond); }
+html[data-theme] .v31-regles-texte { display: flex; flex-direction: column; gap: 2px; font-size: var(--o-t-s); color: var(--o-texte-2); }
+html[data-theme] .v31-regles-texte b { color: var(--o-texte); font-size: var(--o-t-m); }
+html[data-theme] .v31-regles.defaut .v31-regles-texte b { color: var(--o-erreur); }
+html[data-theme] .v31-regles-texte small { font-size: var(--o-t-xs); color: var(--o-texte-3); }
+html[data-theme] .v31-dash-o11 .v31-dash-recette > .v31-groupes, html[data-theme] .v31-groupes { list-style: none; margin: 0; padding: 0; }
+html[data-theme] .v31-groupe { display: flex; align-items: center; gap: var(--o-e-2); padding: var(--o-e-2) var(--o-e-3); border-top: 1px solid var(--o-ligne); }
+html[data-theme] .v31-groupe .v31-pill { flex: none; }
+html[data-theme] .v31-groupe-texte { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+html[data-theme] .v31-groupe-texte b { font-weight: 600; }
+html[data-theme] .v31-groupe-texte small { color: var(--o-texte-3); font-size: var(--o-t-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-theme] .v31-groupe > button { flex: none; white-space: nowrap; }
+html[data-theme] .v31-dash-o11 .v31-dash-recette > .v31-groupes-plus { margin: 0; border-top: 1px solid var(--o-ligne); }
+html[data-theme] .v31-groupes-plus > summary { padding: var(--o-e-2) var(--o-e-3); cursor: pointer; color: var(--o-action); font-size: var(--o-t-s); }
+html[data-theme] .v31-dash-o11 .v31-dash-recette > .v31-groupes-vide { margin: var(--o-e-3); }
+html[data-theme] .v31-activite-details { margin: 0 var(--o-e-3) var(--o-e-2); }
+html[data-theme] .v31-activite-details > summary { cursor: pointer; color: var(--o-texte-2); font-size: var(--o-t-s); padding: var(--o-e-1) 0; }
+html[data-theme] .v31-activite-details .v31-activite { margin-top: var(--o-e-1); }
+
+/* Journal : texte technique d'origine replié sous un message clair */
+html[data-theme] .o-journal-technique { margin-top: 2px; font-size: var(--o-t-xs); color: var(--o-texte-3); }
+html[data-theme] .o-journal-technique summary { cursor: pointer; }
+html[data-theme] .o-journal-technique code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+html[data-theme] .v31-groupe-n { margin-left: var(--o-e-1); padding: 0 var(--o-e-1); border-radius: var(--o-r-s); background: var(--o-surface-3); color: var(--o-texte-2); font-size: var(--o-t-xs); font-weight: 600; white-space: nowrap; }
+html[data-theme] .v31-regles { padding-left: var(--o-e-1); border-left: 3px solid var(--o-ok-filet); }
+html[data-theme] .v31-regles.defaut { border-left-color: var(--o-erreur-filet); }
+html[data-theme] .v31-regles-texte { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: var(--o-e-2); }
+html[data-theme] .v31-regles-texte small { flex-basis: 100%; }
+
+/* V4/V5/V7 : Recette — en-tête clair (bandeau de synthèse coloré selon l'état), contrôles en haut, livrables compacts */
+html[data-theme] .rc-hero { grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--o-e-4); padding: var(--o-e-2) var(--o-e-4); margin-bottom: var(--o-e-3);
+  background: var(--o-surface); color: var(--o-texte); border: 1px solid var(--o-ligne); border-left: 3px solid var(--o-ok-filet); }
+html[data-theme] .rc-hero.a-regler { border-left-color: var(--o-erreur-filet); background: var(--o-erreur-fond); }
+html[data-theme] .rc-hero .rc-surtitre, html[data-theme] .rc-hero p, html[data-theme] .rc-hero .rc-jauge > span:last-child { color: var(--o-texte-2); }
+html[data-theme] .rc-hero h1 { font-size: var(--o-t-l); color: var(--o-texte); }
+html[data-theme] .rc-hero.a-regler h1::before { background: var(--o-erreur-filet); }
+html[data-theme] .rc-hero .rc-jauge b { color: var(--o-texte); font-size: var(--o-t-l); }
+html[data-theme] .rc-hero .rc-jauge-barre { background: var(--o-surface-3); }
+html[data-theme] .rc-hero .rc-jauge { grid-template-columns: 110px auto auto; }
+html[data-theme] .rc-hero-action button { white-space: nowrap; }
+@media (max-width: 1200px) { html[data-theme] .rc-hero { grid-template-columns: minmax(0, 1fr) auto; } html[data-theme] .rc-hero .rc-jauge { display: none; } }
+html[data-theme] .rc-livrables-tete { display: flex; align-items: baseline; gap: var(--o-e-3); margin: var(--o-e-2) 0; }
+html[data-theme] .rc-livrables-tete h2 { margin: 0; font-size: var(--o-t-m); }
+html[data-theme] .rc-livrables-tete .lien { margin-left: auto; }
+html[data-theme] .rc-groupes { gap: var(--o-e-2); }
+html[data-theme] .rc-groupes:not(.voir-na) tr.rc-na { display: none; }
+html[data-theme] .rc-groupes:not(.voir-na) .rc-groupe-na .rc-table { display: none; }
+html[data-theme] .rc-groupes:not(.voir-na) .rc-groupe-na .rc-groupe-tete { border-bottom: 0; }
+html[data-theme] .rc-na-resume { color: var(--o-texte-3); }
+html[data-theme] table.rc-table td { padding-top: var(--o-e-1); padding-bottom: var(--o-e-1); }
+html[data-theme] .rc-carte .rc-texte { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--o-t-xs); }
+html[data-theme] .rc-carte h3 { font-size: var(--o-t-s); }
+html[data-theme] .rc-carte-pied button { min-height: 0; padding: 2px var(--o-e-2); }
+html[data-theme] .ri-bloque { align-self: center; color: var(--o-alerte); font-size: var(--o-t-s); }
+html[data-theme] .rc-indices .boutons-ligne { align-items: center; flex-wrap: wrap; }
+
+/* V2 : mention des colonnes vides masquées */
+html[data-theme] .o-colonnes-vides { margin: var(--o-e-1) 0 0; font-size: var(--o-t-xs); color: var(--o-texte-3); }
+html[data-theme] .o-colonnes-vides .lien { font-size: var(--o-t-xs); }
+/* V4 : motif d'une étape suivante bloquée, affiché dans le pied */
+html[data-theme] .pied-etape .pied-bloque { font-weight: 600; }
+/* Recette : un bloc vide (aucun indice, aucun format appris, aucun modèle) tient en une ligne */
+html[data-theme] .recette-lux .rc-groupe > .vide-bloc, html[data-theme] .recette-lux .rc-indices > .vide-bloc { margin: 0; padding: var(--o-e-1) var(--o-e-3); border: 0; min-height: 0; text-align: left; font-size: var(--o-t-s); color: var(--o-texte-2); background: transparent; }
+html[data-theme] .rc-par-regle td.rc-regle { white-space: nowrap; }
+@media (max-width: 1200px) { html[data-theme] .rc-par-regle td.rc-exemple, html[data-theme] .rc-par-regle th:nth-child(5) { display: none; } }
+/* V3 : fiche ouvrage — avis référentiel sur une ligne, blocs repliables avec résumé */
+html[data-theme] .avis-ref { padding-top: var(--o-e-1); padding-bottom: var(--o-e-1); }
+html[data-theme] .avis-ref-ligne { line-height: 1.5; }
+html[data-theme] .avis-ref-details { margin-top: 2px; font-size: var(--o-t-s); }
+html[data-theme] .avis-ref-details > summary { cursor: pointer; color: var(--o-action); display: inline; }
+html[data-theme] .avis-ref-details ul { margin: var(--o-e-1) 0; padding-left: var(--o-e-4); }
+html[data-theme] .avis-ref-details p { margin: 0; color: var(--o-texte-2); }
+html[data-theme] #vue :is(details.outils-ouvrage, details.repartition-domaines) > summary { list-style: none; cursor: pointer; display: flex; align-items: center; flex-wrap: wrap; gap: var(--o-e-2) var(--o-e-3); }
+html[data-theme] #vue :is(details.outils-ouvrage, details.repartition-domaines) > summary::-webkit-details-marker { display: none; }
+html[data-theme] #vue :is(details.outils-ouvrage, details.repartition-domaines) > summary::before { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--o-texte-2); border-bottom: 2px solid var(--o-texte-2); transform: rotate(-45deg); flex: none; }
+html[data-theme] #vue :is(details.outils-ouvrage, details.repartition-domaines)[open] > summary::before { transform: rotate(45deg); }
+html[data-theme] #vue :is(details.outils-ouvrage, details.repartition-domaines):not([open]) > summary { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+html[data-theme] #vue :is(details.outils-ouvrage, details.repartition-domaines) .fiche-resume { color: var(--o-texte-2); font-size: var(--o-t-s); font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 240px; }
+html[data-theme] #vue details.outils-ouvrage[open] .fiche-resume { display: none; }
+html[data-theme] .outils-aide { margin: var(--o-e-2) 0; }
+html[data-theme] .avis-ref-ligne { display: inline; }
+html[data-theme] .avis-ref-details:not([open]) { display: inline-block; margin-left: var(--o-e-2); }

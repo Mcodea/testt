@@ -132,7 +132,8 @@ const V31 = (() => {
       }
     }else if(host){const bar=document.createElement('div');bar.className='v31-page-actions';bar.setAttribute('aria-label','Actions de '+E.vue);
       const primaries=cfg.primary.map(id=>root.querySelector('#'+id)).filter(Boolean);
-      primaries.forEach((b,i)=>{if(i===0)b.classList.add('v31-primary-action');else b.classList.remove('prim');bar.appendChild(b)});
+      // Lot O11 (V4) : le bouton plein reste celui que l'écran a désigné (.prim : l'action attendue), pas le premier de la liste.
+      primaries.forEach(b=>{if(b.classList.contains('prim'))b.classList.add('v31-primary-action');bar.appendChild(b)});
       const extras=cfg.extra.map(id=>root.querySelector('#'+id)).filter(Boolean);
       if(extras.length){const more=document.createElement('details');more.className='v31-actions-more';
         more.innerHTML='<summary title="Autres commandes">Autres actions</summary>';

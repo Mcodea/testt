@@ -229,16 +229,23 @@ async function rcJournal(r) {
 }
 
 /* ------------------------------------------------------------------ fiche ouvrage : référence, révision plus récente */
-function bandeauRevisionOuvrage(o) {
-  const ra = o.referentiel?.rattachement;
-  if (!ra || o.en_conception) return "";
-  let html = "";
-  if (ra.plus_recente && ra.revision_publiee)
-    html += `<div class="avert" id="ref-version-recente">Une version plus récente de votre référentiel « ${esc(ra.nom)} » est publiée : <b>${rev4(ra.revision_publiee)}</b>
-      (cet ouvrage reste figé sur ${ra.revision ? rev4(ra.revision) : "une révision non identifiée"}). Rien ne change sans votre accord.
-      ${(o.referentiel.ecarts || []).length ? "Les types utilisés qui changent s'adoptent type par type ci-dessous." : '<button type="button" class="lien" id="ref-adopter-revision">Examiner la révision…</button>'}</div>`;
-  if ((ra.anomalies || []).length) html += `<div class="avert">${ra.anomalies.map(esc).join(" ")}</div>`;
-  return html;
+/* Lot O11 (V3, docs/AUDIT_VUES.md § 3.3) : UN seul avis référentiel, sur une ligne, à la place du paragraphe de clés
+   brutes et du second bandeau. Le détail clé par clé reste à un clic (« Détails ») et dans « Examiner et appliquer… ». */
+function avisReferentielOuvrage(o) {
+  if (o.en_conception) return "";
+  const ecarts = o.referentiel?.ecarts || [], ra = o.referentiel?.rattachement;
+  const recente = !!(ra && ra.plus_recente && ra.revision_publiee);
+  if (!ecarts.length && !recente) return (ra?.anomalies || []).length ? `<div class="avert">${ra.anomalies.map(esc).join(" ")}</div>` : "";
+  const types = ecarts.map(x => x.type);
+  const phrases = [];
+  if (ecarts.length) phrases.push(`<span id="ref-ecarts">Référentiel de l'ouvrage : <b>${ecarts.length} type${ecarts.length > 1 ? "s" : ""} utilisé${ecarts.length > 1 ? "s" : ""}</b> ${ecarts.length > 1 ? "ont" : "a"} évolué (${types.map(esc).join(", ")}).</span>`);
+  if (recente) phrases.push(`<span id="ref-version-recente">Version plus récente de votre référentiel « ${esc(ra.nom)} » publiée : <b>${rev4(ra.revision_publiee)}</b> (ouvrage figé sur ${ra.revision ? rev4(ra.revision) : "une révision non identifiée"}).</span>`);
+  const detail = ecarts.length ? `<details class="avis-ref-details"><summary>Détails</summary><ul>${ecarts.map(x => `<li><b>${esc(x.type)}</b>${x.ajoutees.length ? " : " + esc(x.ajoutees.map(k => "+" + k).join(", ")) : ""}${x.regles.length ? " · règles " + esc(x.regles.join(", ")) : ""}</li>`).join("")}</ul>
+      <p>Version figée dans l'ouvrage : ${esc(o.referentiel.version_ouvrage || "version antérieure")}.</p><p>Version proposée par l'outil : ${esc(o.referentiel.version_outil || "")}.</p></details>` : "";
+  const action = ecarts.length ? '<button type="button" class="lien" id="ref-adopter">Examiner et appliquer…</button>'
+    : '<button type="button" class="lien" id="ref-adopter-revision">Examiner la révision…</button>';
+  return `<div class="avert avis-ref" id="avis-referentiel"><div class="avis-ref-ligne">${phrases.join(" ")} <span class="aide">Rien n'est appliqué sans votre accord.</span> ${action}</div>${detail}</div>
+    ${(ra?.anomalies || []).length ? `<div class="avert">${ra.anomalies.map(esc).join(" ")}</div>` : ""}`;
 }
 function ligneReferentielOuvrage(o) {
   const ra = o.referentiel?.rattachement;

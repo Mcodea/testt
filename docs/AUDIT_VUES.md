@@ -443,3 +443,32 @@ Dossier : `/tmp/claude-0/-home-user-testt/99b96e75-ba05-588a-b038-dc769e7ae52f/s
 | Outils d'ingénierie (bloc de la fiche ouvrage) | `16-outils_*`, `16-outils_bloc_1440_light.png` |
 | Journal (panneau de sortie, journal technique) | `17-journal-sortie_*`, `18-journal-technique_*` |
 | Mesures | `metriques.json` |
+
+## 6. État d'avancement par lot
+
+### Lot O11 (19/12/2026) : première vague (V1, V2, V4, V3, V7 partiel)
+
+Présentation seulement : aucune donnée, aucun export, aucun moteur modifié ; empreintes O1/O2 inchangées.
+Essais : `tests_web/test_allegement_vues_o11.py` (navigateur réel), `tests/test_garde_fous_vues_o11.py` (garde-fous).
+
+| Lot | État | Réalisé |
+|---|---|---|
+| **V1** | Fait | Tableau de bord : « Points à traiter » **groupés par règle** (`par_regle` de `/api/recette`, comme « Par règle » de la Recette), erreurs d'abord, 3 règles visibles puis « Afficher les N autres règles » ; chaque ligne : niveau, titre, « N constats », code et exemple, « Détail » (Recette filtrée sur la règle) et « Ouvrir <étape> ». L'anneau de pourcentage (97 % trompeur avec 168 erreurs) est remplacé par « N règles en défaut sur M contrôlées » ; « Ouvrages récents » retiré (déjà dans Mes ouvrages) ; activité récente repliée. Bandeau de synthèse en tête : première étape bloquée, son premier motif, une action. |
+| **V2** | Fait | `Composants.tableau` masque les colonnes entièrement vides (cellules vides ou tiret, sans champ ni bouton) avec la mention « N colonne(s) vide(s) masquée(s) : noms » et un bouton **Afficher** ; désactivable par `data-o-colonnes="toutes"`. Compteurs nuls masqués : cartes de l'Adressage (« x / N validées » + compteurs non nuls, rouge seulement > 0), états des variables, badges du cahier de recette. Télétransmission : détail des tables replié par défaut. |
+| **V4** | Fait | Un seul bouton plein par écran (mesuré : tableau de bord 1, fiche 1, Matériel 1, Adressage 1, Recette 1 au lieu de 14, Standards 1 au lieu de 5). « Télécharger » des livrables, cahier Word/PDF, dossier de recette en secondaire. **« Étape suivante » désactivée quand l'étape est bloquée**, motif affiché à côté (« Étape suivante bloquée : … », `aria-describedby`). **« Livrer l'indice » désactivé tant qu'il reste des erreurs de recette**, motif affiché ; la diffusion provisoire reste possible par « Livrer malgré tout… » (case à cocher obligatoire). Adressage : « Appliquer » plein seulement s'il est applicable, sinon désactivé avec motif. |
+| **V3** | Fait | Fiche ouvrage : avis référentiel **sur une ligne** (types évolués, version plus récente publiée, « Rien n'est appliqué sans votre accord », « Examiner et appliquer… », détail des clés et versions sous « Détails ») au lieu de deux bandeaux à clés brutes ; « Outils d'ingénierie » repliable avec résumé (automate · supervision · IHM · règles propres), état mémorisé sur le poste ; « Répartition par domaine » repliée ; chiffres nuls masqués ; « Enregistrer » plein seulement s'il y a une modification. |
+| **V7** | Partiel | Composant commun `bandeauSynthese()` (état, phrase, une action, « Détails ») issu de `.prochaine-action`, utilisé par le tableau de bord ; Recette : bandeau d'état allégé + une action « Corriger : ouvrir <étape> », **contrôles consolidés en tête**, livrables en tableau compact, non applicables repliés (« Afficher les N non applicables ») ; bandeaux Équipement et Matériel alignés sur le même style. Reste : Liste des E/S et Variables (à faire avec V8). |
+| Transverse | Fait | Messages techniques bruts (TypeError, « Cannot read properties… », « Failed to fetch », JSON) traduits en phrase claire dans le message et le Journal ; le texte d'origine reste sous « détails techniques ». |
+
+Mesures (1440 × 900, thème clair, ouvrage d'exemple XTSTRV01, `metriques.json` avant/après) :
+
+| Écran | Mots avant → après | Boutons pleins avant → après | Hauteur (écrans) avant → après |
+|---|---|---|---|
+| Tableau de bord | 186 → 127 | 0 → 1 (action du bandeau) | 0,8 → 0,7 |
+| Fiche ouvrage | 701 → 268 | 2 → 1 | 0,7 → 0,7 |
+| Adressage | 810 → 727 | 1 → 1 | 1,7 → 1,7 |
+| Télétransmission | 1 498 → 939 | 1 → 0 | 1,0 → 1,0 |
+| Recette | 765 → 726 | 14 → 1 | 2,5 → 2,0 |
+| Standards | 720 → 720 | 5 → 1 | 2,5 → 2,5 |
+
+Non faits dans ce lot : V5 (reste du réordonnancement Recette : livrables groupés repliés), V6, V8 à V12.

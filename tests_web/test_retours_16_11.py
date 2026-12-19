@@ -431,9 +431,12 @@ class TestRetours1611Apres15h(ServeurNavigateur):
 
     def test_variables_menent_a_la_recette(self):
         self.page.goto(self.url + '#/variables', wait_until='networkidle')
-        bouton = self.page.locator('.pied-etape button.prim')
+        # Lot O11 (V4) : « Étape suivante » n'est le bouton plein que lorsque l'étape est terminée ; ici les variables
+        # restent à valider, l'action principale est dans l'écran. Le bouton mène toujours à la Recette.
+        bouton = self.page.locator('.pied-etape button[data-nav="#/recette"]')
         bouton.wait_for()
         self.assertIn('Recette', bouton.inner_text())
+        self.assertTrue(bouton.is_enabled())
         self.page.locator('.v31-variable-row').first.click()           # rendu partiel : le pied reste
         self.page.wait_for_timeout(200)
         self.assertEqual(self.page.locator('.pied-etape').count(), 1)
@@ -447,6 +450,8 @@ class TestRetours1611Apres15h(ServeurNavigateur):
         groupes = self.page.locator('.rc-groupe h2').all_text_contents()
         # 19/11 : « Vos modèles » (livrables à partir des modèles de l'utilisateur) ferme la liste
         self.assertEqual(groupes, ['Automate', 'Télégestion SOFREL', 'Supervision / IHM', 'Documents', 'Formats appris', 'Vos modèles'])
+        # Lot O11 (V5) : les livrables « Sans objet » / « Non disponible » sont repliés ; un clic les affiche.
+        self.page.locator('#rc-voir-na').click()
         texte = self.page.locator('.recette-lux').inner_text()
         for attendu in ('Table de télétransmission TOPKAPI', 'IHM Vijeo', 'Liste des entrées / sorties SOFREL',
                         'Nomenclature', 'Aucun poste SOFREL configuré'):

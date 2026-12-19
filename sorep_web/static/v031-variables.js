@@ -19,27 +19,62 @@ function vueDashboardV31(){
  ];
  const card=(v,i)=>`<section class="v31-kpi ${i===3?'v31-attention':''}"><div class="v31-kpi-label"><span class="v31-kpi-icon">${V31.icon(v[3])}</span><strong>${v[0]}</strong></div>
     ${v[1]===null?'<div class="v31-kpi-empty">Non disponible</div>':v[1]===0?`<div class="v31-kpi-empty">${v[4]}</div>`:`<div class="v31-kpi-value">${v[1]}</div>`}<div class="v31-muted">${v[2]}</div></section>`;
- const recent=(a.ouvrages||[]).slice(0,9).map(x=>`<tr><td><button type="button" class="v31-list-open" data-open="${V31.esc(x.chemin)}"><span class="v31-mini-avatar">${V31.esc((x.repere||'OG').slice(0,2))}</span><span><b>${V31.esc(x.libelle||x.repere)}</b><small>${V31.esc(x.repere)} · ${V31.esc(x.mode)}</small></span></button></td><td><span class="v31-pill info">${x.equipements?`${V31.esc(x.equipements)} équipement(s)`:'Sans équipement'}</span></td><td>${V31.esc(x.date)}</td></tr>`).join('');
  const cats=['ET','ST','EA','SA'];const counts=cats.map(c=>[c,points.filter(p=>p.point===c).length]);const total=points.length||1;
- const issues=(r?.controles||[]).filter(c=>c.niveau==='Erreur'||c.niveau==='Alerte').slice(0,7);
- // L'API Recette actuelle énumère les anomalies, pas les contrôles conformes : aucun taux fictif.
+ // Lot O11 (V1) : points à traiter GROUPÉS PAR RÈGLE (synthèse par_regle de /api/recette, celle de la Recette « Par règle »),
+ // triés par gravité ; 3 groupes visibles, les autres derrière « Afficher les N autres ». Repli : regroupement local.
+ const groupes=dashGroupes(r);
+ // Un pourcentage de règles respectées n'est pas un avancement : on dit combien de règles sont en défaut, sur combien.
  const pct=recetteConnue&&Number.isFinite(r?.controles_total)&&r.controles_total>0&&Number.isFinite(r?.controles_conformes)&&r.controles_conformes>=0&&r.controles_conformes<=r.controles_total?Math.round(r.controles_conformes/r.controles_total*100):null;
+ const enDefaut=pct===null?0:r.controles_total-r.controles_conformes;
+ const route=g=>(typeof ROUTE_ETAPE!=='undefined'&&ROUTE_ETAPE[g.etape])||'#/recette';
+ const libEtape=g=>({'#/inventaire':'Équipements','#/materiel':'Matériel','#/variables':'Variables','#/es':'Liste des E/S'})[route(g)]||'la recette';
+ const ligneGroupe=g=>`<li class="v31-groupe" data-regle="${V31.esc(g.regle||'')}"><span class="v31-pill ${g.niveau==='Erreur'?'error':'warning'}">${V31.esc(g.niveau)}</span>
+   <span class="v31-groupe-texte"><b>${V31.esc(g.detail?.titre||g.exemple||g.etape||'')} <span class="v31-groupe-n">${g.nombre} constat${g.nombre>1?'s':''}</span></b><small><span class="mono">${V31.esc(g.regle||'—')}</span> · ex. ${V31.esc(g.exemple||'')}</small></span>
+   <button type="button" class="lien" data-dash-regle="${V31.esc(g.regle||'')}" title="Voir les ${g.nombre} constat(s) de cette règle dans la Recette">Détail</button>
+   <button type="button" data-nav="${route(g)}">Ouvrir ${V31.esc(libEtape(g))}</button></li>`;
+ const listePoints=groupes.length?`<ul class="v31-groupes">${groupes.slice(0,3).map(ligneGroupe).join('')}</ul>${groupes.length>3?`<details class="v31-groupes-plus"><summary>Afficher les ${groupes.length-3} autre(s) règle(s)</summary><ul class="v31-groupes">${groupes.slice(3).map(ligneGroupe).join('')}</ul></details>`:''}`
+   :`<div class="v31-muted v31-groupes-vide">${!recetteConnue?'Bilan indisponible tant que la recette ne peut pas être consultée.':anomalies===0?'Aucune anomalie détectée par la recette actuelle.':'Des points restent à traiter : ouvrez la recette pour consulter leur détail.'}</div>`;
+ const regles=pct===null?`<div class="v31-blank">${recetteConnue?'Le taux de conformité est indisponible. Consultez les points à traiter ci-dessous.':'Recette indisponible : ouvrez la recette pour consulter les contrôles.'}</div>`
+   :`<div class="v31-regles ${enDefaut?'defaut':'ok'}" role="meter" aria-label="Règles de contrôle respectées" aria-valuemin="0" aria-valuemax="${r.controles_total}" aria-valuenow="${r.controles_conformes}">
+     <span class="v31-regles-texte">${enDefaut?`<b>${enDefaut} règle${enDefaut>1?'s':''} en défaut</b> sur ${r.controles_total} contrôlées`:`<b>Les ${r.controles_total} règles</b> sont respectées`}<small>${anomalies?`${anomalies} constat(s) à corriger, regroupés par règle ci-dessous`:'aucun constat'}</small></span></div>`;
+ const faits=E.activiteDashboard?.faits||[];
+ const dateCourte=q=>{const m=/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(q||'');return m?`${m[3]}/${m[2]} ${m[4]}:${m[5]}`:(q||'');};
  document.getElementById('vue').innerHTML=`<section class="v31-dashboard" aria-label="Tableau de bord de l'ouvrage">
+ ${dashBandeau(o,r,recetteConnue,groupes)}
  <div class="v31-kpi-grid">${stats.map(card).join('')}</div>
- <div class="v31-dash-grid"><section class="v31-card v31-dash-recent"><header><h2>Ouvrages récents</h2><button class="v31-text-button" type="button" data-nav="#/ouvrages">Tout voir ${V31.icon('arrow',14)}</button></header>
- ${recent?`<table class="v31-recent-table"><tbody>${recent}</tbody></table>`:'<div class="v31-blank">Aucun ouvrage enregistré pour le moment.</div>'}</section>
- <section class="v31-card v31-dash-recette"><h2>Avancement de la recette</h2>
- ${pct===null?`<div class="v31-blank">${recetteConnue?'Le taux de conformité est indisponible. Consultez les points à traiter ci-dessous.':'Recette indisponible : ouvrez la recette pour consulter les contrôles.'}</div>`:`<div class="v31-ring" style="--value:${pct}%"><strong>${pct} %</strong><span>${r.controles_conformes} règle(s) respectée(s) sur ${r.controles_total}</span></div>`}
- <h3>Points à traiter</h3>${issues.length?issues.map(c=>`<button type="button" data-nav="#/recette" class="v31-issue"><span class="v31-pill ${c.niveau==='Erreur'?'error':'warning'}">${V31.esc(c.niveau)}</span><span>${V31.esc(c.message)}</span></button>`).join(''):`<div class="v31-muted">${!recetteConnue?'Bilan indisponible tant que la recette ne peut pas être consultée.':anomalies===0?'Aucune anomalie détectée par la recette actuelle.':'Des points restent à traiter : ouvrez la recette pour consulter leur détail.'}</div>`}</section>
+ <div class="v31-dash-grid v31-dash-o11">
+ <section class="v31-card v31-dash-recette"><header><h2>Points à traiter</h2>${groupes.length?`<span class="v31-muted">${groupes.length} règle(s) · ${anomalies} constat(s)</span>`:''}</header>
+ ${regles}${listePoints}</section>
  <section class="v31-card v31-dash-activity"><h2>E/S par nature</h2><p class="v31-muted">${!esConnues?'Répartition E/S indisponible':points.length?`${points.length} E/S physiques renseignées`:'Aucune E/S physique renseignée'}</p>
  ${!esConnues?'<div class="v31-blank">Ouvrez la liste des E/S pour consulter les contrôles à résoudre.</div>':points.length? `<div class="v31-stack">${counts.map(([name,n]) => n ? `<div class="v31-stack-piece v31-f-${name}" title="${name}: ${n}" style="width:${(n / total) * 100}%"></div>` : "").join("")}</div><div class="v31-stack-legend">${counts.filter(x=>x[1]).map(([name,n]) => `<span>${name} ${n}</span>`).join("")}</div>` : `<div class="v31-blank">Aucune E/S affectée à l’ouvrage.</div>`}
- ${(()=>{const f=E.activiteDashboard?.faits||[];return f.length?`<h3>Activité récente</h3><ul class="v31-activite">${f.map(x=>`<li data-nature="${V31.esc(x.nature)}"><time class="mono">${V31.esc(x.quand)}</time> ${V31.esc(x.texte)}</li>`).join('')}</ul>`:'';})()}
+ ${faits.length?`<details class="v31-activite-details"><summary>Activité récente (${faits.length})</summary><ul class="v31-activite">${faits.map(x=>`<li data-nature="${V31.esc(x.nature)}"><time class="mono" title="${V31.esc(x.quand)}">${V31.esc(dateCourte(x.quand))}</time> ${V31.esc(x.texte)}</li>`).join('')}</ul></details>`:''}
  <h3>Accès rapides</h3><div class="v31-quick"><button data-nav="#/inventaire">Équipements ${V31.icon('chevron',14)}</button><button data-nav="#/es">Liste des E/S ${V31.icon('chevron',14)}</button><button data-nav="#/variables">Variables ${V31.icon('chevron',14)}</button><button data-nav="#/recette">Recette ${V31.icon('chevron',14)}</button></div></section></div></section>`;
+ document.querySelectorAll('[data-dash-regle]').forEach(b=>b.onclick=()=>{E.filtreRegle=b.dataset.dashRegle;E.rcVue='detail';E.filtreRecette='';naviguer('#/recette');});
  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=async()=>{try{await agir(apiOuvrir(b.dataset.open));E.ficheDraft=null;E.ficheDirty=false;naviguer('#/dashboard');}catch(e){}});
  // Lot 5g : les accès rapides deviennent le groupe « Parcours » du ruban (mêmes boutons, mêmes destinations)
  const icones={'#/inventaire':'equipement','#/es':'es','#/variables':'variable','#/recette':'recette'};
  Coque.ruban([{nom:'Parcours',commandes:[...document.querySelectorAll('#vue .v31-quick [data-nav]')].map(b=>({el:b,icone:icones[b.dataset.nav],grand:true,libelle:b.textContent.trim()}))}]);
  document.querySelectorAll('#vue .v31-quick').forEach(x=>{if(!x.querySelector('button')){x.previousElementSibling?.remove();x.remove();}});
+}
+/* Lot O11 (V1) : groupes « par règle » de la recette (serveur) ou, à défaut, regroupés ici depuis les constats. */
+function dashGroupes(r){
+ if(Array.isArray(r?.par_regle)&&r.par_regle.length)return r.par_regle.filter(g=>g.niveau==='Erreur'||g.niveau==='Alerte');
+ const m=new Map();(r?.controles||[]).filter(c=>c.niveau==='Erreur'||c.niveau==='Alerte').forEach(c=>{const k=(c.regle||c.message)+'|'+c.niveau;
+  const g=m.get(k)||m.set(k,{regle:c.regle||'',niveau:c.niveau,etape:c.etape,nombre:0,exemple:c.message,detail:c.regle_detail}).get(k);g.nombre++;});
+ return [...m.values()].sort((a,b)=>(a.niveau!=='Erreur')-(b.niveau!=='Erreur')||b.nombre-a.nombre);
+}
+/* Lot O11 (V7) : bandeau de synthèse du tableau de bord — première étape non terminée du parcours, une action. */
+function dashBandeau(o,r,recetteConnue,groupes){
+ if(typeof bandeauSynthese!=='function')return '';
+ const etapes=E.parcoursDashboard||[], route={ouvrage:'#/inventaire',es:'#/es',materiel:'#/materiel',variables:'#/variables',recette:'#/recette'};
+ const et=etapes.find(x=>(x.bloquants||[]).length);
+ if(et){const b=et.bloquants, autres=b.length-1;
+  return bandeauSynthese({cls:'al',etiquette:`Étape ${et.etape} · ${et.libelle}`,texte:`${V31.esc(b[0].message)}${autres?` <span class="v31-muted">(+ ${autres} autre${autres>1?'s':''} point${autres>1?'s':''})</span>`:''}`,
+   action:{libelle:`Ouvrir ${et.libelle}`,nav:route[et.vue]||'#/inventaire',id:'dash-action'},
+   details:`<ul class="bs-liste">${b.map(p=>`<li>${V31.esc(p.message)}</li>`).join('')}</ul>`});}
+ if(recetteConnue&&r.erreurs)return bandeauSynthese({cls:'err',etiquette:'Recette',texte:`${r.erreurs} erreur(s) à corriger avant la livraison (${groupes.length} règle(s)).`,action:{libelle:'Ouvrir la recette',nav:'#/recette',id:'dash-action'}});
+ if(etapes.length)return bandeauSynthese({cls:'ok',etiquette:'Prêt',texte:'Toutes les étapes sont prêtes : la livraison peut être préparée.',action:{libelle:'Ouvrir la recette',nav:'#/recette',id:'dash-action'}});
+ return '';
 }
 function v31Status(t){const kind=t==='validée'?'success':t==='en conflit'||t==='non résolue'?'error':t==='à valider'?'warning':'info';return `<span class="v31-pill ${kind}">${V31.esc(t||'non résolue')}</span>`;}
 function v31VarFilter(rows){const st=E.v31Status||'',sn=E.v31Sens||'',q=(E.v31Query||'').toLocaleLowerCase('fr');

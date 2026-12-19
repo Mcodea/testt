@@ -108,10 +108,12 @@ async function apiOuvrir(chemin) {
   }
 }
 function toast(texte, err, alerte) {
-  if (typeof Coque !== "undefined") Coque.journal(texte, err);     // lot 2b : chaque message reste au journal
+  // Lot O11 : un message technique brut (erreur JavaScript) est traduit ; son texte d'origine reste au journal, replié.
+  const m = err ? messageClair(texte) : {clair: String(texte ?? ""), technique: ""};
+  if (typeof Coque !== "undefined") Coque.journal(m.clair, err, m.technique);     // lot 2b : chaque message reste au journal
   const t = document.createElement("div");
   t.className = "toast" + (err ? " err" : alerte ? " alerte" : "");
-  t.textContent = texte;
+  t.textContent = m.clair;
   if (err || alerte) t.setAttribute("role", "alert");
   const pile = $("#toasts");
   while (pile.children.length >= 3) pile.firstChild.remove();
@@ -154,6 +156,7 @@ async function _dashboard(j) {
   try { E.esDashboard = await api("/api/es"); } catch (_) { E.esDashboard = null; }
   try { E.variablesDashboard = await api("/api/variables"); } catch (_) { E.variablesDashboard = null; }
   try { E.activiteDashboard = await api("/api/activite"); } catch (_) { E.activiteDashboard = null; }
+  try { E.parcoursDashboard = (await api("/api/parcours")).etapes || []; } catch (_) { E.parcoursDashboard = []; }   // lot O11 : bandeau
   if (perime(j)) return;
   E.vue = "dashboard"; rendre();
 }
@@ -316,6 +319,41 @@ document.addEventListener("click", ev => {
 });
 
 /* ------------------------------------------------------------------ rendu général */
+/* Lot O11 (V7, docs/AUDIT_VUES.md P1) : bandeau de synthèse commun « où j'en suis, quoi faire ». Une ligne : une
+   étiquette d'état, une phrase, au plus UNE action (le seul bouton plein de l'écran) et, si besoin, « Détails » qui
+   déplie le reste. Généralise .prochaine-action (fiche équipement, matériel) : mêmes classes, mêmes jetons.
+   cls : ok | info | al | err. action : {libelle, id?, nav?, titre?, primaire? (true par défaut), desactive?}. */
+function bandeauSynthese({cls = "info", etiquette, texte, action, details, id}) {
+  const etiq = etiquette || ({ok: "Terminé", err: "Bloqué", al: "À faire"})[cls] || "Prochaine action";
+  const a = action ? `<button type="button" class="${action.primaire === false ? "" : "prim"}" ${action.id ? `id="${esc(action.id)}"` : ""}
+      ${action.nav ? `data-nav="${esc(action.nav)}"` : ""} ${action.titre ? `title="${esc(action.titre)}"` : ""} ${action.desactive ? "disabled" : ""}>${esc(action.libelle)}</button>` : "";
+  const d = details ? `<button type="button" class="lien bs-details-bascule" aria-expanded="false" data-bs-details>Détails <span aria-hidden="true">▾</span></button>` : "";
+  return `<div class="bandeau-synthese-zone"${id ? ` id="${esc(id)}"` : ""}><div class="prochaine-action bandeau-synthese pa-${esc(cls)}" role="status">
+    <span class="pa-etiq">${esc(etiq)}</span><span class="pa-texte">${texte}</span>${d}${a}</div>
+    ${details ? `<div class="bs-details" hidden>${details}</div>` : ""}</div>`;
+}
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("[data-bs-details]");
+  if (!b) return;
+  const zone = b.closest(".bandeau-synthese-zone")?.querySelector(".bs-details");
+  if (!zone) return;
+  zone.hidden = !zone.hidden;
+  b.setAttribute("aria-expanded", String(!zone.hidden));
+});
+/* Lot O11 (audit § 3.15) : un message technique brut (TypeError, « Cannot read properties… ») n'est jamais montré
+   tel quel. Il devient une phrase claire ; le texte d'origine reste consultable dans le Journal (repli « détails »). */
+function messageClair(texte) {
+  const t = String(texte ?? "").trim();
+  const technique = /^(?:Uncaught\s+)?(?:TypeError|ReferenceError|RangeError|SyntaxError|Error)\b|Cannot read propert|is not a function|is not defined|(?:null|undefined) \(reading|Failed to fetch|NetworkError|Unexpected token|JSON\.parse/i;
+  if (!t) return {clair: "Erreur inattendue de l'interface.", technique: ""};
+  if (/Failed to fetch|NetworkError|Load failed/i.test(t))
+    return {clair: "OGIAS ne répond pas : vérifiez que la fenêtre du serveur OGIAS est toujours ouverte, puis réessayez.", technique: t};
+  if (/Unexpected token|JSON\.parse|is not valid JSON/i.test(t))
+    return {clair: "Réponse illisible du serveur OGIAS : réessayez ; si le problème persiste, consultez le journal technique (Aide).", technique: t};
+  if (technique.test(t))
+    return {clair: "Erreur inattendue de l'interface : l'action n'a pas abouti. Réessayez ou rechargez l'écran (F5) ; vos données enregistrées ne sont pas touchées.", technique: t};
+  return {clair: t, technique: ""};
+}
 // Pied d'étape commun : précédent / état / suivant, ajouté à chaque écran du parcours.
 function piedEtape() {
   const o = E.ouvrage, i = ETAPES.findIndex(x => x[1] === vueEtape(E.vue));
@@ -330,12 +368,16 @@ function piedEtape() {
              : E.vue === "materiel" && !av.materiel_valide ? "Matériel à valider avant les variables"
              : `Étape ${i + 1} sur ${ETAPES.length} · ${statut}`;
   const bloque = (E.vue === "ouvrage" && nonValides) || (E.vue === "es" && av.contenu_non_valide) || (E.vue === "materiel" && !av.materiel_valide);
-  const esSuivantBloque = E.vue === "es" && av.contenu_non_valide > 0;
+  /* Lot O11 (V4) : « Étape suivante » est désactivée tant que l'étape est bloquée, et son motif est AFFICHÉ (au centre
+     du pied, relié au bouton par aria-describedby) en plus de l'infobulle. Elle n'est le bouton plein de l'écran
+     que lorsque l'étape est terminée : sinon, l'action principale est dans l'écran (un seul bouton plein). */
+  const suivantBloque = !!bloque && !!suiv;
+  const plein = statut === "validée" && !suivantBloque;
   const pied = document.createElement("div");
   pied.className = "pied-etape";
   pied.innerHTML = `${prec ? `<button data-nav="${prec[0]}">← ${esc(prec[2])}</button>` : "<span></span>"}
-    <span class="etat-etape ${statut === "validée" ? "ok" : bloque ? "al" : ""}">${esc(note)}</span>
-    ${suiv ? `<button class="prim" data-nav="${suiv[0]}" ${esSuivantBloque ? 'disabled title="Validez toutes les E/S avant le calcul du matériel"' : ""}>Étape suivante : ${esc(suiv[2])} →</button>` : `<button class="prim" data-nav="#/ouvrages">Terminer et revenir à mes ouvrages</button>`}`;
+    <span class="etat-etape ${statut === "validée" ? "ok" : bloque ? "al" : ""}" id="pied-motif">${suivantBloque ? `<span class="pied-bloque">Étape suivante bloquée :</span> ` : ""}${esc(note)}</span>
+    ${suiv ? `<button class="${plein ? "prim" : ""}" data-nav="${suiv[0]}" ${suivantBloque ? `disabled aria-describedby="pied-motif" title="${esc(note)}"` : ""}>Étape suivante : ${esc(suiv[2])} →</button>` : `<button class="${plein ? "prim" : ""}" data-nav="#/ouvrages">Terminer et revenir à mes ouvrages</button>`}`;
   zone.appendChild(pied);
   panneauParcours(vueEtape(E.vue), zone);
 }
@@ -435,13 +477,17 @@ function vueAdressage() {
   const prop = d.affectations.filter(a => a.etat === "proposée" && a.niveau !== "teletransmission").length;
   const touchees = d.affectations.filter(a => a.etat === "proposée" && a.actuelle).length;   // impact sur l'existant : doit rester 0
   const lignes = d.affectations.filter(a => a.niveau === niv && (!f || a.etat === f));
+  const appliquable = !!prop && !d.conflits.length;   // lot O11 (V4) : un seul bouton plein, celui de l'action attendue
+  // Lot O11 (V2) : chaque carte dit « validées / total » et seulement les compteurs non nuls ; couleur d'alerte au-delà de 0.
   const carte = ([k, lib, sous]) => { const x = s[k]; const bad = x.conflits ? "err" : x.non_resolues ? "al" : x.proposees || x.a_valider ? "n" : "ok";
+    const autres = [[x.a_valider, "à valider", ""], [x.proposees, "proposée(s)", ""], [x.non_resolues, "non résolue(s)", "c-al"], [x.conflits, "conflit(s)", "c-err"]]
+      .filter(([n]) => n > 0).map(([n, t, c]) => c ? `<i class="${c}">${n} ${t}</i>` : `${n} ${t}`);
     return `<button type="button" class="carte-niv ${niv === k ? "on" : ""} ${bad}" data-niv="${k}"><b>${esc(lib)}</b><small>${esc(sous)}</small>
-      <span>${x.total} à affecter · <i class="c-ok">${x.validees} validée(s)</i> · ${x.a_valider} à valider · ${x.proposees} proposée(s) · <i class="c-al">${x.non_resolues} non résolue(s)</i> · <i class="c-err">${x.conflits} conflit(s)</i></span></button>`; };
+      <span><i class="${x.total && x.validees === x.total ? "c-ok" : ""}">${x.validees} / ${x.total} validée(s)</i>${autres.length ? " · " + autres.join(" · ") : ""}</span></button>`; };
   $("#vue").innerHTML = `<section class="contenu v29-page">${rubanVariables("adressage")}${nav}
    <div class="titre"><div><h1>Adressage automatique</h1><div class="sous">Plateforme ${esc(d.automate || "non renseignée")} · ${esc(d.mode)} · calcul déterministe : rien n'est modifié avant « Appliquer ». Une adresse existante n'est jamais déplacée ; une donnée manquante laisse l'affectation non résolue.</div></div>
      <div class="actions"><button id="ad-recalc" title="Recalcul en lecture seule (aucune adresse écrite)">Recalculer l’aperçu</button><button id="ad-tpk">Exporter TOPKAPI (non qualifié)</button>
-     <button class="prim" id="ad-app" ${prop && !d.conflits.length ? "" : "disabled"}>Appliquer ${prop} proposition(s)</button></div></div>
+     <button class="${appliquable ? "prim" : ""}" id="ad-app" ${appliquable ? "" : `disabled title="${esc(d.conflits.length ? "Conflits bloquants à résoudre d'abord" : "Aucune proposition à appliquer")}"`}>Appliquer ${prop} proposition(s)</button></div></div>
    <div class="niveaux-adr">${niveaux.map(carte).join("")}</div>
    ${d.conflits.length ? `<div class="bloc"><div class="bloc-tete"><h2>Conflits bloquants</h2><span class="aide">l'application est refusée tant qu'il en reste</span></div><ul class="liste-controles">${d.conflits.map(([n, m]) => `<li class="c-err"><b>${esc((niveaux.find(x => x[0] === n) || [, n])[1])}</b> — ${esc(m)}</li>`).join("")}</ul></div>` : ""}
    ${d.besoins.length ? `<div class="avert"><b>Simulation matérielle (rien n'est ajouté) :</b> ${d.besoins.map(b => `${b.manquantes} ${esc(b.nature)} sans voie → ${b.cartes} × ${esc(b.reference)}`).join(" ; ")}. <button class="lien" data-nav="#/materiel">Ouvrir l'étape Matériel</button></div>` : ""}
@@ -450,7 +496,7 @@ function vueAdressage() {
    <div class="bloc"><div class="bloc-tete"><h2>${esc(niveaux.find(x => x[0] === niv)[1])}</h2>
      <span class="aide">${lignes.length} affectation(s)</span>
      <div class="droite"><select id="ad-filtre" aria-label="Filtrer"><option value="">Tous les états</option>${Object.keys(ETAT_ADR).map(k => `<option ${k === f ? "selected" : ""}>${k}</option>`).join("")}</select>
-     ${niv !== "teletransmission" ? `<button id="ad-val" ${lignes.some(a => a.etat === "à valider") ? "" : "disabled"}>Valider les ${lignes.filter(a => a.etat === "à valider").length} affichée(s) à valider</button>` : ""}</div></div>
+     ${niv !== "teletransmission" ? `<button id="ad-val" class="${!appliquable && lignes.some(a => a.etat === "à valider") ? "prim" : ""}" ${lignes.some(a => a.etat === "à valider") ? "" : "disabled"}>Valider les ${lignes.filter(a => a.etat === "à valider").length} affichée(s) à valider</button>` : ""}</div></div>
    ${lignes.length ? `<div class="defile"><table class="t-adr"><thead><tr><th>État</th><th>Repère</th><th>Signal</th><th>Nature</th>${niv === "physique" ? "<th>Carte · voie</th>" : ""}<th>Actuelle</th><th>Proposée</th><th>Origine</th><th>Justification / donnée manquante</th></tr></thead><tbody>
      ${lignes.map(a => `<tr><td><span class="badge ${ETAT_ADR[a.etat] || "b-n"}">${esc(a.etat)}</span></td><td class="mono">${esc(a.repere)}</td><td class="mono">${esc(a.nom)}</td><td><span class="tag">${esc(a.nature)}</span>${a.type_logique ? " " + esc(a.type_logique) : ""}</td>
        ${niv === "physique" ? `<td class="mono">${esc(a.module ? a.module + " · " + a.voie : "—")}</td>` : ""}<td class="mono">${esc(a.actuelle || "—")}</td><td class="mono">${esc(a.proposee || "—")}</td>
@@ -476,6 +522,7 @@ function vueAdressage() {
      ${d.mode === "Existant" ? `<label class="case"><input type="checkbox" id="ad-dispo" ${d.disponibilite_verifiee ? "checked" : ""}> L'import couvre toute la mémoire utilisée (disponibilité vérifiée)</label>` : ""}`}
      ${d.journal.length ? `<p class="aide">Dernières applications : ${d.journal.slice(-3).reverse().map(j => `${esc(j.le)} (${esc(j.par || "?")}) : ${j.physique || 0} voie(s), ${j.automate || 0} adresse(s)`).join(" · ")}</p>` : ""}</div>
    </div></section>`;
+  Composants.colonnesVides(document.querySelector("#vue table.t-adr"));   // lot O11 (V2)
   const recharge = async () => { E.detailEtape = await api("/api/adressage"); vueAdressage(); };
   const act = async (corps, msg) => { await agir(api("/api/adressage/action", corps), msg); await recharge(); };
   document.querySelectorAll("[data-niv]").forEach(b => b.onclick = () => { E.nivAdr = b.dataset.niv; E.filtreAdr = ""; vueAdressage(); });
@@ -525,7 +572,8 @@ function bEtatVariable(etat) {
 }
 function etatsVariable(lignes) {
   const types=["validée", "à valider", "proposée", "non résolue", "en conflit"];
-  return `<div class="v29-etats">${types.map(k=>`<button type="button" class="v29-etat" data-vstat="${esc(k)}"><span>${esc(k)}</span><b>${lignes.filter(x=>x.etat_adressage===k).length}</b></button>`).join("")}</div>`;
+  // Lot O11 (V2) : compteur nul masqué, sauf le compteur de référence « validée » (0 / N reste une information).
+  return `<div class="v29-etats">${types.filter(k=>k==="validée"||lignes.some(x=>x.etat_adressage===k)).map(k=>`<button type="button" class="v29-etat" data-vstat="${esc(k)}"><span>${esc(k)}</span><b>${lignes.filter(x=>x.etat_adressage===k).length}</b></button>`).join("")}</div>`;
 }
 function largeurVueVariable(v) { return `${esc(v.type||"—")}${v.largeur ? ` (${esc(v.largeur)})` : ""}`; }
 function filtrerTableV29(prefix, lignes) {
@@ -654,7 +702,7 @@ function vueSupervision() {
   const d=E.detailEtape,lignes=d.lignes||[],prefix='tel';
   const selected=Number.isInteger(E.telSel)&&E.telSel>=0&&E.telSel<lignes.length?E.telSel:0;
   E.telSel=selected;
-  const v=lignes[selected],ouvrir=E.telDetail!==false;
+  const v=lignes[selected],ouvrir=E.telDetail===true;   // lot O11 : détail fermé par défaut, ouvert à la sélection d'une ligne
   const details=v&&ouvrir?`<aside class="v29-detail" aria-label="Détail du point">
     <div class="v29-detail-head"><h2>Détail de la télétransmission</h2><button id="v29-close" aria-label="Replier le détail">×</button></div>
     <div class="v29-detail-inner"><p class="mono v29-strong">${esc(v.identifiant_point||v.nom)}</p>
@@ -686,6 +734,7 @@ function vueSupervision() {
   $('#v29-toggle-detail').onclick=()=>{E.telDetail=!ouvrir;vueSupervision();};
   if($('#v29-close'))$('#v29-close').onclick=()=>{E.telDetail=false;vueSupervision();};
   brancherFiltresV29(prefix,lignes,vueSupervision);
+  Composants.colonnesVides(document.querySelector('#vue .v29-table'));   // lot O11 (V2) : colonnes entièrement vides masquées
   document.querySelectorAll('.v29-data-row').forEach(tr=>{
     const select=()=>{E.telSel=Number(tr.dataset.vid);E.telDetail=true;vueSupervision();};
     tr.onclick=select;tr.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select();}};
@@ -733,11 +782,12 @@ async function blocEssaisRecette() {
   const carte = (n, e) => { const c = e.compte, faits = c.Conforme + c["Non conforme"] + c["Sans objet"], vide = e.total ? "" : "disabled title=\"Aucun point à vérifier\"";
     return `<div class="rc-essai" data-essai="${n}"><div class="rc-essai-tete"><h3>${n} · ${LIEU_RECETTE[n]}</h3><span class="aide">${esc(e.titre.split(" : ")[1] || "")}</span></div>
       <div class="rc-jauge" role="meter" aria-label="Points vérifiés ${n}" aria-valuemin="0" aria-valuemax="${e.total}" aria-valuenow="${faits}"><span class="rc-jauge-barre"><i style="width:${e.total ? Math.round(faits / e.total * 100) : 0}%"></i></span><b>${faits}</b><span>/ ${e.total} vérifiés</span></div>
-      <p class="rc-essai-compte"><span class="badge b-ok">${c.Conforme} conforme(s)</span> <span class="badge ${c["Non conforme"] ? "b-err" : "b-n"}">${c["Non conforme"]} non conforme(s)</span> <span class="badge b-n">${c["Sans objet"]} sans objet</span> <span class="badge b-n">${c["à faire"]} à faire</span>${c["à refaire"] ? ` <span class="badge b-al">${c["à refaire"]} à refaire</span>` : ""}</p>
+      <p class="rc-essai-compte">${[[c.Conforme, "b-ok", "conforme(s)"], [c["Non conforme"], "b-err", "non conforme(s)"], [c["Sans objet"], "b-n", "sans objet"], [c["à faire"], "b-n", "à faire"], [c["à refaire"], "b-al", "à refaire"]]
+        .filter(([v]) => v > 0).map(([v, cl, t]) => `<span class="badge ${cl}">${v} ${t}</span>`).join(" ")}</p>
       ${blocReferencesEssais(n, e.references || [])}
       ${e.a_voir.length ? `<ul class="rc-essai-liste">${e.a_voir.slice(0, 8).map(x => `<li><span class="mono">${esc(x.nom)}</span> · ${esc(x.etat)}${x.remarque ? ` — ${esc(x.remarque)}` : ""}${x.visa ? ` <span class="aide">(${esc(x.visa)}${x.date ? `, ${esc(x.date)}` : ""})</span>` : ""}</li>`).join("")}${e.a_voir.length > 8 ? `<li class="aide">… et ${e.a_voir.length - 8} autre(s), dans le cahier.</li>` : ""}</ul>` : ""}
       ${n === "FAT" ? reglageRegroupement(rec) : blocMaterielSite(rec)}
-      <div class="boutons-ligne"><button type="button" class="prim" data-cahier-recette="${n}" data-format="docx" ${vide}>Cahier de recette (Word)</button><button type="button" class="prim" data-cahier-recette="${n}" data-format="pdf" ${vide}>Cahier de recette (PDF)</button></div>
+      <div class="boutons-ligne"><button type="button" data-cahier-recette="${n}" data-format="docx" ${vide}>Cahier de recette (Word)</button><button type="button" data-cahier-recette="${n}" data-format="pdf" ${vide}>Cahier de recette (PDF)</button></div>
       <div class="boutons-ligne"><button type="button" data-essai-cahier="${n}" ${vide} title="Classeur à remplir puis à reporter dans OGIAS : mêmes points, mêmes identifiants d'essai">Classeur de report (Excel)</button><button type="button" data-essai-reporter="${n}" ${e.total ? "" : "disabled"}>Reporter un cahier rempli…</button></div></div>`; };
   const rec = d.recette || {regroupement_fat: "equipement", regroupements: {}, materiel_site: []};
   zone.innerHTML = `<div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span><h2>Cahier de recette entrées-sorties et matériel automatismes</h2><p>Vérification des E/S et du matériel automatismes déclarés, en usine (FAT) puis sur site (SAT). Ce n'est pas un test fonctionnel : le cahier de test issu de l'analyse fonctionnelle est hors périmètre. OGIAS ne déduit aucun résultat.</p>
@@ -920,13 +970,19 @@ async function blocIndicesRecette(q) {
   if (!document.body.contains(zone) || !d.ouvert) return;
   const c = d.comparaison, cats = d.categories;
   const total = c ? c.modifications.length : 0;
+  /* Lot O11 (V4) : tant que la recette compte des erreurs, « Livrer » est désactivé et son motif est affiché. La
+     livraison reste possible, explicitement, par « Livrer malgré tout » (diffusion provisoire, case à cocher). */
+  const nbErr = (E.vue === "recette" && E.detailEtape?.erreurs) || 0;
+  const motifBloque = `Livraison bloquée : ${nbErr} erreur(s) de recette à corriger d'abord (voir « Contrôles consolidés »).`;
   const bilan = c ? Object.entries(c.bilan).filter(([, b]) => b.ajouté + b.supprimé + b.modifié).map(([k, b]) =>
     `<span class="chip">${esc(cats[k])}${b.ajouté ? ` <b class="ri-aj">+${b.ajouté}</b>` : ""}${b.supprimé ? ` <b class="ri-sup">−${b.supprimé}</b>` : ""}${b.modifié ? ` <b class="ri-mod">~${b.modifié}</b>` : ""}</span>`).join(" ") : "";
   const choix = (id, val, avecEnCours) => `<select id="${id}" aria-label="${id === "ri-depuis" ? "Depuis l'indice" : "Jusqu'à"}">${avecEnCours ? `<option value="">${esc(d.revision)} (en cours)</option>` : ""}${d.indices.map(x => `<option value="${esc(x.indice)}" ${x.indice === val ? "selected" : ""}>Indice ${esc(x.indice)}</option>`).join("")}</select>`;
   zone.innerHTML = `<div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span><h2>Indices de livraison</h2>
       <p>Indice en cours : <b>${esc(d.revision)}</b>${d.livre ? " (livré)" : ""} · ${d.indices.length} indice(s) livré(s) · chaque indice livré fige l'ouvrage et ne change plus</p></div>
-    <div class="boutons-ligne">${d.livre ? (d.suivant ? `<button class="prim" id="ri-suivant">Passer à l'indice ${esc(d.suivant)}</button>` : '<span class="aide">Saisissez l\'indice suivant dans la fiche de l\'ouvrage.</span>')
-      : `<button class="prim" id="ri-livrer">Livrer l'indice ${esc(d.revision)}…</button>`}
+    <div class="boutons-ligne">${d.livre ? (d.suivant ? `<button id="ri-suivant">Passer à l'indice ${esc(d.suivant)}</button>` : '<span class="aide">Saisissez l\'indice suivant dans la fiche de l\'ouvrage.</span>')
+      : nbErr ? `<button id="ri-livrer" disabled aria-describedby="ri-motif-bloque" title="${esc(motifBloque)}">Livrer l'indice ${esc(d.revision)}…</button>
+          <span class="ri-bloque" id="ri-motif-bloque">${esc(motifBloque)}</span><button type="button" class="lien" id="ri-livrer-malgre">Livrer malgré tout (diffusion provisoire)…</button>`
+      : `<button id="ri-livrer">Livrer l'indice ${esc(d.revision)}…</button>`}
       ${c ? `<button id="ri-export" ${total ? "" : "disabled"}>Liste des modifications (Excel) ↓</button>` : ""}</div>
     ${d.indices.length ? `<table data-o-tableau="sans-selection" data-o-cle="indices"><thead><tr><th>Indice</th><th>Livré le</th><th>Objet</th><th>Par</th></tr></thead><tbody>${d.indices.map(x => `<tr><td><b>${esc(x.indice)}</b></td><td>${esc(x.le.replace("T", " ").slice(0, 16))} UTC</td><td>${esc(x.motif)}</td><td>${esc(x.auteur || "—")}</td></tr>`).join("")}</tbody></table>` : '<div class="vide-bloc">Aucun indice livré : la liste des modifications commence après la première livraison.</div>'}
     ${c ? `<div class="ri-comparaison"><div class="ri-choix">Modifications depuis ${choix("ri-depuis", c.depuis, false)} jusqu'à ${choix("ri-vers", c.vers.includes("en cours") ? "" : c.vers, true)}</div>
@@ -934,16 +990,20 @@ async function blocIndicesRecette(q) {
       <details class="ri-detail" ${total <= 40 ? "open" : ""}><summary>Détail des modifications</summary><table data-o-tableau="sans-selection" data-o-cle="modifications"><thead><tr><th>Catégorie</th><th>Élément</th><th>État</th><th>Champ</th><th>Indice ${esc(c.depuis)}</th><th>${esc(c.vers)}</th></tr></thead><tbody>
       ${c.modifications.slice(0, 300).map(x => (x.champs.length ? x.champs : [{libelle: "", avant: "", apres: ""}]).map((ch, i) => `<tr class="ri-${x.etat === "ajouté" ? "aj" : x.etat === "supprimé" ? "sup" : "mod"}">${i ? '<td></td><td></td><td></td>' : `<td>${esc(x.categorie_libelle)}</td><td class="mono">${esc(x.element)}</td><td>${esc(x.etat)}</td>`}<td>${esc(ch.libelle)}</td><td class="mono">${esc(ch.avant)}</td><td class="mono">${esc(ch.apres)}</td></tr>`).join("")).join("")}</tbody></table>${total > 300 ? '<p class="aide">Affichage limité aux 300 premiers éléments : la liste complète est dans le fichier Excel.</p>' : ""}</details>`
       : '<p class="aide">Aucune modification entre ces deux états.</p>'}</div>` : ""}`;
-  if ($("#ri-livrer")) $("#ri-livrer").onclick = () => {
+  const livrer = malgre => {
     const m = ouvrirModale(`<div class="boite-tete"><h2>Livrer l'indice ${esc(d.revision)}</h2><p>OGIAS fige une photo de l'ouvrage (équipements, E/S, variables, adresses, cartes). Cet indice ne changera plus ; les modifications suivantes seront listées par rapport à lui.</p></div>
-      <div class="boite-corps std-formulaire"><label for="ri-motif">Objet de la livraison</label><input id="ri-motif" maxlength="300" placeholder="Ex. Première diffusion pour visa">
+      <div class="boite-corps std-formulaire">${malgre ? `<div class="avert">${esc(motifBloque)}</div><label class="case"><input type="checkbox" id="ri-malgre"> Je livre cet indice malgré ${nbErr} erreur(s) de recette (diffusion provisoire)</label>` : ""}
+      <label for="ri-motif">Objet de la livraison</label><input id="ri-motif" maxlength="300" placeholder="Ex. Première diffusion pour visa">
       <label for="ri-auteur">Livré par (facultatif)</label><input id="ri-auteur" maxlength="60"><div class="erreur-form" id="ri-err" role="alert"></div></div>
       <div class="boite-pied"><button data-fermer>Annuler</button><button class="prim" id="ri-ok">Livrer l'indice ${esc(d.revision)}</button></div>`);
     m.querySelector("#ri-ok").onclick = async () => {
+      if (malgre && !m.querySelector("#ri-malgre").checked) { m.querySelector("#ri-err").textContent = "Cochez la case pour livrer malgré les erreurs de recette."; return; }
       try { await api("/api/revisions/action", {action: "livrer", motif: m.querySelector("#ri-motif").value, auteur: m.querySelector("#ri-auteur").value}); fermerModale(); toast(`Indice ${d.revision} livré.`); blocIndicesRecette(); }
       catch (e) { m.querySelector("#ri-err").textContent = e.message; }
     };
   };
+  if ($("#ri-livrer")) $("#ri-livrer").onclick = () => livrer(false);
+  if ($("#ri-livrer-malgre")) $("#ri-livrer-malgre").onclick = () => livrer(true);
   if ($("#ri-suivant")) $("#ri-suivant").onclick = () => confirmer(`Passer à l'indice ${d.suivant} ?`, `Les prochaines modifications seront livrées sous l'indice ${d.suivant} et listées par rapport à l'indice ${d.revision}.`, `Passer à l'indice ${d.suivant}`,
     async () => { try { await api("/api/revisions/action", {action: "suivant"}); toast(`Indice ${d.suivant} en cours.`); E.detailEtape = await api('/api/recette'); rendre(); } catch (e) { toast(e.message, true); } });
   const filtre = () => `?depuis=${encodeURIComponent($("#ri-depuis").value)}&vers=${encodeURIComponent($("#ri-vers").value)}`;
@@ -1006,15 +1066,25 @@ function vueRecette() {
   const titre = d.erreurs ? `${d.erreurs} point${d.erreurs > 1 ? "s" : ""} à régler avant la livraison` : prets === toutes.length ? "Tous les livrables sont prêts" : "Livraison presque prête";
   /* Lot 5e : livrables en lignes denses, groupés par destination (mêmes états, motifs et boutons qu'avant) ;
      les commandes de la livraison passent au ruban ; l'en-tête garde l'état en une phrase et la jauge. */
+  // Lot O11 (V4/V5) : livrables en lignes compactes (description sur une ligne, entière au survol), téléchargements en
+  // boutons secondaires, livrables « Sans objet » / « Non disponible » repliés derrière « Afficher les N non applicables ».
+  const na = e => e.cls === "sans-objet" || e.cls === "indispo";
   const carte = c => { const e = etatCarte(c);
-    return `<tr class="rc-carte ${e.cls}">
-      <td class="rc-livrable"><h3>${c.titre}</h3><p class="rc-texte">${c.texte}</p></td>
+    return `<tr class="rc-carte ${e.cls}${na(e) ? " rc-na" : ""}">
+      <td class="rc-livrable"><h3 title="${esc(c.texte)}">${c.titre}</h3><p class="rc-texte" title="${esc(c.texte)}">${c.texte}</p></td>
       <td class="rc-formats">${c.formats.map(([fmt]) => `<span class="rc-format">${fmt}</span>`).join("") || '<span class="rc-format vide">—</span>'}</td>
       <td><span class="rc-etat ${e.cls}">${e.badge}</span></td>
       <td>${e.motif ? `<p class="rc-motif">${esc(e.motif)}</p>` : ""}</td>
-      <td class="rc-carte-pied">${c.formats.map(([fmt, q]) => `<button class="${(L[q] || {}).pret ? "prim" : ""}" data-export="${q}" ${(L[q] || {}).pret ? "" : `disabled title="${esc((L[q] || {}).motif || "")}"`}>Télécharger ${fmt} <span aria-hidden="true">↓</span></button>`).join("")}
+      <td class="rc-carte-pied">${c.formats.map(([fmt, q]) => `<button data-export="${q}" ${(L[q] || {}).pret ? "" : `disabled title="${esc((L[q] || {}).motif || "")}"`}>Télécharger ${fmt} <span aria-hidden="true">↓</span></button>`).join("")}
         ${c.second ? `<button class="lien" data-export="${c.second[1]}" ${(L[c.second[1]] || {}).pret ? "" : "disabled"}>${c.second[0]}</button>` : ""}</td></tr>`; };
   const part = toutes.length ? Math.round(prets / toutes.length * 100) : 0;
+  const nbNa = LIVRABLES.flatMap(g => g.cartes).filter(c => na(etatCarte(c))).length;
+  // Lot O11 (V7) : l'en-tête devient le bandeau de synthèse de la Recette : état en une phrase et UNE action — corriger la
+  // première règle en défaut tant qu'il y a des erreurs ; sinon « Tous les livrables » (ruban) est le bouton plein.
+  const premiere = (d.par_regle || []).find(g => g.niveau === "Erreur");
+  const routeCorr = premiere ? (ROUTE_ETAPE[premiere.etape] || "#/inventaire") : "";
+  const nomCorr = ({"#/inventaire": "Équipements", "#/materiel": "Matériel", "#/variables": "Variables"})[routeCorr] || "l'étape";
+  const corrigerHtml = premiere ? `<div class="rc-hero-action"><button type="button" class="prim" id="rc-corriger" data-nav="${routeCorr}" title="${esc(premiere.detail?.corriger || "")}">Corriger : ouvrir ${esc(nomCorr)}</button></div>` : "";
   $("#vue").innerHTML = `<section class="contenu recette-lux">
    <header class="rc-hero ${d.erreurs ? "a-regler" : "pret"}">
      <div class="rc-hero-texte"><span class="rc-surtitre">Recette et livrables · révision ${esc(d.revision)}</span>
@@ -1022,22 +1092,11 @@ function vueRecette() {
        <p>${prets} livrable${prets > 1 ? "s" : ""} prêt${prets > 1 ? "s" : ""} sur ${toutes.length}${d.erreurs ? ` · ${d.erreurs} erreur(s)` : ""}${d.alertes ? ` · ${d.alertes} alerte(s)` : ""} · source d'acquisition : ${esc(auto || "non renseignée")}</p></div>
      <div class="rc-jauge" role="meter" aria-label="Livrables prêts" aria-valuemin="0" aria-valuemax="${toutes.length}" aria-valuenow="${prets}">
        <span class="rc-jauge-barre"><i style="width:${part}%"></i></span><b>${prets}</b><span>/ ${toutes.length} prêts</span></div>
-     <div class="rc-hero-actions"><button class="prim" id="r-dossier" title="Zip : sommaire imprimable en PDF, équipements, E/S, cartes, variables et formats cibles">Dossier de recette complet (zip)</button>
-       <button id="r-groupe" title="Un zip rangé par destination : formats automate et supervision, documents, cahiers de recette E/S et matériel, vos modèles, avec le journal de ce qui a été produit ou refusé">Tous les livrables (zip)</button>
+     ${corrigerHtml}
+     <div class="rc-hero-actions"><button id="r-dossier" title="Zip : sommaire imprimable en PDF, équipements, E/S, cartes, variables et formats cibles">Dossier de recette complet (zip)</button>
+       <button id="r-groupe" class="${d.erreurs ? "" : "v31-primary"}" title="Un zip rangé par destination : formats automate et supervision, documents, cahiers de recette E/S et matériel, vos modèles, avec le journal de ce qui a été produit ou refusé">Tous les livrables (zip)</button>
        <button id="r-actualiser">Actualiser les contrôles</button></div>
    </header>
-   <section class="rc-indices" id="rc-indices" aria-label="Indices de livraison"><div class="vide-bloc">Chargement des indices…</div></section>
-   <div class="rc-groupes">${LIVRABLES.map(g => `<section class="rc-groupe" data-groupe="${g.groupe}"><div class="rc-groupe-tete"><span class="rc-icone">${V31.icon(g.icone, 16)}</span>
-       <h2>${g.titre}</h2><p>${g.sous}</p></div>
-     <table class="rc-table"><colgroup><col class="rc-c-livrable"><col class="rc-c-formats"><col class="rc-c-etat"><col><col class="rc-c-actions"></colgroup><thead class="o-masque"><tr><th>Livrable</th><th>Formats</th><th>État</th><th>Remarque</th><th>Téléchargement</th></tr></thead>
-       <tbody>${g.cartes.map(carte).join("")}</tbody></table></section>`).join("")}
-     <section class="rc-groupe" data-groupe="formats" id="rc-formats"><div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span>
-       <h2>Formats appris</h2><p>E/S, télétransmission et IHM au format des outils de l'ouvrage · chaque export est relu et contrôlé</p></div>
-       <div class="vide-bloc">Chargement…</div></section>
-     <section class="rc-groupe" data-groupe="modeles" id="rc-modeles"><div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span>
-       <h2>Vos modèles</h2><p>Fichiers de vos outils remplis par OGIAS · conformes au modèle fourni, à essayer dans l'outil cible</p></div>
-       <div class="vide-bloc">Chargement…</div></section></div>
-   <section class="rc-essais" id="rc-essais" aria-label="Cahier de recette entrées-sorties et matériel automatismes"><div class="vide-bloc">Chargement du cahier de recette…</div></section>
    <details class="rc-controles" ${d.erreurs ? "open" : ""}><summary><h2>Contrôles consolidés</h2>
      <span class="rc-compte">${d.erreurs ? `<span class="badge b-err">${d.erreurs} erreur(s)</span>` : '<span class="badge b-ok">aucune erreur</span>'} ${d.alertes ? `<span class="badge b-al">${d.alertes} alerte(s)</span>` : ""}</span>
      <span class="aide">chaque constat se corrige à l'endroit indiqué</span></summary>
@@ -1053,8 +1112,27 @@ function vueRecette() {
      <td style="text-align:right"><button class="lien r-corr" data-i="${d.controles.indexOf(c)}">${c.ident && ["Équipements", "Ouvrage"].includes(c.etape) ? "Ouvrir la fiche" : "Aller à l'étape"}</button></td></tr>`).join('')}</tbody></table>`
      : '<div class="vide-bloc">Aucune anomalie détectée par les contrôles automatisés.</div>'}
    ${d.tronque ? '<div class="avert">Affichage limité aux 500 premiers contrôles.</div>' : ''}</details>
+   <section class="rc-indices" id="rc-indices" aria-label="Indices de livraison"><div class="vide-bloc">Chargement des indices…</div></section>
+   <div class="rc-livrables-tete"><h2>Livrables</h2><span class="aide">${prets} prêt${prets > 1 ? "s" : ""} sur ${toutes.length}</span>
+     ${nbNa ? `<button type="button" class="lien" id="rc-voir-na" aria-expanded="false">Afficher les ${nbNa} non applicable${nbNa > 1 ? "s" : ""}</button>` : ""}</div>
+   <div class="rc-groupes">${LIVRABLES.map(g => { const tousNa = g.cartes.every(c => na(etatCarte(c)));
+     return `<section class="rc-groupe${tousNa ? " rc-groupe-na" : ""}" data-groupe="${g.groupe}"><div class="rc-groupe-tete"><span class="rc-icone">${V31.icon(g.icone, 16)}</span>
+       <h2>${g.titre}</h2><p>${g.sous}${tousNa ? ` · <span class="rc-na-resume">${g.cartes.length > 1 ? `${g.cartes.length} livrables non applicables` : "non applicable"}</span>` : ""}</p></div>
+     <table class="rc-table"><colgroup><col class="rc-c-livrable"><col class="rc-c-formats"><col class="rc-c-etat"><col><col class="rc-c-actions"></colgroup><thead class="o-masque"><tr><th>Livrable</th><th>Formats</th><th>État</th><th>Remarque</th><th>Téléchargement</th></tr></thead>
+       <tbody>${g.cartes.map(carte).join("")}</tbody></table></section>`; }).join("")}
+     <section class="rc-groupe" data-groupe="formats" id="rc-formats"><div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span>
+       <h2>Formats appris</h2><p>E/S, télétransmission et IHM au format des outils de l'ouvrage · chaque export est relu et contrôlé</p></div>
+       <div class="vide-bloc">Chargement…</div></section>
+     <section class="rc-groupe" data-groupe="modeles" id="rc-modeles"><div class="rc-groupe-tete"><span class="rc-icone">${V31.icon("clipboard", 16)}</span>
+       <h2>Vos modèles</h2><p>Fichiers de vos outils remplis par OGIAS · conformes au modèle fourni, à essayer dans l'outil cible</p></div>
+       <div class="vide-bloc">Chargement…</div></section></div>
+   <section class="rc-essais" id="rc-essais" aria-label="Cahier de recette entrées-sorties et matériel automatismes"><div class="vide-bloc">Chargement du cahier de recette…</div></section>
    <p class="rc-note">Statut industriel : NON QUALIFIÉ. Une recette sans erreur ne vaut pas validation des fichiers dans Control Expert, SOFREL, TOPKAPI ou Vijeo : chaque import reste à essayer dans le logiciel cible.</p></section>`;
   document.querySelectorAll("[data-export]").forEach(b => b.onclick = () => telecharger(b.dataset.export));
+  const voirNa = $("#rc-voir-na");
+  if (voirNa) voirNa.onclick = () => { const voir = voirNa.getAttribute("aria-expanded") !== "true";
+    $("#vue .rc-groupes").classList.toggle("voir-na", voir); voirNa.setAttribute("aria-expanded", String(voir));
+    voirNa.textContent = voir ? "Masquer les non applicables" : `Afficher les ${nbNa} non applicable${nbNa > 1 ? "s" : ""}`; };
   blocIndicesRecette();
   blocFormatsRecette();
   blocModelesRecette();
@@ -1374,7 +1452,7 @@ function vueStandards() {
      ${d.standards.map(s => `<tr class="cliquable ${s.ident === E.standardSel ? "o-ligne-active" : ""}" data-std="${esc(s.ident)}" tabindex="0"><td><b>${esc(s.nom)}</b></td><td class="mono">v${esc(String(s.version))}</td><td>${esc(s.statut)}</td><td class="num">${s.ouvrages}</td></tr>`).join("")}</tbody></table>
      ${d.anterieurs ? `<p class="aide">${d.anterieurs} ouvrage(s) créé(s) avant les standards : leurs réglages ne changent pas.</p>` : ""}</div>
     ${sel ? `<div class="bloc std-detail"><div class="bloc-tete"><h2>${esc(sel.nom)} <span class="mono">v${esc(String(sel.version))}</span>${sel.statut !== "actif" ? ` <span class="std-archive">${esc(sel.statut)}</span>` : ""}</h2>
-      <div class="boutons-ligne"><button type="button" class="prim" id="std-modifier">Modifier ce standard</button><button type="button" id="std-exporter">Exporter pour modifier (Excel)</button><button type="button" id="std-importer">Importer le fichier modifié</button><button type="button" id="std-reviser">Nouvelle version…</button>
+      <div class="boutons-ligne"><button type="button" id="std-modifier">Modifier ce standard</button><button type="button" id="std-exporter">Exporter pour modifier (Excel)</button><button type="button" id="std-importer">Importer le fichier modifié</button><button type="button" id="std-reviser">Nouvelle version…</button>
       ${sel.statut === "actif" ? `<button type="button" id="std-archiver" ${actifs < 2 ? 'disabled title="Il faut garder au moins un standard actif"' : ""}>Archiver</button>` : `<button type="button" id="std-reactiver">Réactiver</button>`}</div></div>
      <p>${esc(sel.description || "")} <span class="aide">${sel.ouvrages} ouvrage(s) créé(s) selon ce standard.</span></p>
      ${sel.briques.charte?.ogias === false ? `<p class="std-evolue">Charte de nommage propre au client : les exports n'ont pas été qualifiés avec cette charte (aucun fichier de référence du client).</p>` : ""}
@@ -1709,7 +1787,7 @@ function blocGammesMateriel(d) {
     <td>${d.natures.map(n => `<span class="tag p-${n}">${n} ${g.cartes_par_nature[n]}</span>`).join(" ")}</td><td class="num">${g.racks.length}</td></tr>`).join("");
   const ouv = d.ouvrage && d.ouvrage.automate && !d.ouvrage.gamme ? `<div class="avert" id="gm-ouvrage">L'automate de l'ouvrage ouvert, <b>${esc(d.ouvrage.automate)}</b>, n'appartient à aucune gamme décrite : déclarez sa gamme pour qu'OGIAS propose son matériel. <button type="button" class="lien" id="gm-pour-ouvrage">Déclarer cette gamme…</button></div>` : "";
   return `<div class="bloc std-gammes"><div class="bloc-tete"><h2>Gammes de matériel</h2>
-    <div class="boutons-ligne"><button type="button" class="prim" id="gm-nouvelle">Déclarer une gamme…</button></div></div>
+    <div class="boutons-ligne"><button type="button" id="gm-nouvelle">Déclarer une gamme…</button></div></div>
     <p class="aide">Gammes livrées : ${d.livrees.map(esc).join(", ")}. Pour tout autre automate (Wago, Allen-Bradley, Omron…), déclarez une fois sa gamme : le texte qui la reconnaît dans le champ Automate de l'ouvrage, ses racks et ses cartes d'E/S. OGIAS calcule ensuite les racks, les cartes, la nomenclature et les contrôles comme pour une gamme livrée.</p>
     ${ouv}
     ${d.gammes.length ? `<table data-o-tableau="sans-selection" data-o-cle="gammes-materiel"><thead><tr><th>Code</th><th>Gamme</th><th>Constructeur</th><th>Reconnue par</th><th>Cartes</th><th class="num">Racks</th></tr></thead><tbody>${lignes}</tbody></table>`
@@ -2004,7 +2082,7 @@ function blocAttributsAtelier(d) {
   if (!d) return "";
   const types = d.types_attribut;
   return `<div class="bloc std-attributs"><div class="bloc-tete"><h2>Attributs d'équipement</h2>
-    <div class="boutons-ligne"><button type="button" class="prim" id="at-nouveau">Nouvel attribut…</button></div></div>
+    <div class="boutons-ligne"><button type="button" id="at-nouveau">Nouvel attribut…</button></div></div>
     <p class="aide">Des champs propres à votre façon de travailler (puissance, alimentation, marque…), par type d'équipement ou pour tous. Ils se saisissent sur la fiche de l'équipement ou par l'aller-retour Excel, et se reprennent dans les modèles de livrables (<span class="mono">&lt;#ATTR_CODE#&gt;</span>).</p>
     ${d.attributs.length ? `<table data-o-tableau="sans-selection" data-o-cle="attributs-atelier"><thead><tr><th>Code</th><th>Nom</th><th>Type</th><th>Types d'équipement</th><th>Obligatoire</th><th>État</th></tr></thead><tbody>
       ${d.attributs.map(a => `<tr class="cliquable" data-at="${esc(a.code)}" tabindex="0"><td class="mono">${esc(a.code)}</td><td><b>${esc(a.nom)}</b>${a.unite ? ` <span class="aide">(${esc(a.unite)})</span>` : ""}</td>
@@ -2064,7 +2142,7 @@ function blocCouvertureModeles(d) {
 function blocModelesLivrables(d) {
   if (!d) return "";
   return `<div class="bloc std-modeles"><div class="bloc-tete"><h2>Modèles de livrables</h2>
-    <div class="boutons-ligne"><button type="button" class="prim" id="ml-assistant" title="Partir d'un fichier exporté de votre outil pour un équipement : OGIAS y reconnaît ses valeurs et propose le modèle">Créer depuis un export…</button><button type="button" id="ml-importer">Importer un modèle…</button><button type="button" id="ml-variables">Variables disponibles</button>
+    <div class="boutons-ligne"><button type="button" id="ml-assistant" title="Partir d'un fichier exporté de votre outil pour un équipement : OGIAS y reconnaît ses valeurs et propose le modèle">Créer depuis un export…</button><button type="button" id="ml-importer">Importer un modèle…</button><button type="button" id="ml-variables">Variables disponibles</button>
     ${d.modeles.some(m => m.nom.startsWith("Exemple - ")) ? "" : '<button type="button" class="lien" id="ml-exemple">Ajouter l\'exemple CSV</button>'}</div></div>
     <p class="aide">Le plus simple : <b>Créer depuis un export</b>. Exportez de votre outil (supervision, automate…) le fichier d'un seul équipement déjà décrit dans l'ouvrage ouvert, par exemple une pompe : OGIAS y reconnaît le repère, les variables, les adresses et les libellés, et propose le modèle qui le reproduit pour toutes les pompes. Vous pouvez aussi écrire le modèle vous-même (variables <span class="mono">&lt;#NOM#&gt;</span>) et l'importer.</p>
     ${d.modeles.length ? `<table data-o-tableau="sans-selection" data-o-cle="modeles-livrables"><thead><tr><th>Modèle</th><th>Pour</th><th>Types</th><th>Fichier d'origine</th><th>Encodage</th><th>Variables</th><th>État</th></tr></thead><tbody>
@@ -2535,13 +2613,20 @@ async function modaleAppliquerStandard(c, preselection) {
 /* Outils d'ingénierie de l'ouvrage (18/11 : un logiciel universel) : l'utilisateur choisit les outils réellement
    utilisés ; OGIAS affiche les règles qui en découlent. La source d'acquisition et la communication restent saisies
    dans la fiche d'identification ; la supervision et l'IHM se choisissent ici, dans les listes du référentiel. */
+/* Lot O11 (P4) : état replié / déplié du bloc Outils mémorisé sur le poste (replié par défaut). */
+function outilsOuverts() { try { return localStorage.getItem("ogias-o11-outils") === "ouvert"; } catch (e) { return false; } }
 async function blocOutils(c) {
   const zone = c.querySelector("#bloc-outils"); if (!zone) return;
+  zone.ontoggle = () => { try { localStorage.setItem("ogias-o11-outils", zone.open ? "ouvert" : "replie"); } catch (e) { /* stockage indisponible */ } };
   let t; try { t = await api("/api/outils"); } catch (e) { zone.querySelector(".vide-bloc").textContent = e.message; return; }
   if (!document.body.contains(zone)) return;
   const choix = (id, libelle, valeur, liste, vide) => `<label for="${id}">${libelle}</label><select id="${id}"><option value="">${vide}</option>
     ${[...new Set([...liste, ...(valeur ? [valeur] : [])])].map(x => `<option ${x === valeur ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
-  zone.innerHTML = `<div class="bloc-tete"><h2>Outils d'ingénierie</h2><span class="aide">les outils réellement utilisés sur l'ouvrage ; OGIAS applique les règles qui leur sont propres</span></div>
+  // Lot O11 (V3) : bloc repliable ; replié, il se résume en une ligne (automate · supervision · IHM · règles propres).
+  const resume = [t.automate || "automate non renseigné", t.supervision || "supervision aucune", `IHM ${t.ihm || "aucune"}`,
+    `${t.contraintes.length} règle${t.contraintes.length > 1 ? "s" : ""} propre${t.contraintes.length > 1 ? "s" : ""}`].map(esc).join(" · ");
+  zone.innerHTML = `<summary class="bloc-tete"><h2>Outils d'ingénierie</h2><span class="fiche-resume">${resume}</span></summary>
+   <p class="aide outils-aide">Les outils réellement utilisés sur l'ouvrage ; OGIAS applique les règles qui leur sont propres.</p>
    <div class="outils-grille">
     <div class="outil"><span class="outil-cat">Automate / source d'acquisition</span><b>${esc(t.automate || "non renseigné")}</b><small>${t.gamme ? `gamme ${esc(t.gamme)}` : "gamme non décrite dans OGIAS : aucune règle propre"} · fiche d'identification</small></div>
     <div class="outil"><span class="outil-cat">Communication</span><b>${esc(t.telegestion || "non renseignée")}</b><small>fiche d'identification</small></div>
@@ -2645,11 +2730,7 @@ function detailOuvrage(c) {
   const champsSegments = segsCharte.map(sg => `<div class="creation-champ">${champSegment(sg)}</div>`).join("");
   const ancienType = i.code_ouvrage && !typeActuel ? `<option value="${esc(i.code_ouvrage)}" selected>${esc(i.code_ouvrage)} — ${esc(i.type_ouvrage || "Ancien type hors référentiel")}</option>` : "";
   c.innerHTML = `<div class="fil">${esc(o.prefixe || "Nouvel ouvrage")} · ${o.en_conception ? (o.creation_en_attente ? "Création non confirmée" : "Brouillon") : "Fiche enregistrée"}</div>
-   ${(o.referentiel && o.referentiel.ecarts.length) ? `<div class="avert"><b>Référentiel figé dans cet ouvrage :</b> ${esc(o.referentiel.version_ouvrage || "version antérieure")}.
-     L'outil propose ${esc(o.referentiel.version_outil)}, qui modifie ${o.referentiel.ecarts.length} type(s) utilisé(s) ici
-     (${o.referentiel.ecarts.map(x => `<b>${esc(x.type)}</b>${x.ajoutees.length ? " +" + esc(x.ajoutees.join(", +")) : ""}${x.regles.length ? " · règles " + esc(x.regles.join(", ")) : ""}`).join(" ; ")}).
-     Rien n'est appliqué sans votre accord. <button class="lien" id="ref-adopter">Examiner et appliquer…</button></div>` : ""}
-   ${bandeauRevisionOuvrage(o)}
+   ${avisReferentielOuvrage(o)}
    ${o.referentiel?.sauvegarde_adoption ? `<div class="note adoption-retour"><b>Sauvegarde avant adoption</b>
      <a id="ref-sauvegarde" href="/api/export?quoi=sauvegarde_adoption" download>Télécharger la sauvegarde du projet</a>
      ${o.referentiel.adoption_annulable ? `<button id="ref-annuler-adoption">Annuler l'adoption</button>` : ""}
@@ -2697,17 +2778,17 @@ function detailOuvrage(c) {
        <span id="fiche-etat" class="etat-fiche">${o.creation_en_attente ? "Non enregistré — complétez puis confirmez" : (o.en_conception ? "Brouillon enregistré" : "Fiche enregistrée")}</span>
        <button type="button" id="fiche-annuler">Annuler</button>
        ${o.en_conception ? `<button type="button" id="fiche-brouillon">Enregistrer brouillon</button><button type="button" class="prim" id="fiche-creer">Créer l'ouvrage</button>`
-         : `<button type="button" class="prim" id="fiche-modifier" disabled>Enregistrer les modifications</button>`}
+         : `<button type="button" id="fiche-modifier" disabled>Enregistrer les modifications</button>`}
      </div>
      ${o.en_conception ? "" : `<div class="repere-live">${texteRepere(i.lieu || "????", i.code_ouvrage || "??", actuelNumero || "--", okLieu, okCode)}</div>`}
    ${o.en_conception ? `</div>` : `</details>`}
    ${ligneReferentielOuvrage(o)}
-   ${o.en_conception ? "" : `<section class="bloc outils-ouvrage" id="bloc-outils" aria-label="Outils d'ingénierie de l'ouvrage"><div class="bloc-tete"><h2>Outils d'ingénierie</h2>
-     <span class="aide">les outils réellement utilisés sur l'ouvrage ; OGIAS applique les règles qui leur sont propres</span></div><div class="vide-bloc">Chargement…</div></section>`}
+   ${o.en_conception ? "" : `<details class="bloc outils-ouvrage" id="bloc-outils" aria-label="Outils d'ingénierie de l'ouvrage" ${outilsOuverts() ? "open" : ""}><summary class="bloc-tete"><h2>Outils d'ingénierie</h2>
+     <span class="fiche-resume">chargement…</span></summary><div class="vide-bloc">Chargement…</div></details>`}
    ${o.en_conception ? "" : `   <div class="chiffres">
      <div class="chiffre"><b>${o.equipements.length}</b><span>équipements</span></div>
-     <div class="chiffre"><b>${o.unites.length}</b><span>unités fonctionnelles</span></div>
-     <div class="chiffre"><b>${o.sous_ensembles.length}</b><span>sous-ensembles</span></div>
+     ${o.unites.length ? `<div class="chiffre"><b>${o.unites.length}</b><span>unités fonctionnelles</span></div>` : ""}
+     ${o.sous_ensembles.length ? `<div class="chiffre"><b>${o.sous_ensembles.length}</b><span>sous-ensembles</span></div>` : ""}
      <div class="chiffre"><b style="color:${o.equipements.every(e => e.valide) && o.equipements.length ? "var(--ok)" : "var(--al)"}">${o.equipements.filter(e => e.valide).length} / ${o.equipements.length}</b><span>équipements validés${acoder ? ` · ${acoder} à coder` : ""}</span></div>
    </div>
    ${o.equipements.some(e => !e.valide) ? `<div class="bloc"><div class="bloc-tete"><h2>Reste à faire sur les équipements</h2>
@@ -2715,11 +2796,10 @@ function detailOuvrage(c) {
      <table data-o-tableau><thead><tr><th>Repère</th><th>Libellé</th><th>État</th><th>Ce qui manque</th></tr></thead><tbody>
      ${o.equipements.filter(e => !e.valide).sort((x, y) => ["erreur", "incomplet", "configuré"].indexOf(x.etat_param) - ["erreur", "incomplet", "configuré"].indexOf(y.etat_param))
        .map(e => `<tr class="cliquable" data-eq="${e.ident}"><td class="mono">${esc(e.pcf)}</td><td>${esc(e.libelle || e.designation)}</td><td>${badgeEtat(e)}</td><td>${esc(e.detail_etat || "")}</td></tr>`).join("")}</tbody></table></div>` : ""}
-   <div class="bloc"><div class="bloc-tete"><h2>Répartition par domaine</h2></div>
-     ${o.equipements.length ? `<table data-o-tableau><thead><tr><th>Domaine</th><th>Équipements</th></tr></thead><tbody>${Object.entries(parDomaine).sort().map(([d, n]) => `<tr><td>${esc(d)}</td><td>${n}</td></tr>`).join("")}</tbody></table>`
+   ${o.equipements.length ? `<details class="bloc repartition-domaines"><summary class="bloc-tete"><h2>Répartition par domaine</h2><span class="fiche-resume">${Object.keys(parDomaine).length} domaine(s) · détails</span></summary>` : `<div class="bloc"><div class="bloc-tete"><h2>Répartition par domaine</h2></div>`}
+     ${o.equipements.length ? `<table data-o-tableau><thead><tr><th>Domaine</th><th>Équipements</th></tr></thead><tbody>${Object.entries(parDomaine).sort().map(([d, n]) => `<tr><td>${esc(d)}</td><td>${n}</td></tr>`).join("")}</tbody></table></details>`
        : `<div class="etat-vide"><h3>Aucun équipement pour l'instant</h3><p>Commencez l'inventaire : ajoutez le premier équipement, ou importez la liste de l'ouvrage.</p>
-          <div class="boutons-ligne"><button class="prim" type="button" id="vide-ajout-eq">+ Ajouter le premier équipement</button><button type="button" id="vide-structure">Structure / ajouter…</button></div></div>`}
-   </div>` }`;
+          <div class="boutons-ligne"><button class="prim" type="button" id="vide-ajout-eq">+ Ajouter le premier équipement</button><button type="button" id="vide-structure">Structure / ajouter…</button></div></div></div>`}` }`;
   function recueillir() {
     const donnees = {};
     for (const nom of ["lieu", "libelle", "type_ouvrage", "numero_ouvrage", "automate", "localisation", "revision"]) {
@@ -2740,7 +2820,7 @@ function detailOuvrage(c) {
     c.querySelector("#fiche-etat").textContent = E.ficheDirty ? "Modifications non enregistrées" : (o.en_conception ? "Brouillon enregistré" : "Fiche enregistrée");
     const avertissement = c.querySelector("#fiche-identification-avert");
     if (avertissement) avertissement.style.display = lieuAccepte(cc.motifs, E.ficheDraft.lieu) && selonMotif(cc.motifs.code_ouvrage.motif, E.ficheDraft.code_ouvrage) ? "none" : "";
-    const bouton = c.querySelector("#fiche-modifier"); if (bouton) bouton.disabled = !E.ficheDirty;
+    const bouton = c.querySelector("#fiche-modifier"); if (bouton) { bouton.disabled = !E.ficheDirty; bouton.classList.toggle("prim", !!E.ficheDirty); }   // lot O11 : plein seulement s'il y a à enregistrer
     const code = E.ficheDraft.code_ouvrage || "??", lieu = E.ficheDraft.lieu || (lieuRequis(cc.motifs) ? "????" : ""), numero = E.ficheDraft.numero_ouvrage || "--";
     const numValide = selonMotif(cc.motifs.numero_ouvrage.motif, numero);
     const segsOk = segsCharte.every(sg => selonMotif(sg.motif, E.ficheDraft.segments[sg.type]));
@@ -3101,7 +3181,7 @@ function parcoursEquipement(e, c, n) {
   if (!onglets.some(o => o.id === actif)) actif = "es";
   const barre = document.createElement("div");
   barre.className = "parcours-eq";
-  barre.innerHTML = `<div class="prochaine-action pa-${action.cls}" role="status"><span class="pa-etiq">${e.valide ? "Terminé" : "Prochaine action"}</span><span class="pa-texte">${esc(action.texte)}</span>
+  barre.innerHTML = `<div class="prochaine-action bandeau-synthese pa-${action.cls}" role="status"><span class="pa-etiq">${e.valide ? "Terminé" : "Prochaine action"}</span><span class="pa-texte">${esc(action.texte)}</span>
       ${action.onglet ? `<button class="prim" data-pa-onglet="${action.onglet}">Ouvrir</button>` : action.bouton ? `<button class="${e.valide ? "" : "prim"}" id="pa-bouton">${esc(action.bouton[0])}</button>` : ""}</div>
     <div class="onglets-eq" role="tablist" aria-label="Paramétrage de l'équipement">${onglets.map((o, i) => `<button role="tab" id="onglet-eq-${o.id}" data-onglet-eq="${o.id}" aria-selected="${o.id === actif}" aria-controls="${o.bloc.slice(1)}" class="${o.id === actif ? "on" : ""}">
       <span class="oe-num ${o.symbole ? "oe-symbole" : ""}">${o.symbole ? Coque.symbole(o.symbole, 14) : i + 1}</span><span class="oe-titre" title="${esc(o.titre.replace(/<[^>]*>/g, ""))}">${o.titre}</span><span class="oe-etat ${o.al ? "al" : ""}">${esc(o.etat)}</span></button>`).join("")}</div>`;
@@ -4762,7 +4842,7 @@ function parcoursMateriel({m, rien, sansVoie, aValider, prop}) {
   else if (!m.materiel_valide) a = {cls: "info", texte: "Toutes les E/S ont une voie validée : validez le matériel.", bouton: ["Valider le matériel", () => $("#m-valider").click()]};
   else a = {cls: "ok", texte: "Matériel validé : nomenclature et livrables disponibles.", bouton: ["Nomenclature et livrables", ong("livrables")]};
   const zone = $("#pa-materiel");
-  if (a) { zone.className = `prochaine-action pa-${a.cls}`; zone.setAttribute("role", "status");
+  if (a) { zone.className = `prochaine-action bandeau-synthese pa-${a.cls}`; zone.setAttribute("role", "status");
     zone.innerHTML = `<span class="pa-etiq">${a.cls === "ok" ? "Terminé" : "Prochaine action"}</span><span class="pa-texte">${esc(a.texte)}</span>${a.bouton ? `<button class="${a.cls === "ok" ? "" : "prim"}" id="pa-bouton">${esc(a.bouton[0])}</button>` : ""}`;
     if (a.bouton) { $("#pa-bouton").onclick = a.bouton[1]; if (a.disabled && a.disabled()) $("#pa-bouton").disabled = true; } }
   else zone.remove();

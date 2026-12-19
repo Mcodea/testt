@@ -38,6 +38,15 @@ class TestCoqueBureau(ServeurNavigateur):
         self.page.goto(self.url + route, wait_until='networkidle')
         self.page.locator('#o-explorateur .o-panneau-tete').wait_for()
 
+    def deplier_outils(self):
+        """Lot O11 (V3) : le bloc « Outils d'ingénierie » de la fiche ouvrage est replié par défaut sur une ligne de
+        résumé ; on le déplie comme l'utilisateur (un clic sur son titre). L'état est ensuite mémorisé sur le poste."""
+        bloc = self.page.locator('#bloc-outils')
+        bloc.locator('.outils-grille').wait_for(state='attached')
+        if not bloc.evaluate('e => e.open'):
+            bloc.locator('summary').first.click()
+        bloc.locator('.outils-grille').wait_for()
+
     def titre(self, texte):
         self.page.wait_for_function("t => document.querySelector('#v31-title')?.textContent === t", arg=texte)
 
@@ -319,6 +328,10 @@ class TestCoqueBureau(ServeurNavigateur):
         """18/11 : outils d'ingénierie de l'ouvrage, choisis dans les listes ; règles propres affichées et appliquées."""
         self.ouvrir('#/inventaire')
         bloc = self.page.locator('#bloc-outils')
+        # Lot O11 : replié, le bloc se résume en une ligne (automate · supervision · IHM · règles propres)
+        bloc.locator('.outils-grille').wait_for(state='attached')
+        self.assertIn('TOPKAPI', bloc.locator('summary .fiche-resume').inner_text())
+        self.deplier_outils()
         bloc.locator('#outil-supervision').wait_for()
         texte = bloc.inner_text()
         self.assertIn('Sch - M340', texte)
@@ -368,6 +381,7 @@ class TestCoqueBureau(ServeurNavigateur):
         self.assertNotIn(cible, [x['chemin'] for x in sources])
         self.assertIn(source, [x['chemin'] for x in sources])
         self.ouvrir('#/inventaire')
+        self.deplier_outils()                                           # lot O11 : bloc replié par défaut
         self.page.locator('#outils-reprendre').click()
         self.page.locator('#reprendre-source').select_option(source)
         self.page.locator('#reprendre-ok').click()
@@ -401,6 +415,7 @@ class TestCoqueBureau(ServeurNavigateur):
         self.api('/api/ouvrir', {'chemin': str(self.projet)})
         self.api('/api/outils/action', {'ihm': 'Vijeo Designer'})
         self.page.reload(wait_until='networkidle')                      # même adresse : rechargement explicite
+        self.deplier_outils()                                           # lot O11 : bloc replié par défaut
         self.page.wait_for_function("() => document.querySelector('.outils-standard')?.innerText.includes('Exemple OGIAS')")
         self.assertIn('IHM : Vijeo Designer', self.page.locator('.outils-standard').inner_text())
 
@@ -424,6 +439,7 @@ class TestCoqueBureau(ServeurNavigateur):
         ident = next(s['ident'] for s in self.api('/api/standards')['standards'] if s['nom'] == f'Client fictif {n}')
         # Application à l'ouvrage ouvert : aperçu d'abord, rien d'écrit
         self.ouvrir('#/inventaire')
+        self.deplier_outils()                                           # lot O11 : bloc replié par défaut
         self.page.locator('#outils-appliquer-standard').click()
         self.page.locator('#appliquer-standard').select_option(ident)
         self.page.wait_for_function("() => document.querySelector('#appliquer-apercu')?.innerText.includes('%MW5000')")
@@ -437,6 +453,7 @@ class TestCoqueBureau(ServeurNavigateur):
                                            'choix': {'adressage': 'adressage-defaut', 'outils': 'outils-topkapi'}})
         self.assertEqual(self.api('/api/adressage')['plages']['TS'], [5000, 5999])
         self.page.reload(wait_until='networkidle')
+        self.deplier_outils()                                           # état mémorisé : déjà déplié
         self.page.wait_for_function("() => document.querySelector('#outils-appliquer-standard')?.innerText.includes('version 2')")
         self.assertIn('a évolué', self.page.locator('.outils-standard').inner_text())
 
@@ -1012,6 +1029,8 @@ class TestCoqueBureau(ServeurNavigateur):
         """V1-4-33 : l'activité récente du tableau de bord ne montre que des faits enregistrés (ici un indice livré)."""
         self.api('/api/revisions/action', {'action': 'livrer', 'motif': 'Diffusion pour essai'})
         self.ouvrir('#/dashboard')
+        # Lot O11 (V1) : l'activité récente est repliée sous « Activité récente (n) » ; un clic la déplie.
+        self.page.locator('.v31-activite-details summary').click()
         ligne = self.page.locator('.v31-activite li[data-nature="indice"]').first
         ligne.wait_for()
         self.assertIn('Diffusion pour essai', ligne.inner_text())
@@ -1067,8 +1086,18 @@ class TestCoqueBureau(ServeurNavigateur):
     def test_indices_de_livraison(self):
         """22/11 : livrer l'indice A, passer à B, modifier un équipement : la Recette liste la modification."""
         self.ouvrir('#/recette')
-        self.page.locator('#ri-livrer').click()
+        # Lot O11 (V4) : avec des erreurs de recette, « Livrer » est désactivé et son motif affiché ; la diffusion
+        # provisoire reste possible, explicitement (lien « Livrer malgré tout » et case à cocher).
         boite = self.page.locator('.boite')
+        self.page.locator('#ri-livrer').wait_for()
+        if self.page.locator('#ri-livrer').is_disabled():
+            self.assertIn('Livraison bloquée', self.page.locator('#ri-motif-bloque').inner_text())
+            self.page.locator('#ri-livrer-malgre').click()
+            boite.locator('#ri-ok').click()
+            self.assertIn('Cochez la case', boite.locator('#ri-err').inner_text())
+            boite.locator('#ri-malgre').check()
+        else:
+            self.page.locator('#ri-livrer').click()
         boite.locator('#ri-motif').fill('Première diffusion')
         boite.locator('#ri-ok').click()
         self.page.locator('#ri-suivant').wait_for()

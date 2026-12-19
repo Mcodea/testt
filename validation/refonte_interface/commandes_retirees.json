@@ -14,5 +14,9 @@
  },
  "recette": {
   "[i]": "18/11 (cohérence d'abord) : les constats s'affichent d'abord « Par règle » (une ligne par règle) ; les boutons « Aller à l'étape » / « Ouvrir la fiche » de chaque constat restent dans la vue « Détail », ouverte par « Voir les N constats » ou le bouton Détail."
+ },
+ "tableau_de_bord": {
+  "[nav=#/ouvrages]": "Lot O11 (V1, docs/AUDIT_VUES.md § 6) : le bloc « Ouvrages récents » du tableau de bord répétait Mes ouvrages ; « Tout voir » se retrouve dans l'explorateur (OGIAS › Mes ouvrages) et au menu Fichier.",
+  "[open]": "Lot O11 (V1, docs/AUDIT_VUES.md § 6) : le bloc « Ouvrages récents » du tableau de bord répétait Mes ouvrages ; un ouvrage s'ouvre depuis Mes ouvrages (explorateur, menu Fichier), avec la même confirmation."
  }
 }

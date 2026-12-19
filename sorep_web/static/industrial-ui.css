@@ -88,7 +88,6 @@ body{grid-template-columns:188px minmax(0,1fr);grid-template-rows:auto auto minm
 /* Libellés : coupure uniquement entre les mots, jamais au milieu d'un mot */
 /* En-tête : page, ouvrage actif, commandes globales */
 .v31-current{border:1px solid var(--v31-separator)!important;border-radius:var(--radius-m)!important;padding:3px 10px 3px 4px;background:var(--v31-white)!important}
-.v31-mini-avatar{border-radius:var(--radius-m)}
 .v31-secondary-header{border:1px solid var(--v31-separator);border-radius:var(--radius-m);min-height:var(--control-h);padding:4px 10px;display:inline-flex;align-items:center;gap:6px}
 .v31-secondary-header[aria-pressed="true"]{background:var(--ogias-primary-light);border-color:var(--ogias-primary);color:var(--ogias-primary)}
 /* Étapes du parcours */

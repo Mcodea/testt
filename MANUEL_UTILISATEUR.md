@@ -35,7 +35,18 @@ après confirmation : son poste ne pourra plus enregistrer, prévenez-le.
 - Raccourcis utiles : **Ctrl K** rechercher, **Ctrl Z** / **Ctrl Y** annuler / rétablir, **F1** aide,
   **Ctrl /** liste des raccourcis.
 
-Le **tableau de bord** résume l'ouvrage : avancement des étapes, répartition des E/S, points à traiter.
+Le **tableau de bord** résume l'ouvrage. En tête, un bandeau indique la première étape bloquée, son motif et
+**une seule action** (« Ouvrir Matériel »…) ; « Détails » liste les autres points. Les **points à traiter** sont
+**groupés par règle** : une ligne par règle en défaut avec son nombre de constats, « Détail » ouvre la Recette sur
+ces constats, « Ouvrir <étape> » mène à l'endroit à corriger (au-delà de trois règles : « Afficher les N autres
+règles »).
+
+Sur tous les écrans, un seul bouton plein indique l'action principale ; un bouton bloqué reste visible, grisé, avec
+son motif écrit à côté (par exemple « Étape suivante bloquée : … »). Les colonnes entièrement vides d'un tableau sont
+masquées (« N colonne(s) vide(s) masquée(s) », bouton **Afficher**) et les compteurs à zéro ne sont pas affichés.
+Sur la fiche de l'ouvrage, l'avis du référentiel tient en une ligne (« Détails » pour les clés) et les blocs
+« Outils d'ingénierie » et « Répartition par domaine » se déplient d'un clic. Une erreur technique est expliquée en
+clair ; son texte d'origine reste consultable sous « détails techniques » dans le Journal.
 
 ![Tableau de bord](docs/manuel/captures/02_tableau_de_bord.png)
 
@@ -79,8 +90,9 @@ télétransmission. Validez les propositions ; une adresse validée est protég�
 
 ### Étape 5 — Recette et livrables
 
-La recette consolide tous les contrôles, groupés par règle, chacun avec sa correction. Les livrables se téléchargent
-ici.
+La recette consolide tous les contrôles, groupés par règle, chacun avec sa correction ; ils sont en tête de l'écran,
+sous un bandeau qui propose « Corriger : ouvrir <étape> ». Les livrables se téléchargent ensuite ; ceux qui ne
+s'appliquent pas à l'ouvrage sont repliés (« Afficher les N non applicables »).
 
 ![Recette et livrables](docs/manuel/captures/07_recette.png)
 
@@ -89,6 +101,8 @@ ici.
 - **Dossier de recette** : sommaire imprimable en PDF et pièces du dossier.
 - **Indices de livraison** : livrez l'indice courant (A, B…) ; OGIAS fige l'ouvrage à cet indice et liste ensuite
   les modifications depuis le dernier indice livré, ou entre deux indices, en Excel.
+  Tant qu'il reste des erreurs de recette, « Livrer l'indice » est grisé avec son motif ; « Livrer malgré tout… »
+  permet une diffusion provisoire après avoir coché une case de confirmation.
 
 ![Indices de livraison](docs/manuel/captures/08_indices.png)
 
