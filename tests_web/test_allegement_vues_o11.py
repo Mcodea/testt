@@ -170,7 +170,8 @@ class TestAllegementVuesO11(ServeurNavigateur):
         self.assertTrue(bloc.locator('#outil-supervision').is_hidden())
         bloc.locator('summary').click()
         self.assertTrue(bloc.locator('#outil-supervision').is_visible())
-        # État mémorisé sur le poste
+        # État mémorisé sur le poste, dès le clic (l'événement « toggle » est asynchrone : on ne s'y fie pas)
+        self.assertEqual(self.page.evaluate("() => localStorage.getItem('ogias-o11-outils')"), 'ouvert')
         self.page.reload(wait_until='networkidle')
         self.page.locator('#bloc-outils .outils-grille').wait_for()
         self.assertTrue(self.page.locator('#bloc-outils').evaluate('e => e.open'))

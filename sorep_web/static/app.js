@@ -2617,7 +2617,12 @@ async function modaleAppliquerStandard(c, preselection) {
 function outilsOuverts() { try { return localStorage.getItem("ogias-o11-outils") === "ouvert"; } catch (e) { return false; } }
 async function blocOutils(c) {
   const zone = c.querySelector("#bloc-outils"); if (!zone) return;
-  zone.ontoggle = () => { try { localStorage.setItem("ogias-o11-outils", zone.open ? "ouvert" : "replie"); } catch (e) { /* stockage indisponible */ } };
+  const memoriser = ouvert => { try { localStorage.setItem("ogias-o11-outils", ouvert ? "ouvert" : "replie"); } catch (e) { /* stockage indisponible */ } };
+  // L'événement « toggle » est asynchrone : un rechargement juste après le clic pouvait perdre l'état. On l'écrit donc
+  // tout de suite, au clic sur le résumé (l'état d'arrivée est l'inverse de l'état courant), et à chaque bascule.
+  // L'écouteur est posé sur le bloc (qui reste en place) et non sur le résumé, que le rendu ci-dessous remplace.
+  zone.addEventListener("click", ev => { if (ev.target.closest && ev.target.closest("summary")) memoriser(!zone.open); });
+  zone.ontoggle = () => memoriser(zone.open);
   let t; try { t = await api("/api/outils"); } catch (e) { zone.querySelector(".vide-bloc").textContent = e.message; return; }
   if (!document.body.contains(zone)) return;
   const choix = (id, libelle, valeur, liste, vide) => `<label for="${id}">${libelle}</label><select id="${id}"><option value="">${vide}</option>
